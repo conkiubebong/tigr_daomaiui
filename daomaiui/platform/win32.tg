@@ -169,11 +169,11 @@ def GetCommandLineW() -> int:
     pass
 
 @extern("C", dll="kernel32.dll")
-def GetEnvironmentVariableW(name: list[u16], buf: list[u16], size: u32) -> u32:
+def GetEnvironmentVariableW(name: int, buf: int, size: u32) -> u32:
     pass
 
 @extern("C", dll="kernel32.dll")
-def GetFileAttributesW(name: list[u16]) -> u32:
+def GetFileAttributesW(name: int) -> u32:
     pass
 
 @extern("C", dll="kernel32.dll")
@@ -795,17 +795,37 @@ def dui_win32_command_line() -> str:
 def dui_win32_getenv(name: str) -> str:
     """An environment variable, or "" when it is not set."""
     w: list[u16] = name.encode_utf16z()
-    buf = dui_win32_wide_buffer(512)
-    n = int(GetEnvironmentVariableW(w, buf, u32(512)))
+    name_ptr: int = mem.alloc(len(w) * 2)
+    i = 0
+    while i < len(w):
+        mem.write_u16(name_ptr + i * 2, int(w[i]))
+        i += 1
+    buf_ptr: int = mem.alloc(512 * 2)
+    n = int(GetEnvironmentVariableW(name_ptr, buf_ptr, u32(512)))
+    mem.free(name_ptr)
     if n <= 0 or n >= 512:
+        mem.free(buf_ptr)
         return ""
+    buf: list[u16] = []
+    buf.resize(n)
+    i = 0
+    while i < n:
+        buf[i] = u16(mem.read_u16(buf_ptr + i * 2))
+        i += 1
+    mem.free(buf_ptr)
     return buf.decode_utf16(n)
 
 
 def dui_win32_file_exists(path: str) -> bool:
     """True when `path` names an existing file (not a directory)."""
     w: list[u16] = path.encode_utf16z()
-    a = int(GetFileAttributesW(w))
+    name_ptr: int = mem.alloc(len(w) * 2)
+    i = 0
+    while i < len(w):
+        mem.write_u16(name_ptr + i * 2, int(w[i]))
+        i += 1
+    a = int(GetFileAttributesW(name_ptr))
+    mem.free(name_ptr)
     return a != 4294967295 and (a & 16) == 0
 
 

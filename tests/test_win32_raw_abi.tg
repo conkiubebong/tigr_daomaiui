@@ -1,0 +1,7 @@
+"""Regression for the DaoMaiUI Win32 raw-pointer UTF-16 ABI."""
+
+from daomaiui.platform.win32 import dui_win32_getenv, dui_win32_file_exists
+
+assert dui_win32_getenv("ComSpec") != "", "GetEnvironmentVariableW raw pointer failed"
+assert dui_win32_file_exists("C:\\Windows\\System32\\kernel32.dll"), "GetFileAttributesW raw pointer failed"
+print("TIGR_DAOMAIUI WIN32 RAW POINTER ABI PASSED")
