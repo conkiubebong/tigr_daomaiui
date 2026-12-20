@@ -88,8 +88,8 @@ Each heading is a dotted import path. Import a top-level function with `from <pa
 - `dui_win32_translate(inp: UiInput, st: DuiWin32State, msg: int, wp: int, lp: int, mods: int) -> int` — Translate one recorded window message into `inp`. Pure: no system call. `mods` are the `DUI_MOD_*` bits that were held when the message arrived; `st.hi_sur` carries a UTF-16 high surrogate from one `WM_CHAR` to the next. Returns the number of contract events it produced. Mouse positions come from the message itself, so a button message always acts where it happened even if no move preceded it; so do Shift and Ctrl for a mouse message (`dui_win32_mouse_mods`). A wheel message must already carry client coordinates (the window procedure converts them). Characters: control codes are dropped, and so is anything typed with Ctrl held without Alt (`WM_CHAR` control chords; Ctrl+Alt is AltGr and does produce text).
 - `DUI_W32_EV_MODIFIERS` — Win32 modifier transition. Event `a` holds the modifier mask and `b` is 1 for a keyboard message. `DUI_EV_WHEEL` keeps the pixel delta in `b` and packs the signed wheel units and low four modifier bits into `c`.
 - `dui_win32_wide_buffer(n: int) -> list[u16]` — `n` zeroed UTF-16 units, for out-parameters.
-- `dui_win32_ticks() -> int` — `QueryPerformanceCounter` ticks.
-- `dui_win32_ticks_per_second() -> int` — Return performance-counter ticks per second, with a minimum of one.
+- `dui_win32_ticks() -> int` — Monotonic microseconds on the DaoMai performance clock.
+- `dui_win32_ticks_per_second() -> int` — Frequency of the ticks returned by `dui_win32_ticks`, one million per second.
 - `dui_win32_command_line() -> str` — The process command line as one string (`sys.argv` is not usable in native builds yet).
 - `dui_win32_getenv(name: str) -> str` — An environment variable, or "" when it is not set.
 - `dui_win32_file_exists(path: str) -> bool` — True when `path` names an existing file (not a directory).

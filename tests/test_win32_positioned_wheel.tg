@@ -3,6 +3,13 @@
 from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput, DUI_MOD_CTRL
 from daomaiui.platform.win32 import DuiWin32State, DUI_WM_MOUSEWHEEL, DUI_WM_MOUSEHWHEEL, dui_win32_pack_xy, dui_win32_translate
+from daomaiui.platform.win32 import dui_win32_ticks, dui_win32_ticks_per_second
+import time
+
+assert dui_win32_ticks_per_second() == 1000000
+start: int = dui_win32_ticks()
+time.sleep(0.01)
+assert dui_win32_ticks() > start
 
 ui = Ui()
 inp = UiInput()
