@@ -1,12 +1,12 @@
-"""MCP stdio server: exposes a running app's `UiDebugServer` as snapshot tools.
+"""MCP stdio server for native snapshots and token-authenticated actions.
 
     daomaiui-mcp [port] [token]
 
 Needs `tigr_net` and `tigr_json`. Windows."""
 
 import sys
-from tigr_net import dial
-from tigr_json import parse_object, JsonObject
+from tigr_net import SockAddr, SockOpts, dial_sockaddr_opts, ip_loopback_v4, parse_port
+from tigr_json import parse_array, parse_object
 from mcp_stdin import prepare_input, read_byte
 from daomaiui.debug.snapshot import dui_debug_json_str
 
@@ -14,18 +14,33 @@ from daomaiui.debug.snapshot import dui_debug_json_str
 _FRAME_LIMIT = 65536
 _REPLY_LIMIT = 4194304
 
-_TOOLS = '{"tools":[{"name":"ui.inspect_tree","description":"Inspect the bounded native UI tree.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui_snapshot","description":"Legacy alias for ui.inspect_tree.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui.accessibility_tree","description":"Read bounded native roles, names and states.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui.screenshot","description":"Read a bounded PPM crop of the last rendered native frame.","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
+_TOOLS = '{"tools":[{"name":"ui.inspect_tree","description":"Inspect the bounded native UI tree.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui_snapshot","description":"Legacy alias for ui.inspect_tree.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui.accessibility_tree","description":"Read bounded native roles, names and states.","inputSchema":{"type":"object"},"annotations":{"readOnlyHint":true}},{"name":"ui.screenshot","description":"Read a bounded PPM crop of the last rendered native frame.","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"ui.click","description":"Click a native widget by x/y, id or visible label.","inputSchema":{"type":"object"}},{"name":"ui.key","description":"Send one bounded key event.","inputSchema":{"type":"object"}},{"name":"ui.type","description":"Commit text to the focused native field.","inputSchema":{"type":"object"}},{"name":"ui.touch","description":"Activate a native widget by touch coordinates or label.","inputSchema":{"type":"object"}},{"name":"ui.drag","description":"Replay a bounded native pointer drag.","inputSchema":{"type":"object"}},{"name":"ui.scroll","description":"Replay a bounded native wheel event.","inputSchema":{"type":"object"}},{"name":"ui.scenario","description":"Replay a bounded sequence of native actions.","inputSchema":{"type":"object"}}]}'
 
 
-def _fetch(port: str, token: str, endpoint: str = "/snapshot") -> str:
-    conn = dial("127.0.0.1:" + port, 2000)
+def _exchange(target: SockAddr, token: str, endpoint: str, body: str = "") -> str:
+    if len(body) > 192:
+        raise OSError("native action exceeds the inspector's 192-byte limit")
+    options = SockOpts()
+    conn = dial_sockaddr_opts(target, 2000, options)
+    port = str(target.port)
     if conn.err != 0:
         raise OSError("no app is listening on 127.0.0.1:" + port)
     conn.set_deadline(5000)
-    head = "GET " + endpoint + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
+    method = "GET"
+    status = "HTTP/1.1 200 "
+    if body != "":
+        method = "POST"
+        status = "HTTP/1.1 202 "
+    head = method + " " + endpoint + " HTTP/1.1\r\nHost: 127.0.0.1:" + port + "\r\n"
     if token != "":
         head += "Authorization: Bearer " + token + "\r\n"
-    conn.write_text(head + "\r\n")
+    if body != "":
+        head += "Content-Type: application/json\r\nContent-Length: " + str(len(body)) + "\r\n"
+    wire = head + "\r\n" + body
+    written = conn.write_text(wire)
+    if written != len(wire):
+        conn.close()
+        raise OSError("could not send the inspector request")
     data: list[u8] = []
     buf: list[u8] = []
     i = 0
@@ -46,10 +61,37 @@ def _fetch(port: str, token: str, endpoint: str = "/snapshot") -> str:
     split = reply.find("\r\n\r\n", 0)
     if split < 0:
         raise OSError("incomplete reply from the app")
-    body = reply[split + 4:len(reply)]
-    if not reply.startswith("HTTP/1.1 200"):
-        raise OSError("the app refused the request: " + body)
-    return body
+    body_text = reply[split + 4:len(reply)]
+    if not reply.startswith(status):
+        raise OSError("the app refused the request: " + body_text)
+    return body_text
+
+
+def _action_allowed(name: str) -> bool:
+    return name == "click" or name == "key" or name == "type" or name == "touch" or name == "drag" or name == "scroll"
+
+
+def _ascii_json(value: str) -> str:
+    # UiDebugServer intentionally accepts an ASCII request head/body. Escape
+    # non-ASCII JSON characters so Vietnamese labels still cross the bounded
+    # action endpoint; the native host decodes these \uXXXX escapes.
+    digits = "0123456789abcdef"
+    out = ""
+    i = 0
+    while i < len(value):
+        code = ord(value[i])
+        if code > 65535:
+            code -= 65536
+            high = 55296 + (code >> 10)
+            low = 56320 + (code & 1023)
+            out += "\\u" + digits[(high >> 12) & 15] + digits[(high >> 8) & 15] + digits[(high >> 4) & 15] + digits[high & 15]
+            out += "\\u" + digits[(low >> 12) & 15] + digits[(low >> 8) & 15] + digits[(low >> 4) & 15] + digits[low & 15]
+        elif code > 127:
+            out += "\\u" + digits[(code >> 12) & 15] + digits[(code >> 8) & 15] + digits[(code >> 4) & 15] + digits[code & 15]
+        else:
+            out += value[i:i + 1]
+        i += 1
+    return out
 
 
 def _result(ident: str, body: str) -> str:
@@ -60,7 +102,7 @@ def _error(ident: str, code: int, message: str) -> str:
     return '{"jsonrpc":"2.0","id":' + ident + ',"error":{"code":' + str(code) + ',"message":' + dui_debug_json_str(message) + "}}"
 
 
-def _handle(line: str, port: str, token: str) -> str:
+def _handle(line: str, target: SockAddr, token: str) -> str:
     request = parse_object(line)
     if request.error_code != 0:
         return _error("null", -32700, "parse error")
@@ -79,9 +121,47 @@ def _handle(line: str, port: str, token: str) -> str:
     if method == "tools/call":
         params = parse_object(request.raw("params", "{}"))
         name = params.text("name", "")
-        if name != "ui.inspect_tree" and name != "ui_snapshot" and name != "ui.accessibility_tree" and name != "ui.screenshot":
+        action_name = name[3:len(name)] if name.startswith("ui.") else ""
+        action_tool = _action_allowed(action_name)
+        if not action_tool and name != "ui.inspect_tree" and name != "ui_snapshot" and name != "ui.accessibility_tree" and name != "ui.screenshot" and name != "ui.scenario":
             return _error(ident, -32602, "unknown tool")
+        if token == "" and (action_tool or name == "ui.scenario"):
+            return _error(ident, -32602, "native actions require the inspector token")
         try:
+            if name == "ui.scenario":
+                scenario_args = parse_object(params.raw("arguments", "{}"), _FRAME_LIMIT, 32)
+                raw_steps = scenario_args.raw("steps", "[]")
+                steps = parse_array(raw_steps, _FRAME_LIMIT, 32)
+                if steps.size() == 0 or steps.size() > 32:
+                    return _error(ident, -32602, "scenario must contain 1 to 32 actions")
+                i = 0
+                while i < steps.size():
+                    step = steps.raw(i, "{}")
+                    args = parse_object(step)
+                    action = args.text("action", "")
+                    if not _action_allowed(action):
+                        return _error(ident, -32602, "unknown scenario action")
+                    i += 1
+                i = 0
+                while i < steps.size():
+                    step = steps.raw(i, "{}")
+                    body = _ascii_json(step)
+                    _exchange(target, token, "/action", body)
+                    i += 1
+                return _result(ident, '{"content":[{"type":"text","text":"scenario accepted"}]}')
+            if action_tool:
+                action_args = params.raw("arguments", "{}")
+                args = parse_object(action_args)
+                if args.error_code != 0 or args.has("action"):
+                    return _error(ident, -32602, "invalid action arguments")
+                fields = action_args[1:len(action_args) - 1].strip()
+                action_body = '{"action":' + dui_debug_json_str(action_name)
+                if fields != "":
+                    action_body += "," + fields
+                action_body += "}"
+                body = _ascii_json(action_body)
+                accepted = _exchange(target, token, "/action", body)
+                return _result(ident, '{"content":[{"type":"text","text":' + dui_debug_json_str(accepted) + "}]}" )
             endpoint = "/accessibility-tree" if name == "ui.accessibility_tree" else ("/screenshot" if name == "ui.screenshot" else "/snapshot")
             if name == "ui.screenshot":
                 arguments = parse_object(params.raw("arguments", "{}"))
@@ -93,7 +173,7 @@ def _handle(line: str, port: str, token: str) -> str:
                 if arguments.has("w"): query.append("w=" + str(arguments.integer("w", 640)))
                 if arguments.has("h"): query.append("h=" + str(arguments.integer("h", 480)))
                 if len(query) > 0: endpoint += "?" + "&".join(query)
-            text = _fetch(port, token, endpoint)
+            text = _exchange(target, token, endpoint)
             return _result(ident, '{"content":[{"type":"text","text":' + dui_debug_json_str(text) + "}]}")
         except OSError as error:
             return _result(ident, '{"content":[{"type":"text","text":' + dui_debug_json_str(str(error)) + '}],"isError":true}')
@@ -101,7 +181,13 @@ def _handle(line: str, port: str, token: str) -> str:
 
 
 def _serve() -> None:
-    port = sys.argv[1] if len(sys.argv) > 1 else "8765"
+    port = 8765
+    if len(sys.argv) > 1:
+        port = parse_port(sys.argv[1])
+        if port < 1:
+            raise ValueError("expected an inspector port from 1 to 65535")
+    loopback = ip_loopback_v4()
+    target = SockAddr(loopback, port)
     token = sys.argv[2] if len(sys.argv) > 2 else ""
     prepare_input()
     frame: list[u8] = []
@@ -117,7 +203,7 @@ def _serve() -> None:
             else:
                 frame.append(u8(0))
                 try:
-                    reply = _handle(frame.decode_utf8().strip(), port, token)
+                    reply = _handle(frame.decode_utf8().strip(), target, token)
                 except ValueError:
                     reply = _error("null", -32700, "invalid UTF-8")
             if reply != "":

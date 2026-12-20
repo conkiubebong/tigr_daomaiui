@@ -210,9 +210,11 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
         enabled = True
         j = 0
         while j < len(ui.val_ids):
-            if ui.val_ids[j] == wid and ui.val_keys[j] == "enabled":
-                enabled = False
-                break
+            if ui.val_ids[j] == wid:
+                if ui.val_keys[j] == "enabled":
+                    enabled = False
+                elif ui.val_keys[j] == "accessible_name" and ui.val_text[j]:
+                    label = ui.vals[j]
             j += 1
         nodes.append('{"id":' + dui_debug_json_str(str(wid)) + ',"role":' + dui_debug_json_str(role)
             + ',"name":' + dui_debug_json_str(label) + ',"disabled":' + _bool(not enabled)

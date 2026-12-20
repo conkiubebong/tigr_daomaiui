@@ -1,7 +1,7 @@
 # Debug inspector (opt-in)
 
-Lets an outside tool read the widgets and visible text of a running app. It is
-read only. It is compiled into your program only when you import it, and needs
+Lets an outside tool read the widgets and visible text of a running app.
+It is compiled into your program only when you import it, and needs
 `tigr_net`; the MCP server and browser bridge also need `tigr_json`, while the
 browser bridge additionally uses `tigr_sha256` and `tigr_base64`.
 
@@ -59,8 +59,9 @@ curl -H "Authorization: Bearer my-token" http://127.0.0.1:8765/snapshot
 | `/health` | `{"ok":true}` |
 
 The server listens on `127.0.0.1` only and rejects other `Host` headers (403),
-a wrong token (401) and methods other than GET (405). Without a token, any
-program on the same computer can read the screen.
+a wrong token (401). Without a token, any program on the same computer can
+read the screen. With a token, `POST /action` can queue input for a debug host.
+The host must read `UiDebugServer.take_action()` and apply the action itself.
 
 ## The snapshot
 
@@ -90,7 +91,8 @@ text that a password field shows on screen still appears as painted text.
 A custom widget names its kind with
 `ui.interact(wid, x, y, w, h, sense, "my_kind")` and reports state with
 `ui.inspect_bool`, `ui.inspect_int`, `ui.inspect_str` or `ui.inspect_list`.
-`ui.inspect_label` names a widget whose id has no readable label. Without a
+`ui.interact(..., "my_kind", "Accessible name")` or `ui.inspect_label` names
+a widget whose id has no readable label. Without a
 kind a widget shows as `unknown`; `ui.area` shows as `custom`.
 
 ## MCP (Windows)
@@ -106,11 +108,12 @@ daomai build modules/tigr_daomaiui/daomaiui/debug/mcp/main.tg --release -o daoma
 ```
 
 It offers the read-only tools `ui.inspect_tree`, its legacy `ui_snapshot` alias,
-`ui.accessibility_tree` and `ui.screenshot` (bounded PPM text). The Web bridge additionally exposes bounded
-`ui.key`, `ui.touch`, `ui.scenario` and bounded `ui.stress` actions, together
-with click/type/scroll/highlight replay. Scenario steps are capped at 256 and
-stress repeat counts at 1000; both use the same deterministic bounded action
-contract as the native bridge.
-The arguments are the port and the token of the app.
+`ui.accessibility_tree` and `ui.screenshot` (bounded PPM text).
+With the app's inspector token, it can also queue `ui.click`, `ui.key`,
+`ui.type`, `ui.touch`, `ui.drag` and `ui.scroll`. Pass up to 32 action
+objects with an `action` field in `ui.scenario` under `arguments.steps`.
+The inspector accepts up to 192 bytes per encoded action. A successful MCP
+reply means the host accepted the input into its queue. Inspect a later
+frame to check the effect. The arguments are the port and token of the app.
 
 API: [debug](api/debug.md).

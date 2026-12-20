@@ -1941,13 +1941,14 @@ class Ui:
         if self.dis_depth > 0:
             self.last.set_enabled(False)
 
-    def interact(self, wid: int, x: int, y: int, w: int, h: int, sense: int, kind: str = ""):
+    def interact(self, wid: int, x: int, y: int, w: int, h: int, sense: int, kind: str = "", text: str = ""):
         """Register widget `wid` at the given rectangle (pixels) and compute
         its response for this frame into `self.last`. Paints nothing. Every
         interactive widget, built-in or custom, calls this exactly once per
         frame; a custom-painted widget then draws with `self.draw` according
         to `self.last` (see also `area`, which allocates the rectangle too).
 
+        Pass `text` to give a custom widget an explicit accessibility label.
         `sense` is a set of `DUI_SENSE_*` bits; the usual sets are
         `DUI_SENSE_ONLY_HOVER`, `DUI_SENSE_ONLY_CLICK`, `DUI_SENSE_ONLY_DRAG`
         and `DUI_SENSE_CLICK_DRAG`, plus `DUI_SENSE_FOCUS` for a Tab stop.
@@ -2004,6 +2005,8 @@ class Ui:
         if self.inspect:
             self.kind_ids.append(wid)
             self.kinds.append(kind)
+            if text != "":
+                self._inspect(wid, "accessible_name", text, True)
             if not enabled:
                 self.inspect_bool(wid, "enabled", False)
 

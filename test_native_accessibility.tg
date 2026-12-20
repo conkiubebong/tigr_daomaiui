@@ -1,5 +1,5 @@
 from daomaiui import Ui, UiInput
-from daomaiui.debug.snapshot import dui_debug_accessibility_tree
+from daomaiui.debug.snapshot import dui_debug_accessibility_tree, dui_debug_snapshot
 
 inp = UiInput()
 inp.screen_w = 320
@@ -8,10 +8,16 @@ ui = Ui()
 ui.inspect = True
 ui.begin_frame(inp)
 ui.button("Save")
+wid = ui.make_id("###custom_label")
+ui.interact(wid, 10, 20, 80, 20, 0, "Label", "Custom accessible label")
 ui.checkbox("Enabled", True)
 ui.end_frame()
 result = dui_debug_accessibility_tree(ui, 1)
 assert result.find('"schema":"tigr-ui-accessibility/1"') >= 0, "accessibility schema missing"
 assert result.find('"role":"button"') >= 0, "native button role missing"
 assert result.find('"truncated":true') >= 0, "native accessibility bound missing"
+full = dui_debug_accessibility_tree(ui)
+assert full.find('"name":"Custom accessible label"') >= 0, "custom accessible name missing"
+snapshot = dui_debug_snapshot(ui)
+assert snapshot.find('"label":"###custom_label"') >= 0, "raw selector changed"
 print("NATIVE MODULE ACCESSIBILITY PASSED")
