@@ -1,0 +1,43 @@
+"""A filled path keeps its gradient in full and incremental raster output."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.render.images import UiImages
+from daomaiui.render.damage import UiRepaint
+
+
+def gradient_frame(ui: Ui, inp: UiInput, color: int):
+    ui.begin_frame(inp)
+    ui.draw.rect(0, 0, 64, 64, 0xFFFFFFFF, 0)
+    g = ui.draw.gradient(0, 8 * 256, 64 * 256, 44 * 256, 180 * 256, color, color & 0xFFFFFF)
+    xs: list[int] = [10 * 256, 54 * 256, 54 * 256, 10 * 256]
+    ys: list[int] = [10 * 256, 20 * 256, 52 * 256, 52 * 256]
+    ui.paint_polygon(xs, ys, 0xFFFFFFFF, g)
+    solid_x: list[int] = [2 * 256, 8 * 256, 8 * 256, 2 * 256]
+    solid_y: list[int] = [12 * 256, 12 * 256, 25 * 256, 25 * 256]
+    ui.paint_polygon(solid_x, solid_y, 0xFF00FF00)
+    ui.end_frame()
+    inp.frame_done()
+
+
+ui = Ui()
+inp = UiInput()
+inp.screen_w = 64
+inp.screen_h = 64
+fb = UiFramebuffer()
+images = UiImages()
+repaint = UiRepaint()
+repaint.set_check(True)
+gradient_frame(ui, inp, 0xFFFF0000)
+assert repaint.prepare(ui.draw, images, 64, 64)
+repaint.render(fb, ui.draw, images, 64, 64)
+top = fb.pixel(20, 18)
+bottom = fb.pixel(20, 46)
+assert top != bottom and top != 0xFFFFFFFF
+assert fb.pixel(4, 18) == 0xFF00FF00 and fb.pixel(57, 40) == 0xFFFFFFFF
+gradient_frame(ui, inp, 0xFF0000FF)
+assert repaint.prepare(ui.draw, images, 64, 64), "changing only the gradient must invalidate the path"
+repaint.render(fb, ui.draw, images, 64, 64)
+assert fb.pixel(20, 18) != top and repaint.frames_partial > 0 and repaint.mismatch_px == 0
+print("PASS polygon gradient and incremental repaint")

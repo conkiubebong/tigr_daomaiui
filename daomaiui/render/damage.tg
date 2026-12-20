@@ -232,7 +232,7 @@ def dui_seq_build(s: DuiDrawSeq, draw: UiDrawList, sw: int, sh: int):
                     while k < el:
                         s.keys.append(draw.ext[p1 + k])
                         k += 1
-                    if (kind == DUI_CMD_RRECT or kind == DUI_CMD_RRECT_STROKE or kind == DUI_CMD_ELLIPSE) and p2 > 0 and p2 + 6 <= ne:
+                    if (kind == DUI_CMD_RRECT or kind == DUI_CMD_RRECT_STROKE or kind == DUI_CMD_ELLIPSE or kind == DUI_CMD_PATH) and p2 > 0 and p2 + 6 <= ne:
                         gl = 6 + 2 * draw.ext[p2 + 5]
                         if p2 + gl > ne:
                             gl = ne - p2

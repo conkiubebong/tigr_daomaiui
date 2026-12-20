@@ -214,7 +214,7 @@ DUI_CMD_SHADOW = 8        # casting box; shadow colour; p1 = ext [tl, tr, br, bl
 DUI_CMD_ELLIPSE = 9       # bounding box; colour; p1 = stroke width (0 = filled); p2 = gradient or 0
 DUI_CMD_ARC = 10          # x, y = centre, w = radius, h = stroke width; colour; p1 = ext [a0, a1, cap]
 DUI_CMD_SWEEP = 11        # box of the rounded rectangle; colour; p1 = ext [r, width, t0, t1, cap]
-DUI_CMD_PATH = 12         # bounding box (culling only); colour; p1 = ext [flags, width, n, x0, y0, ...];
+DUI_CMD_PATH = 12         # bounding box (culling only); colour; p1 = ext [flags, width, n, x0, y0, ...]; p2 = fill gradient or 0
                           #   flags bit 0 = filled polygon, bit 1 = closed polyline, bit 2 = butt caps
 DUI_CMD_BLEND_BEGIN = 14  # device-space rectangle; p1 = opacity (0..255), p2 = opaque backdrop or -1
 DUI_CMD_BLEND_END = 15    # pair with the most recent blend begin
@@ -345,7 +345,7 @@ class UiDrawList:
         self.ext.append(cap)
         self.push(DUI_CMD_SWEEP, x, y, w, h, color, at, 0)
 
-    def path(self, xs: list[int], ys: list[int], width: int, flags: int, color: int):
+    def path(self, xs: list[int], ys: list[int], width: int, flags: int, color: int, gradient: int = 0):
         """Polyline (round joins and caps) or filled polygon, points 24.8."""
         n = len(xs)
         if n == 0:
@@ -374,7 +374,7 @@ class UiDrawList:
                 y1 = py
             i += 1
         hw = width // 2 + 256
-        self.push(DUI_CMD_PATH, x0 - hw, y0 - hw, x1 - x0 + 2 * hw, y1 - y0 + 2 * hw, color, at, 0)
+        self.push(DUI_CMD_PATH, x0 - hw, y0 - hw, x1 - x0 + 2 * hw, y1 - y0 + 2 * hw, color, at, gradient)
 
     def same_as(self, cmds: list[int], strs: list[str], ext: list[int]) -> bool:
         """True when this list equals the given one (cmds, strs and ext):

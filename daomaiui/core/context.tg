@@ -2663,9 +2663,9 @@ class Ui:
             fl = 2
         self.draw.path(xs, ys, width, fl, color)
 
-    def paint_polygon(self, xs: list[int], ys: list[int], color: int):
-        """Filled polygon (convex or not, either orientation)."""
-        self.draw.path(xs, ys, 0, 1, color)
+    def paint_polygon(self, xs: list[int], ys: list[int], color: int, gradient: int = 0):
+        """Filled polygon with an optional gradient offset from this draw list."""
+        self.draw.path(xs, ys, 0, 1, color, gradient)
 
     def paint_text(self, x: int, y: int, s: str, font: int, color: int) -> int:
         """One line of text with the top of its box at (x, y) PIXELS (text

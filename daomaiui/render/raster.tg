@@ -518,6 +518,7 @@ class UiFramebuffer:
             self.pxs = xs
             self.pys = ys
             if (flags & 1) != 0:
+                self._arm_gradient(draw, p2)
                 dui_paint_polygon(self.paint, self.pix, self.pxs, self.pys, color)
             else:
                 dui_paint_polyline(self.paint, self.pix, self.pxs, self.pys, width, (flags & 2) != 0, color)
