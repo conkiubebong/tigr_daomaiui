@@ -1,8 +1,10 @@
 """Check the optional bottom inset through both modal entry points."""
 
 from daomaiui import Ui, UiInput
+from daomaiui.core.context import DUI_SENSE_ONLY_CLICK
 from daomaiui.core.types import DUI_BTN_PRIMARY
 from daomaiui.kit.modal import dk_begin_modal, dk_end_modal
+from daomaiui.render.raster import UiFramebuffer, dui_render
 from daomaiui.theme.viewphone import dui_viewphone_light
 
 
@@ -112,3 +114,48 @@ def check_anchor() -> None:
 
 
 check_anchor()
+
+
+def blended_modal_frame(ui: Ui, inp: UiInput, alpha: int, slide: int) -> bool:
+    ui.begin_frame(inp)
+    assert ui.begin_modal("entrance", 160, opacity=alpha, offset_y_px=slide)
+    ui.allocate(ui.available_width(), ui.px(34))
+    clicked = ui.area("Action", ui.px(30), ui.px(12), DUI_SENSE_ONLY_CLICK)
+    ui.draw.rect(ui.ax, ui.ay, ui.aw, ui.ah, 0xFFFF0000, 0)
+    ui.end_modal()
+    ui.end_frame()
+    inp.frame_done()
+    return clicked
+
+
+def check_entrance():
+    ui = Ui()
+    ui.style.col_window = 0xFFFFFFFF
+    ui.style.col_scrim = 0x80000000
+    ui.style.kit_look = False
+    inp = UiInput()
+    inp.screen_w = 240
+    inp.screen_h = 180
+    fb = UiFramebuffer()
+    fb.resize(240, 180)
+    ui.open_modal("entrance")
+    blended_modal_frame(ui, inp, 255, 0)
+    blended_modal_frame(ui, inp, 255, 0)
+    final_y = ui.last.y
+
+    blended_modal_frame(ui, inp, 128, 6)
+    assert ui.last.y == final_y + 6
+    dui_render(fb, ui.draw)
+    assert fb.pixel(ui.ax + 3, ui.ay + 3) == 0xFFFF7F7F, "modal content must composite once over the backdrop"
+    assert fb.pixel(1, 1) == 0xFFFFFFFF, "scrim must translate with the overlay"
+    assert fb.pixel(1, 20) == 0xFFBFBFBF, "scrim must participate in the same opacity group"
+    assert fb.blend_used == 0
+
+    inp.pointer_move(ui.ax + 3, ui.ay + ui.ah - 1)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    assert blended_modal_frame(ui, inp, 128, 6), "translated trailing edge must receive clicks"
+    print("PASS composited modal entrance and translated action")
+
+
+check_entrance()
