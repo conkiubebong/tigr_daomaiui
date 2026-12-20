@@ -1,6 +1,7 @@
 """Check the optional bottom inset through both modal entry points."""
 
 from daomaiui import Ui, UiInput
+from daomaiui.core.types import DUI_BTN_PRIMARY
 from daomaiui.kit.modal import dk_begin_modal, dk_end_modal
 from daomaiui.theme.viewphone import dui_viewphone_light
 
@@ -66,3 +67,48 @@ def check(dpi: int, kit: bool) -> None:
 for dpi in [1000, 1250, 1500]:
     check(dpi, False)
     check(dpi, True)
+
+
+def anchored_frame(ui: Ui, inp: UiInput, content_pt: int) -> bool:
+    ui.begin_frame(inp)
+    opened = ui.begin_modal("anchor", 300, False, -1, 72, 10, True)
+    if opened:
+        ui.allocate(ui.available_width(), ui.px(content_pt))
+        ui.end_modal()
+    ui.end_frame()
+    inp.frame_done()
+    return opened
+
+
+def check_anchor() -> None:
+    ui = Ui()
+    ui.style.margin_pt = 22
+    inp = UiInput()
+    inp.screen_w = 320
+    inp.screen_h = 500
+    inp.scale_permille = 1250
+    ui.open_modal("anchor")
+
+    assert anchored_frame(ui, inp, 34)
+    assert anchored_frame(ui, inp, 34)
+    assert ui.last.y == 90 and ui.last.w == 294 and ui.last.x == 13
+
+    assert anchored_frame(ui, inp, 330)
+    assert anchored_frame(ui, inp, 330)
+    assert ui.last.y == inp.screen_h - ui.last.h
+
+    inp.pointer_move(ui.last.x + ui.last.w // 2, ui.last.y + ui.last.h // 2)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    assert anchored_frame(ui, inp, 330)
+    assert ui.modal_is_open("anchor")
+
+    inp.pointer_move(2, 2)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    assert not anchored_frame(ui, inp, 330)
+    assert not ui.modal_is_open("anchor")
+    print("PASS anchored modal and backdrop click at 1250 permille")
+
+
+check_anchor()

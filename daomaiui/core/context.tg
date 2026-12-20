@@ -4260,7 +4260,7 @@ class Ui:
         mid = self._modal_id(name)
         return self._modal_index(mid) >= 0
 
-    def begin_modal(self, name: str, w_pt: int, resizable: bool = False, pad_bottom_pt: int = -1) -> bool:
+    def begin_modal(self, name: str, w_pt: int, resizable: bool = False, pad_bottom_pt: int = -1, top_pt: int = -1, screen_inset_pt: int = -1, dismiss_on_scrim: bool = False) -> bool:
         """Submit the modal `name` if it is open. Returns True while it is;
         then submit its content and call `end_modal` (only then):
 
@@ -4291,6 +4291,11 @@ class Ui:
         including any border. The default `-1` uses `style.margin_pt`,
         which also sets the top and side insets.
 
+        Set `top_pt` to anchor the panel below the top edge. Tall content
+        moves the panel up when needed. `screen_inset_pt` overrides the
+        minimum horizontal inset from the screen and keeps content padding.
+        `dismiss_on_scrim` closes the top modal when its backdrop is clicked.
+
         Pass `resizable=True` to show a bottom-right grip that remembers
         the chosen width under `name` across reopens. Content reflows
         to the current width while the grip is dragged."""
@@ -4305,7 +4310,8 @@ class Ui:
             bw = 1
         r = self.px(self.style.radius_pt)
         w0 = self.px(w_pt)
-        max_w = self.screen_w - 2 * pad
+        screen_inset = pad if screen_inset_pt < 0 else self.px(screen_inset_pt)
+        max_w = self.screen_w - 2 * screen_inset
         gid = dui_hash_str(mid, "##resize")
         if resizable:
             min_w = self.px(260)
@@ -4339,11 +4345,18 @@ class Ui:
         h = self.mem_get(mid, DUI_MEM_CONTENT_H, 0) + pad + bottom
         x = (self.screen_w - w) // 2
         y = (self.screen_h - h) // 2
+        if top_pt >= 0:
+            y = min(self.px(top_pt), self.screen_h - h)
         if y < 0:
             y = 0
         self._layer_begin(DUI_LAYER_MODAL + idx, mid)
         sid = dui_hash_str(mid, "##scrim")
-        self.interact(sid, 0, 0, self.screen_w, self.screen_h, DUI_SENSE_HOVER, "scrim")
+        self.interact(sid, 0, 0, self.screen_w, self.screen_h, DUI_SENSE_ONLY_CLICK if dismiss_on_scrim else DUI_SENSE_HOVER, "scrim")
+        outside = self.pointer_x < x or self.pointer_x >= x + w or self.pointer_y < y or self.pointer_y >= y + h
+        if dismiss_on_scrim and idx == len(self.modals) - 1 and outside and self.last.clicked:
+            self._layer_end()
+            self.close_modal()
+            return False
         self.draw.rect(0, 0, self.screen_w, self.screen_h, self.style.col_scrim, 0)
         bid = dui_hash_str(mid, "##body")
         self.interact(bid, x, y, w, h, DUI_SENSE_HOVER, "modal")
