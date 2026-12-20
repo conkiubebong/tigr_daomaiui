@@ -90,6 +90,7 @@ class UiInput:
     modifiers: int           # DUI_MOD_* bits
     events: list[int]
     texts: list[str]
+    wheel_samples: list[int]
 
     def __init__(self):
         self.screen_w = 800
@@ -104,12 +105,20 @@ class UiInput:
         self.modifiers = 0
         self.events = []
         self.texts = []
+        self.wheel_samples = []
 
     def push_event(self, kind: int, a: int, b: int, c: int):
         self.events.append(kind)
         self.events.append(a)
         self.events.append(b)
         self.events.append(c)
+        if kind == DUI_EV_WHEEL:
+            self.wheel_samples.append(self.pointer_x)
+            self.wheel_samples.append(self.pointer_y)
+            self.wheel_samples.append(a)
+            self.wheel_samples.append(b)
+            self.wheel_samples.append(self.modifiers)
+            self.wheel_samples.append(1 if self.pointer_present else 0)
 
     def pointer_move(self, x: int, y: int):
         self.pointer_x = x
@@ -177,6 +186,7 @@ class UiInput:
         self.events = e
         t: list[str] = []
         self.texts = t
+        self.wheel_samples = []
 
 
 # ------------------------------------------------------------ draw list ---

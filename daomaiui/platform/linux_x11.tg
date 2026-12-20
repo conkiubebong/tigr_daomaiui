@@ -6,7 +6,7 @@ keeps clipboard/IME/key-symbol translation out of the boundary; callers can
 fall back to the headless renderer when no X server is available.
 """
 
-from daomaiui.core.types import UiInput, DUI_EV_FOCUS, DUI_EV_KEY_DOWN, DUI_EV_KEY_UP
+from daomaiui.core.types import UiInput, DUI_EV_FOCUS, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_KEY_UP
 from daomaiui.core.types import DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_MOD_ALT, DUI_MOD_CMD
 from daomaiui.core.types import DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE
 from daomaiui.core.types import DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_LEFT, DUI_KEY_RIGHT
@@ -155,7 +155,16 @@ class UiWindow:
                 inp.pointer_move(int(events[base + 2]), int(events[base + 3]))
                 inp.pointer_button(int(events[base + 1]), False)
             elif kind == 6:
-                inp.wheel(int(events[base + 1]), int(events[base + 2]))
+                dx = int(events[base + 1])
+                dy = int(events[base + 2])
+                if int(events[base + 6]) == 0:
+                    # Earlier shims did not carry a position or modifiers.
+                    inp.wheel(dx, dy)
+                else:
+                    inp.pointer_move(int(events[base + 4]), int(events[base + 5]))
+                    inp.modifiers = _x11_modifiers(int(events[base + 3]))
+                    notch = max(1, (48 * inp.scale_permille + 500) // 1000)
+                    inp.push_event(DUI_EV_WHEEL, -dx * notch, -dy * notch, (dy << 4) | inp.modifiers)
             elif kind == 7 or kind == 8:
                 inp.modifiers = _x11_modifiers(int(events[base + 2]))
                 key = _x11_key(int(events[base + 1]))

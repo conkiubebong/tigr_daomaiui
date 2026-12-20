@@ -147,9 +147,16 @@ int32_t dm_x11_poll(uint64_t handle, int32_t timeout_ms, int32_t *events, int32_
             case ButtonPress:
             case ButtonRelease: {
                 int32_t kind = event.type == ButtonPress ? DM_X11_BUTTON_DOWN : DM_X11_BUTTON_UP;
-                if (event.xbutton.button == Button4 || event.xbutton.button == Button5) {
-                    int32_t dy = event.xbutton.button == Button4 ? 1 : -1;
-                    count = record_event(events, capacity, count, DM_X11_WHEEL, 0, dy, 0, 0);
+                if (event.xbutton.button >= Button4 && event.xbutton.button <= 7) {
+                    if (event.type == ButtonPress) {
+                        int32_t dx = event.xbutton.button == 6 ? 1 : event.xbutton.button == 7 ? -1 : 0;
+                        int32_t dy = event.xbutton.button == Button4 ? 1 : event.xbutton.button == Button5 ? -1 : 0;
+                        count = record_event(events, capacity, count, DM_X11_WHEEL,
+                                             dx, dy, event.xbutton.state, event.xbutton.x);
+                        int32_t *out = events + (count - 1) * DM_X11_EVENT_STRIDE;
+                        out[5] = event.xbutton.y;
+                        out[6] = 1; /* positioned wheel record */
+                    }
                 } else {
                     int32_t button = event.xbutton.button == Button3 ? 1 :
                                      (event.xbutton.button == Button2 ? 2 : 0);

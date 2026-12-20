@@ -1,0 +1,30 @@
+"""Verify the X11 adapter routes two native wheel events in the same frame."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.linux_x11 import UiWindow
+
+window = UiWindow()
+assert window.open("DaoMaiUI positioned wheel gate", 320, 240)
+print("READY")
+inp = UiInput()
+ui = Ui()
+left: int = 0
+right: int = 0
+same_batch: bool = False
+for attempt in range(35):
+    if not window.poll(inp, 200):
+        break
+    ui.begin_frame(inp)
+    a: int = ui.wheel_at(0, 0, 150, 240)
+    b: int = ui.wheel_at(170, 0, 150, 240)
+    left += a
+    right += b
+    same_batch = same_batch or (a != 0 and b != 0)
+    ui.end_frame()
+    inp.frame_done()
+    if left == 48 and right == 48:
+        break
+window.close()
+assert left == 48 and right == 48 and same_batch
+print("X11 POSITIONED WHEEL PASSED")

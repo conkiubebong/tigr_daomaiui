@@ -440,6 +440,8 @@ class DuiWin32State:
     later_lp: int
     buttons: int             # MK_* bits of the buttons that are down
     paints: int              # WM_PAINT messages handled
+    wheel_x_remainder: int
+    wheel_y_remainder: int
     hi_sur: int              # pending UTF-16 high surrogate from WM_CHAR, or 0
 
     cursor: int              # HCURSOR shown over the client area
@@ -479,6 +481,8 @@ class DuiWin32State:
         self.later_lp = 0
         self.buttons = 0
         self.paints = 0
+        self.wheel_x_remainder = 0
+        self.wheel_y_remainder = 0
         self.hi_sur = 0
         self.cursor = 0
         self.ime_x = 0
@@ -696,11 +700,19 @@ def dui_win32_translate(inp: UiInput, st: DuiWin32State, msg: int, wp: int, lp: 
         delta = dui_win32_hi16(wp)
         # Expose exact wheel units and event modifiers in the unused payload.
         # Regular widgets still read only the physical-pixel delta.
-        inp.push_event(DUI_EV_WHEEL, 0, dui_win32_wheel_px(delta, inp.scale_permille), (delta << 4) | (mods & 15))
+        notch = (DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000
+        travel = st.wheel_y_remainder - delta * notch
+        pixels = (abs(travel) // 120) * (1 if travel >= 0 else -1)
+        st.wheel_y_remainder = travel - pixels * 120
+        inp.push_event(DUI_EV_WHEEL, 0, pixels, (delta << 4) | (mods & 15))
     elif msg == DUI_WM_MOUSEHWHEEL:
         inp.modifiers = mods
         _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
-        inp.wheel(0 - dui_win32_wheel_px(dui_win32_hi16(wp), inp.scale_permille), 0)
+        notch = (DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000
+        travel = st.wheel_x_remainder + dui_win32_hi16(wp) * notch
+        pixels = (abs(travel) // 120) * (1 if travel >= 0 else -1)
+        st.wheel_x_remainder = travel - pixels * 120
+        inp.wheel(pixels, 0)
     elif msg == DUI_WM_MOUSELEAVE:
         if inp.pointer_present:
             inp.pointer_leave()

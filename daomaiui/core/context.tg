@@ -135,6 +135,7 @@ class Ui:
     pointer_down: bool       # primary button
     wheel_x: int
     wheel_y: int
+    _wheel_samples: list[int]
     text_in: str             # text committed this frame (for text fields)
     key_activate: bool       # Enter / Space went down this frame
     key_cancel: bool         # Escape went down this frame
@@ -564,6 +565,7 @@ class Ui:
         self.pointer_down = False
         self.wheel_x = 0
         self.wheel_y = 0
+        self._wheel_samples = []
         self.text_in = ""
         self.key_activate = False
         self.key_cancel = False
@@ -745,6 +747,7 @@ class Ui:
         for s in inp.texts:
             self.event_texts.append(s)
         self._process_events(inp)
+        self._wheel_samples = inp.wheel_samples[:]
         self.pointer_x = inp.pointer_x
         self.pointer_y = inp.pointer_y
         self.pointer_present = inp.pointer_present
@@ -2180,12 +2183,57 @@ class Ui:
         `ui.wheel_y` at the end of the frame."""
         v = self.wheel_y
         self.wheel_y = 0
+        for index in range(3, len(self._wheel_samples), 6):
+            self._wheel_samples[index] = 0
         return v
 
     def take_wheel_x(self) -> int:
+        """Consume the remaining horizontal travel across the frame."""
         v = self.wheel_x
         self.wheel_x = 0
+        for index in range(2, len(self._wheel_samples), 6):
+            self._wheel_samples[index] = 0
         return v
+
+    def wheel_at(self, x: int, y: int, w: int, h: int, horizontal: bool = False, consume: bool = True, required_mods: int = 0, excluded_mods: int = 0) -> int:
+        """Read one wheel axis from events delivered inside a pixel rectangle.
+
+        By default consumes the matching travel, including it in neither
+        later calls nor the remaining frame-wide totals. Pass consume=False
+        to check whether the area can move before claiming the events.
+        Modifier masks match the state at delivery. The caller owns layer
+        and clip checks when routing custom surfaces.
+        """
+        return self._wheel_at(x, y, w, h, horizontal, consume, required_mods, excluded_mods, False)
+
+    def _wheel_at(self, x: int, y: int, w: int, h: int, horizontal: bool, consume: bool, required_mods: int, excluded_mods: int, check_layer: bool) -> int:
+        travel = 0
+        component = 2 if horizontal else 3
+        for index in range(0, len(self._wheel_samples), 6):
+            px = self._wheel_samples[index]
+            py = self._wheel_samples[index + 1]
+            mods = self._wheel_samples[index + 4]
+            if self._wheel_samples[index + 5] == 0 or px < x or py < y or px >= x + w or py >= y + h:
+                continue
+            if (mods & required_mods) != required_mods or (mods & excluded_mods) != 0:
+                continue
+            if check_layer:
+                hi = self._hit_index(px, py)
+                layer = DUI_LAYER_CONTENT
+                if hi >= 0:
+                    slot = hi // _DUI_HIT_STRIDE
+                    layer = self.prev_hit_keys[slot]
+                if layer != self.lay_key:
+                    continue
+            travel += self._wheel_samples[index + component]
+            if consume:
+                self._wheel_samples[index + component] = 0
+        if consume:
+            if horizontal:
+                self.wheel_x -= travel
+            else:
+                self.wheel_y -= travel
+        return travel
 
     def raw_key_downs(self, key: int) -> int:
         """Key-down events for `key` in this frame's batch, auto-repeats
@@ -3676,17 +3724,22 @@ class Ui:
         # at its end lets the wheel through to the area around it. An area
         # covered by a window or popup (another layer is under the pointer)
         # does not see the wheel.
-        if self._pointer_in(x, y, w, h) and self.hot_key == self.lay_key:
-            if self.wheel_y != 0:
-                ny = dui_scroll_clamp(sy + self.wheel_y, ch, vh)
-                if ny != sy:
-                    sy = ny
-                    self.wheel_y = 0
-            if not thin_vertical and self.wheel_x != 0:
-                nx = dui_scroll_clamp(sx + self.wheel_x, cw, vw)
+        if len(self._wheel_samples) != 0:
+            wx = max(x, self.clip_x)
+            wy = max(y, self.clip_y)
+            ww = min(x + w, self.clip_x + self.clip_w) - wx
+            wh = min(y + h, self.clip_y + self.clip_h) - wy
+            dy = self._wheel_at(wx, wy, ww, wh, False, False, 0, 0, True)
+            ny = dui_scroll_clamp(sy + dy, ch, vh)
+            if ny != sy:
+                sy = ny
+                self._wheel_at(wx, wy, ww, wh, False, True, 0, 0, True)
+            if not thin_vertical:
+                dx = self._wheel_at(wx, wy, ww, wh, True, False, 0, 0, True)
+                nx = dui_scroll_clamp(sx + dx, cw, vw)
                 if nx != sx:
                     sx = nx
-                    self.wheel_x = 0
+                    self._wheel_at(wx, wy, ww, wh, True, True, 0, 0, True)
         bar = self.px(self.style.scrollbar_pt)
         if need_v != 0:
             vid = dui_hash_str(sid, "##vbar")

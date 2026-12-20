@@ -1,0 +1,20 @@
+"""Check positioned Win32 messages and fractional wheel travel."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_MOD_CTRL
+from daomaiui.platform.win32 import DuiWin32State, DUI_WM_MOUSEWHEEL, DUI_WM_MOUSEHWHEEL, dui_win32_pack_xy, dui_win32_translate
+
+ui = Ui()
+inp = UiInput()
+state = DuiWin32State()
+for i in range(10):
+    dui_win32_translate(inp, state, DUI_WM_MOUSEWHEEL, 65535 << 16, dui_win32_pack_xy(45, 65), 0)
+dui_win32_translate(inp, state, DUI_WM_MOUSEWHEEL, 120 << 16, dui_win32_pack_xy(210, 65), DUI_MOD_CTRL)
+dui_win32_translate(inp, state, DUI_WM_MOUSEHWHEEL, 120 << 16, dui_win32_pack_xy(210, 65), 0)
+ui.begin_frame(inp)
+assert ui.wheel_at(0, 0, 100, 100) == 4
+assert ui.wheel_at(180, 0, 100, 100, False, True, DUI_MOD_CTRL) == -48
+assert ui.wheel_at(180, 0, 100, 100, True) == 48
+assert ui.wheel_y == 0 and ui.wheel_x == 0
+ui.end_frame()
+print("WIN32 POSITIONED PRECISION WHEEL PASSED")
