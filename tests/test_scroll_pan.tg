@@ -1,0 +1,88 @@
+from daomaiui.core.context import Ui, DUI_MEM_SCROLL_X, DUI_SCROLL_PAN_X, DUI_SCROLL_PAN_Y, DUI_SENSE_CLICK, DUI_SENSE_DRAG
+from daomaiui.core.types import UiInput
+
+
+def frame(ui: Ui, inp: UiInput) -> list[int]:
+    ui.begin_frame(inp)
+    outer = ui.make_id("outer")
+    ui.begin_scroll("outer", 300, 230, False, DUI_SCROLL_PAN_X)
+    ui.begin_scroll("inner", 420, 200, True, DUI_SCROLL_PAN_Y)
+    ui.allocate(0, 0)
+    x = ui.ax
+    y = ui.ay
+    ui.interact(ui.make_id("passive"), x + 10, y + 10, 280, 60, 0, "Label")
+    ui.interact(ui.make_id("click"), x + 10, y + 80, 250, 42, DUI_SENSE_CLICK, "Button")
+    clicked = ui.last.clicked
+    drag_id = ui.make_id("drag")
+    ui.interact(drag_id, x + 10, y + 130, 250, 50, DUI_SENSE_DRAG, "Edit")
+    owned = ui.active_id == drag_id and ui.last.dragged
+    ui.allocate(400, 380)
+    ui.end_scroll()
+    inner_y = ui.scroll_offset_y("inner")
+    ui.allocate(640, 0)
+    ui.end_scroll()
+    outer_x = ui.mem_get(outer, DUI_MEM_SCROLL_X, 0)
+    ui.end_frame()
+    inp.frame_done()
+    return [outer_x, inner_y, 1 if clicked else 0, 1 if owned else 0]
+
+
+def input() -> UiInput:
+    inp = UiInput()
+    inp.screen_w = 320
+    inp.screen_h = 240
+    return inp
+
+
+# Dragging a passive chart-like child selects the outer axis. A later
+# diagonal movement and the release remain on that axis.
+ui = Ui()
+ui.style.margin_pt = 0
+inp = input()
+frame(ui, inp)
+frame(ui, inp)
+inp.touch_down(0, 175, 36)
+assert frame(ui, inp) == [0, 0, 0, 0]
+inp.touch_move(0, 125, 42)
+assert frame(ui, inp) == [50, 0, 0, 0]
+inp.touch_move(0, 91, 90)
+assert frame(ui, inp) == [84, 0, 0, 0]
+inp.touch_up(0, 76, 98)
+assert frame(ui, inp) == [99, 0, 0, 0]
+
+ui = Ui()
+ui.style.margin_pt = 0
+inp = input()
+frame(ui, inp)
+frame(ui, inp)
+# A tap on the same control still activates it.
+inp.touch_down(0, 115, 102)
+frame(ui, inp)
+inp.touch_up(0, 115, 102)
+assert frame(ui, inp) == [0, 0, 1, 0]
+# A vertical swipe on the control selects the inner axis and cancels the click.
+inp.touch_down(0, 115, 102)
+frame(ui, inp)
+inp.touch_move(0, 106, 72)
+assert frame(ui, inp) == [0, 30, 0, 0]
+inp.touch_up(0, 101, 60)
+assert frame(ui, inp) == [0, 42, 0, 0]
+
+ui = Ui()
+ui.style.margin_pt = 0
+inp = input()
+frame(ui, inp)
+frame(ui, inp)
+# An editor with its own drag keeps it.
+inp.touch_down(0, 134, 150)
+frame(ui, inp)
+inp.touch_move(0, 100, 144)
+assert frame(ui, inp) == [0, 0, 0, 1]
+inp.touch_up(0, 98, 144)
+frame(ui, inp)
+# A fast drag coalesced into one host frame still pans the full distance.
+inp.touch_down(0, 175, 36)
+inp.touch_move(0, 120, 38)
+inp.touch_up(0, 96, 40)
+assert frame(ui, inp) == [79, 0, 0, 0]
+print("DAO MAI UI NESTED SCROLL PAN PASSED")

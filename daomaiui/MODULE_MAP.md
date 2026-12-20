@@ -560,7 +560,8 @@ display is available.
 - `daomaiui/core/context.tg` — `begin_popup(self, name: str)`
 - `daomaiui/core/context.tg` — `begin_row_wrapped(self)`
 - `daomaiui/core/context.tg` — `begin_row(self)`
-- `daomaiui/core/context.tg` — `begin_scroll(self, label: str, w_pt: int, h_pt: int)`
+- `daomaiui/core/context.tg` — `DUI_SCROLL_PAN_X`, `DUI_SCROLL_PAN_Y` opt-in scroll drag axes
+- `daomaiui/core/context.tg` — `begin_scroll(self, label: str, w_pt: int, h_pt: int, thin_vertical: bool = False, pan_axis: int = 0)`
 - `daomaiui/core/context.tg` — `begin_window_closable(self, title: str, is_open: bool, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
 - `daomaiui/core/context.tg` — `begin_window(self, title: str, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
 - `daomaiui/core/context.tg` — `button(self, label: str)`

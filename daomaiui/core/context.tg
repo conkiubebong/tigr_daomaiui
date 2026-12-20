@@ -36,6 +36,8 @@ DUI_SENSE_DRAG_THROUGH = 16  # with DRAG: also takes over a press that began on 
                          #   press becomes a drag. The child then is not clicked.
                          #   For a pannable surface or a rubber-band area with
                          #   buttons on it.
+DUI_SCROLL_PAN_X = 32  # opt-in scroll drag, selected on predominantly horizontal movement
+DUI_SCROLL_PAN_Y = 64  # opt-in scroll drag, selected on predominantly vertical movement
 # The usual combinations for custom widgets (`Ui.interact`, `Ui.area`).
 DUI_SENSE_ONLY_HOVER = 1     # HOVER
 DUI_SENSE_ONLY_CLICK = 3     # HOVER | CLICK
@@ -761,7 +763,7 @@ class Ui:
             # (Normally found by `_on_move`; this covers a back end that
             # moved the pointer without a move event.)
             if self._past_drag_threshold(self.pointer_x, self.pointer_y):
-                self._drag_begin()
+                self._drag_begin(self.pointer_x, self.pointer_y)
         if self.dragging:
             # Travel since the last frame of this drag (the first frame: since
             # the press, so that the deltas add up to the total).
@@ -1020,9 +1022,16 @@ class Ui:
             ddy = 0 - ddy
         return ddx > thr or ddy > thr
 
-    def _drag_begin(self):
+    def _drag_begin(self, x: int, y: int):
         """The current primary press has just become a drag."""
         self.dragging = True
+        scroll_mask = DUI_SCROLL_PAN_X | DUI_SCROLL_PAN_Y
+        if (self.active_sense & DUI_SENSE_DRAG) == 0 or (self.active_sense & scroll_mask) != 0:
+            axis = DUI_SCROLL_PAN_X if abs(x - self.press_x) > abs(y - self.press_y) else DUI_SCROLL_PAN_Y
+            self._pick_scroll_pan(axis)
+            if (self.active_sense & scroll_mask) != 0 and (self.active_sense & axis) == 0:
+                self.active_id = DUI_ID_BLOCKED
+                self.active_sense = 0
         if self.active_id > 0 and (self.active_sense & DUI_SENSE_DRAG) == 0 and self.under_drag_id != 0:
             # It began on a click-only widget that lies on a DRAG_THROUGH
             # one: the drag, and the press with it, belong to the latter.
@@ -1032,10 +1041,32 @@ class Ui:
         if self.active_id > 0:
             self.drag_start_id = self.active_id
 
+    def _pick_scroll_pan(self, axis: int):
+        # Test the original press position even if the pointer has crossed a
+        # pane boundary. Never transfer a drag across layers or window owners.
+        hi = self._hit_index(self.press_x, self.press_y)
+        if hi < 0:
+            return
+        top = hi // _DUI_HIT_STRIDE
+        key = self.prev_hit_keys[top]
+        owner = self.prev_hit_owners[top]
+        while hi >= 0:
+            sense = self.prev_hits[hi + 5]
+            if (sense & axis) != 0:
+                slot = hi // _DUI_HIT_STRIDE
+                if self.prev_hit_keys[slot] == key and self.prev_hit_owners[slot] == owner:
+                    x = self.prev_hits[hi + 1]
+                    y = self.prev_hits[hi + 2]
+                    if self.press_x >= x and self.press_x < x + self.prev_hits[hi + 3] and self.press_y >= y and self.press_y < y + self.prev_hits[hi + 4]:
+                        self.active_id = self.prev_hits[hi]
+                        self.active_sense = sense
+                        return
+            hi -= _DUI_HIT_STRIDE
+
     def _on_move(self, x: int, y: int):
         if self.btn_down and not self.dragging:
             if self._past_drag_threshold(x, y):
-                self._drag_begin()
+                self._drag_begin(x, y)
 
     def _on_press(self, x: int, y: int):
         hi = self._hit_index(x, y)
@@ -3518,7 +3549,7 @@ class Ui:
 
     # ----------------------------------------------------- scroll areas ---
 
-    def begin_scroll(self, label: str, w_pt: int, h_pt: int, thin_vertical: bool = False):
+    def begin_scroll(self, label: str, w_pt: int, h_pt: int, thin_vertical: bool = False, pan_axis: int = 0):
         """Open a scroll area `w_pt` x `h_pt` points (0 = the width left in
         the layout / the height left on the surface). Widgets up to
         `end_scroll` are laid out in a vertical layout inside it, clipped to
@@ -3529,7 +3560,11 @@ class Ui:
         background, and with its scrollbars (drag the thumb or press on the
         track). Bars appear when last frame's content was larger than the
         view. With `thin_vertical`, the vertical bar overlays the content and
-        horizontal scrolling is disabled. Offset and content size are retained:
+        horizontal scrolling is disabled. With `pan_axis=DUI_SCROLL_PAN_X` or
+        `DUI_SCROLL_PAN_Y`, a drag on that axis can start on the background, a
+        passive widget, or a click-only control. The nearest matching scroll
+        area wins and keeps the drag until release. Controls with their own
+        drag retain it. Offset and content size are retained:
         `DUI_MEM_SCROLL_X/Y`, `DUI_MEM_CONTENT_W/H` under `make_id(label)`."""
         sid = self.make_id(label)
         w = self.px(w_pt)
@@ -3544,7 +3579,8 @@ class Ui:
         self.allocate(w, h)
         x = self.ax
         y = self.ay
-        self.interact(sid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG, "scroll_area")
+        sense = DUI_SENSE_HOVER | DUI_SENSE_DRAG | pan_axis
+        self.interact(sid, x, y, w, h, sense, "scroll_area")
         sx = self.mem_get(sid, DUI_MEM_SCROLL_X, 0)
         sy = self.mem_get(sid, DUI_MEM_SCROLL_Y, 0)
         cw = self.mem_get(sid, DUI_MEM_CONTENT_W, 0)
@@ -3567,13 +3603,27 @@ class Ui:
         # Dragging the background moves the content with the pointer, once
         # the press has become a drag (style.drag_threshold_pt); from then on
         # the content follows the pointer exactly, back under the threshold too.
-        if self.active_id == sid and self.pointer_down:
-            if self.press_started:
-                self.drag_ref_x = sx + self.press_x
-                self.drag_ref_y = sy + self.press_y
-            if self.dragging:
-                sx = self.drag_ref_x - self.pointer_x
-                sy = self.drag_ref_y - self.pointer_y
+        if pan_axis == 0:
+            if self.active_id == sid and self.pointer_down:
+                if self.press_started:
+                    self.drag_ref_x = sx + self.press_x
+                    self.drag_ref_y = sy + self.press_y
+                if self.dragging:
+                    sx = self.drag_ref_x - self.pointer_x
+                    sy = self.drag_ref_y - self.pointer_y
+        else:
+            if self.drag_start_id == sid:
+                # Capture the offset now: the press may have begun on a child.
+                self.drag_ref_x = sx
+                self.drag_ref_y = sy
+            ended = self.drag_end_id == sid
+            if ended or (self.active_id == sid and self.dragging):
+                if pan_axis == DUI_SCROLL_PAN_X:
+                    travel_x = self.dend_tx if ended else self.pointer_x - self.press_x
+                    sx = self.drag_ref_x - travel_x
+                else:
+                    travel_y = self.dend_ty if ended else self.pointer_y - self.press_y
+                    sy = self.drag_ref_y - travel_y
         sx = 0 if thin_vertical else dui_scroll_clamp(sx, cw, vw)
         sy = dui_scroll_clamp(sy, ch, vh)
         self.scrolls.append(sid)
