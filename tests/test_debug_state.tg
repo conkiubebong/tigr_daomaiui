@@ -1,7 +1,7 @@
 """Debug snapshot state of menus, breadcrumb, palette, colour picker, file dialog."""
 
 from daomaiui import Ui, UiInput
-from daomaiui.debug.snapshot import dui_debug_snapshot, dui_debug_events, dui_debug_pick
+from daomaiui.debug.snapshot import dui_debug_accessibility_tree, dui_debug_snapshot, dui_debug_events, dui_debug_pick
 from daomaiui.containers.menu import dct_menu_begin, dct_menu_check, dct_menu_end, dct_menu_item
 from daomaiui.containers.menu_bar import dct_menu_bar_begin, dct_menu_bar_end
 from daomaiui.widgets.breadcrumb import dcl_breadcrumb
@@ -145,4 +145,21 @@ events = dui_debug_events(ui)
 _has(events, '"frame":')
 pick = dui_debug_pick(ui, 1, 1)
 _has(pick, '"x":1,"y":1')
+
+# The accessibility tree must honor the explicit label, as the snapshot does.
+ui = Ui()
+ui.inspect = True
+ui.begin_frame(_input(0, -1, -1, False))
+heading = ui.make_id("settings_heading_id")
+ui.interact(heading, 10, 10, 100, 24, 0, "Heading")
+ui.inspect_label(heading, "Settings")
+button = ui.make_id("file_picker_id")
+ui.interact(button, 10, 40, 100, 24, 0, "Button")
+ui.inspect_label(button, "Load File")
+ui.inspect_bool(button, "enabled", False)
+ui.end_frame()
+tree = dui_debug_accessibility_tree(ui)
+_has(tree, '"role":"heading","name":"Settings"')
+_has(tree, '"role":"button","name":"Load File","disabled":true')
+assert "settings_heading_id" not in tree and "file_picker_id" not in tree
 print("OK")

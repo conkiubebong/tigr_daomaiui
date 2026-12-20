@@ -186,12 +186,13 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
                 break
             j += 1
         label = ""
-        j = 0
-        while j < len(ui.label_ids):
+        # Explicit inspect_label reports override the initial ID label.
+        j = len(ui.label_ids) - 1
+        while j >= 0:
             if ui.label_ids[j] == wid:
                 label = ui.labels[j]
                 break
-            j += 1
+            j -= 1
         lower = kind.lower()
         role = "generic"
         if lower.find("button") >= 0:
@@ -202,6 +203,8 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
             role = "slider"
         elif lower.find("edit") >= 0 or lower.find("input") >= 0:
             role = "textbox"
+        elif lower == "heading" or lower == "status" or lower == "radio":
+            role = lower
         elif lower.find("label") >= 0 or lower.find("text") >= 0:
             role = "text"
         enabled = True
