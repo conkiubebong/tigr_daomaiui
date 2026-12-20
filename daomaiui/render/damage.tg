@@ -35,6 +35,7 @@ from daomaiui.render.raster import UiFramebuffer, DuiBox, dui_cmd_bounds, dui_re
 from daomaiui.render.images import UiImages, DUI_IMG_EXT
 # --- ONO-0444: commands under a transform (DESIGN.md 3.13) ---
 from daomaiui.render.raster import dui_xform_bounds
+from daomaiui.core.types import DUI_CMD_BLEND_BEGIN, DUI_CMD_BLEND_END
 from daomaiui.render.paint import DUI_CMD_XFORM
 # --- end ONO-0444 ---
 
@@ -175,20 +176,24 @@ def dui_seq_build(s: DuiDrawSeq, draw: UiDrawList, sw: int, sh: int):
                 cy1 = sh
         else:
             dui_cmd_bounds(draw, i, b)
-            if xf > 0:                   # --- ONO-0444 ---
+            blend = kind == DUI_CMD_BLEND_BEGIN or kind == DUI_CMD_BLEND_END
+            if xf > 0 and not blend:  # Blend bounds are already in device pixels.
                 dui_xform_bounds(draw, xf, b)
             x0 = b.x0
             y0 = b.y0
             x1 = b.x1
             y1 = b.y1
-            if x0 < cx0:
-                x0 = cx0
-            if y0 < cy0:
-                y0 = cy0
-            if x1 > cx1:
-                x1 = cx1
-            if y1 > cy1:
-                y1 = cy1
+            if kind == DUI_CMD_BLEND_END:
+                # The command closes the full group even if the final child clip is smaller.
+                x0 = max(0, x0)
+                y0 = max(0, y0)
+                x1 = min(sw, x1)
+                y1 = min(sh, y1)
+            else:
+                x0 = max(cx0, x0)
+                y0 = max(cy0, y0)
+                x1 = min(cx1, x1)
+                y1 = min(cy1, y1)
             if x1 > x0 and y1 > y0:
                 p1 = draw.cmds[i + 6]
                 p2 = draw.cmds[i + 7]
@@ -212,7 +217,7 @@ def dui_seq_build(s: DuiDrawSeq, draw: UiDrawList, sw: int, sh: int):
                 if kind == DUI_CMD_TEXT:
                     s.keys.append(p2)
                     st = draw.strs[p1]
-                elif kind == DUI_CMD_RECT or kind == DUI_CMD_LINE:
+                elif kind == DUI_CMD_RECT or kind == DUI_CMD_LINE or kind == DUI_CMD_BLEND_BEGIN:
                     s.keys.append(p1)
                     s.keys.append(p2)
                 else:

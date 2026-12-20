@@ -1,0 +1,75 @@
+"""Check group compositing, clipping, and retained damage repaint."""
+
+from daomaiui.core.types import UiDrawList
+from daomaiui.render.images import UiImages
+from daomaiui.render.raster import UiFramebuffer, dui_render, dui_render_region
+from daomaiui.render.damage import UiRepaint
+
+
+def draw_fixture(draw: UiDrawList, alpha: int, inner: int):
+    draw.clear()
+    draw.clip(0, 0, 20, 20)
+    draw.rect(0, 0, 20, 20, 0xFFFFFFFF, 0)
+    draw.begin_blend(3, 3, 10, 10, alpha)
+    draw.clip(3, 3, 10, 10)
+    draw.rect(3, 3, 10, 10, 0xFFFF0000, 0)
+    draw.begin_blend(7, 7, 6, 6, inner)
+    draw.rect(7, 7, 6, 6, 0xFF0000FF, 0)
+    draw.end_blend()
+    draw.end_blend()
+    draw.clip(0, 0, 20, 20)
+    draw.rect(12, 12, 4, 4, 0xFF00FF00, 0)
+
+
+def main():
+    draw = UiDrawList()
+    full = UiFramebuffer()
+    full.resize(20, 20)
+    draw_fixture(draw, 128, 255)
+    dui_render(full, draw)
+    assert full.skipped == 0
+    assert full.pixel(1, 1) == 0xFFFFFFFF
+    assert full.pixel(4, 4) == 0xFFFF7F7F
+    assert full.pixel(7, 7) == 0xFF7F7FFF, "child drawing must be composited once"
+    assert full.pixel(12, 12) == 0xFF00FF00, "later drawing must stay opaque"
+    assert len(full.blend_pixels) == 100 and full.blend_used == 0
+
+    draw_fixture(draw, 128, 128)
+    dui_render(full, draw)
+    assert full.pixel(7, 7) == 0xFFBF7FBF
+    assert len(full.blend_pixels) == 136
+
+    partial = UiFramebuffer()
+    partial.resize(20, 20)
+    dui_render_region(partial, draw, UiImages(), 7, 7, 2, 2)
+    assert partial.pixel(7, 7) == full.pixel(7, 7)
+    assert partial.pixel(9, 7) == 0
+
+    repaint = UiRepaint()
+    repaint.set_check(True)
+    images = UiImages()
+    for alpha in [0, 64, 128, 255]:
+        draw_fixture(draw, alpha, 128)
+        assert repaint.prepare(draw, images, 20, 20)
+        repaint.render(partial, draw, images, 20, 20)
+    assert repaint.frames_partial > 0
+    assert repaint.check_frames == 4 and repaint.mismatch_px == 0
+    for late_end in [False, True]:
+        draw.clear()
+        draw.clip(0, 0, 20, 20)
+        draw.rect(0, 0, 20, 20, 0xFFFFFFFF, 0)
+        draw.begin_blend(3, 3, 10, 10, 128)
+        draw.rect(3, 3, 7, 7, 0xFF0000FF, 0)
+        if not late_end:
+            draw.end_blend()
+        draw.rect(5, 5, 5, 5, 0xFF00FF00, 0)
+        if late_end:
+            draw.end_blend()
+        assert repaint.prepare(draw, images, 20, 20), "moving only the group end must invalidate the layer"
+        repaint.render(partial, draw, images, 20, 20)
+        assert partial.pixel(6, 6) == (0xFF7FFF7F if late_end else 0xFF00FF00)
+    assert repaint.mismatch_px == 0
+    print("PASS raster blend compositing and damage repaint")
+
+
+main()

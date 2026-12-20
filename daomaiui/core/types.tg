@@ -216,6 +216,8 @@ DUI_CMD_ARC = 10          # x, y = centre, w = radius, h = stroke width; colour;
 DUI_CMD_SWEEP = 11        # box of the rounded rectangle; colour; p1 = ext [r, width, t0, t1, cap]
 DUI_CMD_PATH = 12         # bounding box (culling only); colour; p1 = ext [flags, width, n, x0, y0, ...];
                           #   flags bit 0 = filled polygon, bit 1 = closed polyline, bit 2 = butt caps
+DUI_CMD_BLEND_BEGIN = 14  # device-space compositing rectangle; p1 = opacity, 0..255
+DUI_CMD_BLEND_END = 15    # pair with the most recent blend begin
 DUI_PATH_FILL = 1
 DUI_PATH_CLOSED = 2
 DUI_PATH_BUTT = 4
@@ -229,9 +231,11 @@ class UiDrawList:
     strs: list[str]
     ext: list[int]
     text_coverage_boost: bool
+    blend_starts: list[int]
 
     def __init__(self):
         self.text_coverage_boost = False
+        self.blend_starts = []
         self.cmds = []
         self.strs = []
         self.ext = []
@@ -243,6 +247,7 @@ class UiDrawList:
         self.strs = t
         x: list[int] = []
         self.ext = x
+        self.blend_starts.clear()
 
     def ext_at(self) -> int:
         """Offset the next parameter block will get (never 0)."""
@@ -409,6 +414,21 @@ class UiDrawList:
 
     def clip(self, x: int, y: int, w: int, h: int):
         self.push(DUI_CMD_CLIP, x, y, w, h, 0, 0, 0)
+
+    def begin_blend(self, x: int, y: int, w: int, h: int, opacity: int):
+        """Composite subsequent software drawing as a layer over an opaque backdrop.
+
+        The rectangle is in device pixels. Keep child drawing inside it with
+        a clip when necessary. End in the same draw-list layer.
+        """
+        self.blend_starts.append(self.size())
+        self.push(DUI_CMD_BLEND_BEGIN, x, y, w, h, 0, max(0, min(255, opacity)), 0)
+
+    def end_blend(self):
+        """Finish the most recently opened software blend layer."""
+        assert len(self.blend_starts) > 0, "end_blend without begin_blend"
+        i = self.blend_starts.pop()
+        self.push(DUI_CMD_BLEND_END, self.cmds[i + 1], self.cmds[i + 2], self.cmds[i + 3], self.cmds[i + 4], 0, 0, 0)
 
     def rect(self, x: int, y: int, w: int, h: int, color: int, radius: int):
         self.push(DUI_CMD_RECT, x, y, w, h, color, radius, 0)

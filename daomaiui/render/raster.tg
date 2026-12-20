@@ -20,6 +20,7 @@
 # there. See DESIGN.md 6. Importing this module runs nothing of its own.
 
 from daomaiui.core.types import UiDrawList, DUI_CMD_STRIDE, DUI_CMD_CLIP, DUI_CMD_RECT, DUI_CMD_LINE, DUI_CMD_TEXT, DUI_TEXT_BOOST_COVERAGE, DUI_CMD_IMAGE, DUI_CMD_RRECT, DUI_CMD_RRECT_STROKE, DUI_CMD_SHADOW, DUI_CMD_ELLIPSE, DUI_CMD_ARC, DUI_CMD_SWEEP, DUI_CMD_PATH
+from daomaiui.core.types import DUI_CMD_BLEND_BEGIN, DUI_CMD_BLEND_END
 from daomaiui.text.font_size import dui_font_resize_64, dui_font_size_64
 from daomaiui.text.labels import dui_builtin_scale, DUI_BUILTIN_CELL_W, DUI_BUILTIN_GLYPH_W, DUI_BUILTIN_GLYPH_H
 from daomaiui.text.font_bitmap import dui_font5x7_columns, DUI_FONT5X7_FIRST, DUI_FONT5X7_LAST
@@ -55,6 +56,9 @@ class UiFramebuffer:
     ry1: int
     imap: DuiImgMap          # scratch: mapping of the IMAGE command being drawn
     images_drawn: int        # IMAGE commands drawn (statistics)
+    blend_pixels: list[u32]  # reusable backdrop storage for nested blend layers
+    blend_stack: list[int]   # x0, y0, x1, y1, opacity, storage offset
+    blend_used: int
     # --- ONO-0444: the transform in force (an XFORM command) ---
     xf_on: bool
     xf_int: bool             # it is a translation by whole pixels (xf_dx, xf_dy)
@@ -123,6 +127,9 @@ class UiFramebuffer:
         self.ry1 = 1073741824
         self.imap = DuiImgMap()
         self.images_drawn = 0
+        self.blend_pixels = []
+        self.blend_stack = []
+        self.blend_used = 0
         self.w = 0
         self.h = 0
         self.pix = []
@@ -147,6 +154,7 @@ class UiFramebuffer:
             p.append(0)
             i += 1
         self.pix = p
+        self.blend_pixels.clear()
         self.w = w
         self.h = h
         dui_paint_target(self.paint, w, h)
@@ -189,6 +197,63 @@ class UiFramebuffer:
         self.cx1 = x1
         self.cy1 = y1
         dui_paint_clip(self.paint, x0, y0, x1 - x0, y1 - y0)
+
+    def _blend_begin(self, x: int, y: int, w: int, h: int, opacity: int):
+        x0 = max(self.cx0, x)
+        y0 = max(self.cy0, y)
+        x1 = max(x0, min(self.cx1, x + w))
+        y1 = max(y0, min(self.cy1, y + h))
+        if opacity == 255:
+            x1 = x0
+        start = self.blend_used
+        needed = start + (x1 - x0) * (y1 - y0)
+        while len(self.blend_pixels) < needed:
+            self.blend_pixels.append(u32(0))
+        at = start
+        if x1 > x0:
+            for row in range(y0, y1):
+                src = row * self.w + x0
+                for col in range(x1 - x0):
+                    self.blend_pixels[at] = u32(self.pix[src + col])
+                    at += 1
+        self.blend_used = needed
+        self.blend_stack.append(x0)
+        self.blend_stack.append(y0)
+        self.blend_stack.append(x1)
+        self.blend_stack.append(y1)
+        self.blend_stack.append(opacity)
+        self.blend_stack.append(start)
+
+    def _blend_end(self):
+        if len(self.blend_stack) < 6:
+            self.add_skipped()
+            return
+        start = self.blend_stack.pop()
+        opacity = self.blend_stack.pop()
+        y1 = self.blend_stack.pop()
+        x1 = self.blend_stack.pop()
+        y0 = self.blend_stack.pop()
+        x0 = self.blend_stack.pop()
+        self.blend_used = start
+        if x1 <= x0:
+            return
+        at = start
+        other = 255 - opacity
+        for row in range(y0, y1):
+            dst = row * self.w + x0
+            for col in range(x1 - x0):
+                backdrop = int(self.blend_pixels[at])
+                painted = self.pix[dst + col]
+                if opacity == 0:
+                    self.pix[dst + col] = backdrop
+                elif painted != backdrop:
+                    # Use the same packed 8-bit channel arithmetic as span.
+                    rb = (painted & 0xFF00FF) * opacity + (backdrop & 0xFF00FF) * other + 0x800080
+                    rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF
+                    g = (painted & 0xFF00) * opacity + (backdrop & 0xFF00) * other + 0x8000
+                    g = ((g + ((g >> 8) & 0xFF00)) >> 8) & 0xFF00
+                    self.pix[dst + col] = 0xFF000000 | rb | g
+                at += 1
 
     def pixel(self, x: int, y: int) -> int:
         return self.pix[y * self.w + x]
@@ -1024,7 +1089,7 @@ def dui_cmd_bounds(draw: UiDrawList, i: int, b: DuiBox):
     p1 = draw.cmds[i + 6]
     if kind == DUI_CMD_CLIP or kind == DUI_CMD_XFORM:    # (ONO-0444: XFORM is state, like CLIP)
         b.set(0, 0, 0, 0)
-    elif kind == DUI_CMD_RECT:
+    elif kind == DUI_CMD_RECT or kind == DUI_CMD_BLEND_BEGIN or kind == DUI_CMD_BLEND_END:
         b.set(x, y, x + w, y + h)
     elif kind == DUI_CMD_LINE:
         t = p1
@@ -1146,6 +1211,14 @@ def _dui_render_cmds(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, with
         color = draw.cmds[i + 5]
         p1 = draw.cmds[i + 6]
         p2 = draw.cmds[i + 7]
+        if kind == DUI_CMD_BLEND_BEGIN:
+            fb._blend_begin(x, y, w, h, p1)
+            i += DUI_CMD_STRIDE
+            continue
+        if kind == DUI_CMD_BLEND_END:
+            fb._blend_end()
+            i += DUI_CMD_STRIDE
+            continue
         go = True
         if cull and kind != DUI_CMD_CLIP and kind != DUI_CMD_XFORM:
             if fb.cx1 <= fb.cx0 or fb.cy1 <= fb.cy0:
@@ -1189,6 +1262,9 @@ def _dui_render_cmds(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, with
         else:
             fb.add_skipped()
         i += DUI_CMD_STRIDE
+    while len(fb.blend_stack) > 0:
+        fb._blend_end()
+        fb.add_skipped()
     fb.set_xform(draw, 0, 0, 0, 0, 0)        # (ONO-0444)
 
 
