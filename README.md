@@ -86,6 +86,11 @@ legacy `ui_snapshot` alias) and `ui.accessibility_tree` through
 `/snapshot` and `/accessibility-tree`, using the same contracts as the Web
 inspector.
 
+Native accessibility snapshots identify combo boxes, lists of options and
+individual options as `combobox`, `listbox` and `option`. When a widget
+reports the corresponding inspect properties, the snapshot includes the
+combo's `expanded` and `value` fields and each option's `selected` state.
+
 ## Quick start
 
 ```tigr

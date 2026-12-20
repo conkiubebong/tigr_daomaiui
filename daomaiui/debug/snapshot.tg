@@ -195,7 +195,11 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
             j -= 1
         lower = kind.lower()
         role = "generic"
-        if lower.find("button") >= 0:
+        if lower == "combo" or lower == "combobox":
+            role = "combobox"
+        elif lower == "option" or lower == "listbox":
+            role = lower
+        elif lower.find("button") >= 0:
             role = "button"
         elif lower.find("check") >= 0 or lower.find("toggle") >= 0:
             role = "checkbox"
@@ -208,6 +212,7 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
         elif lower.find("label") >= 0 or lower.find("text") >= 0:
             role = "text"
         enabled = True
+        picker_state = ""
         j = 0
         while j < len(ui.val_ids):
             if ui.val_ids[j] == wid:
@@ -215,11 +220,17 @@ def dui_debug_accessibility_tree(ui: Ui, max_nodes: int = 128) -> str:
                     enabled = False
                 elif ui.val_keys[j] == "accessible_name" and ui.val_text[j]:
                     label = ui.vals[j]
+                elif role == "combobox" and ui.val_keys[j] == "expanded" and not ui.val_text[j]:
+                    picker_state += ',"expanded":' + _bool(ui.vals[j] == "true")
+                elif role == "combobox" and ui.val_keys[j] == "value_text" and ui.val_text[j]:
+                    picker_state += ',"value":' + dui_debug_json_str(ui.vals[j])
+                elif role == "option" and ui.val_keys[j] == "selected" and not ui.val_text[j]:
+                    picker_state += ',"selected":' + _bool(ui.vals[j] == "true")
             j += 1
         nodes.append('{"id":' + dui_debug_json_str(str(wid)) + ',"role":' + dui_debug_json_str(role)
             + ',"name":' + dui_debug_json_str(label) + ',"disabled":' + _bool(not enabled)
             + ',"focused":' + _bool(ui.focus_id == wid) + ',"pressed":' + _bool(ui.active_id == wid)
-            + ',"visible":true}')
+            + ',"visible":true' + picker_state + '}')
         i += 6
     truncated = i < len(ui.hits)
     return '{"schema":"tigr-ui-accessibility/1","nodes":[' + ",".join(nodes) + '],"truncated":' + _bool(truncated) + '}'
