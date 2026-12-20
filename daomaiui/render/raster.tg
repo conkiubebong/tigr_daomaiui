@@ -57,7 +57,7 @@ class UiFramebuffer:
     imap: DuiImgMap          # scratch: mapping of the IMAGE command being drawn
     images_drawn: int        # IMAGE commands drawn (statistics)
     blend_pixels: list[u32]  # reusable backdrop storage for nested blend layers
-    blend_stack: list[int]   # x0, y0, x1, y1, opacity, storage offset
+    blend_stack: list[int]   # x0, y0, x1, y1, opacity, storage offset, opaque backdrop
     blend_used: int
     # --- ONO-0444: the transform in force (an XFORM command) ---
     xf_on: bool
@@ -198,7 +198,7 @@ class UiFramebuffer:
         self.cy1 = y1
         dui_paint_clip(self.paint, x0, y0, x1 - x0, y1 - y0)
 
-    def _blend_begin(self, x: int, y: int, w: int, h: int, opacity: int):
+    def _blend_begin(self, x: int, y: int, w: int, h: int, opacity: int, solid: int):
         x0 = max(self.cx0, x)
         y0 = max(self.cy0, y)
         x1 = max(x0, min(self.cx1, x + w))
@@ -206,11 +206,13 @@ class UiFramebuffer:
         if opacity == 255:
             x1 = x0
         start = self.blend_used
-        needed = start + (x1 - x0) * (y1 - y0)
+        needed = start
+        if solid < 0:
+            needed += (x1 - x0) * (y1 - y0)
         while len(self.blend_pixels) < needed:
             self.blend_pixels.append(u32(0))
         at = start
-        if x1 > x0:
+        if needed > start:
             for row in range(y0, y1):
                 src = row * self.w + x0
                 for col in range(x1 - x0):
@@ -223,11 +225,13 @@ class UiFramebuffer:
         self.blend_stack.append(y1)
         self.blend_stack.append(opacity)
         self.blend_stack.append(start)
+        self.blend_stack.append(solid)
 
     def _blend_end(self):
-        if len(self.blend_stack) < 6:
+        if len(self.blend_stack) < 7:
             self.add_skipped()
             return
+        solid = self.blend_stack.pop()
         start = self.blend_stack.pop()
         opacity = self.blend_stack.pop()
         y1 = self.blend_stack.pop()
@@ -237,8 +241,18 @@ class UiFramebuffer:
         self.blend_used = start
         if x1 <= x0:
             return
-        at = start
         other = 255 - opacity
+        if solid >= 0:
+            # Reapply the uniform backdrop over the painted group in one clipped pass.
+            cx0 = self.cx0
+            cy0 = self.cy0
+            cw = self.cx1 - cx0
+            ch = self.cy1 - cy0
+            self.set_clip(x0, y0, x1 - x0, y1 - y0)
+            self.fill_rect(x0, y0, x1 - x0, y1 - y0, (other << 24) | (solid & 0xFFFFFF))
+            self.set_clip(cx0, cy0, cw, ch)
+            return
+        at = start
         for row in range(y0, y1):
             dst = row * self.w + x0
             for col in range(x1 - x0):
@@ -1212,7 +1226,7 @@ def _dui_render_cmds(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, with
         p1 = draw.cmds[i + 6]
         p2 = draw.cmds[i + 7]
         if kind == DUI_CMD_BLEND_BEGIN:
-            fb._blend_begin(x, y, w, h, p1)
+            fb._blend_begin(x, y, w, h, p1, p2)
             i += DUI_CMD_STRIDE
             continue
         if kind == DUI_CMD_BLEND_END:

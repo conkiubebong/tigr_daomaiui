@@ -6,11 +6,11 @@ from daomaiui.render.raster import UiFramebuffer, dui_render, dui_render_region
 from daomaiui.render.damage import UiRepaint
 
 
-def draw_fixture(draw: UiDrawList, alpha: int, inner: int):
+def draw_fixture(draw: UiDrawList, alpha: int, inner: int, backdrop: int = -1):
     draw.clear()
     draw.clip(0, 0, 20, 20)
     draw.rect(0, 0, 20, 20, 0xFFFFFFFF, 0)
-    draw.begin_blend(3, 3, 10, 10, alpha)
+    draw.begin_blend(3, 3, 10, 10, alpha, backdrop)
     draw.clip(3, 3, 10, 10)
     draw.rect(3, 3, 10, 10, 0xFFFF0000, 0)
     draw.begin_blend(7, 7, 6, 6, inner)
@@ -69,6 +69,21 @@ def main():
         repaint.render(partial, draw, images, 20, 20)
         assert partial.pixel(6, 6) == (0xFF7FFF7F if late_end else 0xFF00FF00)
     assert repaint.mismatch_px == 0
+    solid = UiFramebuffer()
+    solid.resize(20, 20)
+    for alpha in [0, 51, 128, 205, 255]:
+        draw_fixture(draw, alpha, 128, 0xFFFFFFFF)
+        dui_render(solid, draw)
+        assert len(solid.blend_pixels) <= 36, "only the nonuniform inner backdrop should allocate"
+        draw_fixture(draw, alpha, 128)
+        dui_render(full, draw)
+        for y in range(20):
+            for x in range(20):
+                assert full.pixel(x, y) == solid.pixel(x, y), "solid backdrop changes grouped opacity"
+    draw_fixture(draw, 128, 255, 0xFFFFFFFF)
+    solid.resize(20, 20)
+    dui_render(solid, draw)
+    assert len(solid.blend_pixels) == 0
     print("PASS raster blend compositing and damage repaint")
 
 
