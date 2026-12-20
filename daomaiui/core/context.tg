@@ -52,7 +52,7 @@ DUI_DIR_WRAP = 2         # a row that starts a new line when the next widget doe
 
 _DUI_HIT_STRIDE = 6      # id, x, y, w, h, sense
 _DUI_ANIM_STRIDE = 6     # id, from, to, start time (ms), span (ms; 0 = at rest), frame last used
-_DUI_MOD_STRIDE = 5      # id, x, y, w, h (modals being submitted)
+_DUI_MOD_STRIDE = 6      # id, x, y, w, h, blend flag (modals being submitted)
 _DUI_LAY_STRIDE = 8      # dir, x0, y0, cur_x, cur_y, ext_x, ext_y, bound_r
 _DUI_KEY_STRIDE = 3      # kind (1 key down: a=key, b=modifiers; 2 text: a=index into key_strs), a, b
 _DUI_SCR_STRIDE = 12     # id, x, y, w, h, view_w, view_h, need_v, need_h, off_x, off_y, thin_vertical
@@ -4363,7 +4363,8 @@ class Ui:
         mid = self._modal_id(name)
         return self._modal_index(mid) >= 0
 
-    def begin_modal(self, name: str, w_pt: int, resizable: bool = False, pad_bottom_pt: int = -1, top_pt: int = -1, screen_inset_pt: int = -1, dismiss_on_scrim: bool = False) -> bool:
+    def begin_modal(self, name: str, w_pt: int, resizable: bool = False, pad_bottom_pt: int = -1, top_pt: int = -1, screen_inset_pt: int = -1, dismiss_on_scrim: bool = False,
+                    opacity: int = 255, offset_y_px: int = 0) -> bool:
         """Submit the modal `name` if it is open. Returns True while it is;
         then submit its content and call `end_modal` (only then):
 
@@ -4398,6 +4399,11 @@ class Ui:
         moves the panel up when needed. `screen_inset_pt` overrides the
         minimum horizontal inset from the screen and keeps content padding.
         `dismiss_on_scrim` closes the top modal when its backdrop is clicked.
+
+        Use `opacity` (0–255) to composite the scrim and panel together.
+        `offset_y_px` moves the panel, scrim and their content in device
+        pixels after calculating the final layout. The scrim still blocks
+        input across the surface throughout an entrance.
 
         Pass `resizable=True` to show a bottom-right grip that remembers
         the chosen width under `name` across reopens. Content reflows
@@ -4452,6 +4458,7 @@ class Ui:
             y = min(self.px(top_pt), self.screen_h - h)
         if y < 0:
             y = 0
+        y += offset_y_px
         self._layer_begin(DUI_LAYER_MODAL + idx, mid)
         sid = dui_hash_str(mid, "##scrim")
         self.interact(sid, 0, 0, self.screen_w, self.screen_h, DUI_SENSE_ONLY_CLICK if dismiss_on_scrim else DUI_SENSE_HOVER, "scrim")
@@ -4460,7 +4467,10 @@ class Ui:
             self._layer_end()
             self.close_modal()
             return False
-        self.draw.rect(0, 0, self.screen_w, self.screen_h, self.style.col_scrim, 0)
+        blending = opacity < 255
+        if blending:
+            self.draw.begin_blend(0, 0, self.screen_w, self.screen_h, opacity)
+        self.draw.rect(0, offset_y_px, self.screen_w, self.screen_h, self.style.col_scrim, 0)
         bid = dui_hash_str(mid, "##body")
         self.interact(bid, x, y, w, h, DUI_SENSE_HOVER, "modal")
         if self.style.kit_look:
@@ -4497,6 +4507,7 @@ class Ui:
         self.mods.append(y)
         self.mods.append(w)
         self.mods.append(h)
+        self.mods.append(1 if blending else 0)
         self.push_clip(x + bw, y + bw, w - 2 * bw, h - 2 * bw)
         self.id_stack.append(mid)
         self._push_layout(DUI_DIR_VERTICAL, x + pad, y + pad, x + w - pad)
@@ -4517,6 +4528,8 @@ class Ui:
         y = self.mods[mb + 2]
         w = self.mods[mb + 3]
         h = self.mods[mb + 4]
+        if self.mods[mb + 5] != 0:
+            self.draw.end_blend()
         i = 0
         while i < _DUI_MOD_STRIDE:
             self.mods.pop()
