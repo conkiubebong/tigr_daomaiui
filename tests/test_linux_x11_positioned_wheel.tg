@@ -1,9 +1,10 @@
 """Verify the X11 adapter routes two native wheel events in the same frame."""
 
 from daomaiui.core.context import Ui
-from daomaiui.core.types import UiInput
-from daomaiui.platform.linux_x11 import UiWindow
+from daomaiui.core.types import DUI_KEY_SPACE, UiInput
+from daomaiui.platform.linux_x11 import UiWindow, _x11_key
 
+assert _x11_key(0x0020) == DUI_KEY_SPACE
 window = UiWindow()
 assert window.open("DaoMaiUI positioned wheel gate", 320, 240)
 print("READY")

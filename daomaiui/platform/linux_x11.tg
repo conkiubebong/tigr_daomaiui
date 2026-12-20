@@ -38,7 +38,7 @@ def _x11_key(sym: int) -> int:
     if (sym >= 48 and sym <= 57) or (sym >= 65 and sym <= 90):
         return sym
     named: list[int] = [0xFF09, DUI_KEY_TAB, 0xFF0D, DUI_KEY_ENTER,
-                        0xFF20, DUI_KEY_SPACE, 0xFF1B, DUI_KEY_ESCAPE,
+                        0x0020, DUI_KEY_SPACE, 0xFF1B, DUI_KEY_ESCAPE,
                         0xFF08, DUI_KEY_BACKSPACE, 0xFFFF, DUI_KEY_DELETE,
                         0xFF51, DUI_KEY_LEFT, 0xFF53, DUI_KEY_RIGHT,
                         0xFF52, DUI_KEY_UP, 0xFF54, DUI_KEY_DOWN,
