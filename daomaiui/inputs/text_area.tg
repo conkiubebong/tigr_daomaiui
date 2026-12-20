@@ -673,6 +673,7 @@ class DinAreaOpts:
     wrap: bool               # wrap long lines at the view width (else scroll horizontally)
     width_pt: int            # 0 = the width left in the layout
     height_pt: int
+    line_height_pt: int      # 0 = font-derived pitch
     pad_x_pt: int            # -1 = style/default padding; nonnegative = horizontal inset
     pad_y_pt: int            # -1 = style/default padding; nonnegative = vertical inset
     line_numbers: bool       # a gutter with line numbers
@@ -688,6 +689,7 @@ class DinAreaOpts:
         self.wrap = True
         self.width_pt = 0
         self.height_pt = 160
+        self.line_height_pt = 0
         self.pad_x_pt = -1
         self.pad_y_pt = -1
         self.line_numbers = False
@@ -1066,7 +1068,8 @@ def din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str 
     can be dragged. `o.wrap` wraps at the view width, else the view
     scrolls horizontally; the caret is kept visible after every key and
     click. Set `o.pad_x_pt` and `o.pad_y_pt` to override the style's
-    text insets independently. `ui.last` is the whole area."""
+    text insets independently. Set `o.line_height_pt` for an explicit visual
+    row pitch, limited to the height of the text. `ui.last` is the whole area."""
     wid = ui.make_id(label)
     # --- ONO-0452: the sheet (type `text-area`) ---
     vst = ui.mem_get(wid, _DIN_MEM_VSTATE, 0)
@@ -1082,6 +1085,8 @@ def din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str 
     lh = dui_text_line_height(font)
     if lh < th + ui.px(2):
         lh = th + ui.px(2)
+    if o.line_height_pt > 0:
+        lh = max(th, ui.px(o.line_height_pt))
     w = ui.px(o.width_pt)
     if o.width_pt <= 0:
         w = ui.available_width()

@@ -121,6 +121,35 @@ def check_insets(dpi: int) -> None:
     print("PASS text area insets, viewport, caret, input and 3pt ViewPhone focus halo at " + str(dpi) + " permille")
 
 
+def check_row_pitch(dpi: int) -> None:
+    ui = Ui()
+    inp = UiInput()
+    inp.screen_w = 400
+    inp.screen_h = 360
+    inp.scale_permille = dpi
+    doc = DinTextDoc()
+    doc.set_text("First\nSecond\nThird")
+    opts = DinAreaOpts()
+    opts.height_pt = 110
+    opts.pad_y_pt = 9
+    opts.line_height_pt = 26
+    frame(ui, inp, doc, opts)
+    first = text_pos(ui, "First")
+    second = text_pos(ui, "Second")
+    third = text_pos(ui, "Third")
+    assert second[1] - first[1] == ui.px(26)
+    assert third[1] - second[1] == ui.px(26)
+    assert opts.view_rows == (ui.last.h - 2 * ui.px(9)) // ui.px(26)
+    inp.pointer_move(second[0] + 1, second[1] + 1)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    frame(ui, inp, doc, opts)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    frame(ui, inp, doc, opts)
+    assert opts.focused and doc.cl == 1 and doc.cc == 0
+    assert ui.out.ime_y == 40 + ui.px(9) + ui.px(26)
+    print("PASS text area custom line height and pointer mapping at " + str(dpi) + " permille")
+
+
 def check_stylesheet() -> None:
     dss_clear()
     rule = "text-area.test { padding-left: 10px; border: 1px solid #dddddd; background: #ffffff; color: #222222; }"
@@ -151,4 +180,5 @@ def check_stylesheet() -> None:
 
 for dpi in [1000, 1250, 1500]:
     check_insets(dpi)
+    check_row_pitch(dpi)
 check_stylesheet()
