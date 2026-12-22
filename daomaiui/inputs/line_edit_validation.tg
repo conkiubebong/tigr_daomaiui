@@ -1,0 +1,74 @@
+# Validation messages and mask helpers of a line edit.
+
+from daomaiui.inputs.constants import DIN_STATE_ACCEPTABLE, DIN_STATE_INTERMEDIATE, DIN_STATE_INVALID, DIN_VALID_INT, DIN_VALID_PATTERN, DIN_VALID_REAL
+from daomaiui.inputs.numbers import din_float_to_fixed, din_format_fixed, din_strip_sep, din_validate_int, din_validate_real
+from daomaiui.inputs.line_edit_mask import DinMask
+from daomaiui.inputs.line_edit_options import DinLineOpts
+from daomaiui.inputs.line_edit_pattern import DinPattern
+
+
+def din_pattern_state(pattern: str, text: str) -> int:
+    """DIN_STATE_* of `text` for `pattern` (see the pattern engine above):
+    `din_pattern_state("[A-Z]{2}\\d{3,4}", "AB12")` is intermediate,
+    "AB123" acceptable, "A1" invalid. A character-class validator is the
+    pattern `[...]*` (or `[...]{0,n}`)."""
+    pt = DinPattern()
+    pt.compile(pattern)
+    return pt.state_of(text)
+
+
+def din_line_validate(o: DinLineOpts, text: str) -> int:
+    """DIN_STATE_* of `text` under the validator chosen in `o`."""
+    if o.special != "":
+        if text == o.special:
+            return DIN_STATE_ACCEPTABLE
+    t = text
+    if o.sep_ok:
+        t = din_strip_sep(text, ",")
+    st = DIN_STATE_ACCEPTABLE
+    if o.validator == DIN_VALID_INT:
+        st = din_validate_int(t, o.int_lo, o.int_hi)
+    elif o.validator == DIN_VALID_REAL:
+        st = din_validate_real(t, o.real_lo, o.real_hi, o.decimals)
+    elif o.validator == DIN_VALID_PATTERN:
+        st = din_pattern_state(o.pattern, t)
+    if st == DIN_STATE_INVALID and o.special != "" and len(text) > 0:
+        if o.special.find(text) == 0:
+            return DIN_STATE_INTERMEDIATE
+    return st
+
+
+def _din_line_message(o: DinLineOpts, state: int) -> str:
+    if o.message != "":
+        return o.message
+    if o.validator == DIN_VALID_INT:
+        return "Whole number from " + str(o.int_lo) + " to " + str(o.int_hi)
+    if o.validator == DIN_VALID_REAL:
+        a = din_float_to_fixed(o.real_lo, o.decimals)
+        b = din_float_to_fixed(o.real_hi, o.decimals)
+        return "Number from " + din_format_fixed(a, o.decimals, False) + " to " + din_format_fixed(b, o.decimals, False)
+    if o.validator == DIN_VALID_PATTERN:
+        return "Expected form: " + o.pattern
+    if o.mask != "":
+        return "Not complete"
+    return ""
+
+
+def din_mask_normalize(mask: str, text: str) -> str:
+    """`text` shaped by `mask` (see DinMask.normalize)."""
+    mk = DinMask()
+    mk.parse(mask, "")
+    return mk.normalize(text)
+
+
+def din_mask_text(mask: str, value: str) -> str:
+    """The value of a masked field without its blank characters."""
+    mk = DinMask()
+    mk.parse(mask, "")
+    return mk.stripped(value)
+
+
+def din_mask_complete(mask: str, value: str) -> bool:
+    mk = DinMask()
+    mk.parse(mask, "")
+    return mk.complete(value)

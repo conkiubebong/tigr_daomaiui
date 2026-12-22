@@ -1,0 +1,359 @@
+# Feeding entries, places and filters into the dialog, and ordering them.
+
+from daomaiui.dialogs._shared.key import _ddl_key
+from daomaiui.dialogs.constants import DDL_FCOL_MODIFIED, DDL_FCOL_NAME, DDL_FCOL_SIZE, DDL_FMODE_FOLDER, DDL_FMODE_OPEN, DDL_FMODE_SAVE, DDL_FREQ_GO
+from daomaiui.dialogs.message import ddl_message_open
+from daomaiui.dialogs.modal import ddl_open
+from daomaiui.dialogs.shared_state import _DDL_K_D
+from daomaiui.core.context import Ui
+from daomaiui.dialogs.files_state import DdlFiles
+from daomaiui.dialogs.files_paths import ddl_files_join, ddl_files_ext_match, _ddl_files_is_absolute
+
+
+# ---- the state ----
+
+def ddl_files_add_place(st: DdlFiles, label: str, path: str):
+    """A shortcut of the places column (Home, Documents, a drive...)."""
+    st.places.append(label)
+    st.place_paths.append(path)
+
+
+def ddl_files_add_filter(st: DdlFiles, label: str, exts: str):
+    """A file type of the filter box: `label` ("Images") and the extension
+    list `exts` ("png;jpg;gif"; "" for every file)."""
+    st.filters.append(label)
+    st.filter_exts.append(exts)
+
+
+def ddl_files_begin_entries(st: DdlFiles, path: str):
+    """The application starts giving the entries of the folder `path` (the
+    answer to a request, or an update of the current folder: the selection
+    is kept when the folder is the same)."""
+    st.keep = []
+    if path == st.path:
+        for i in st.sel:
+            if i >= 0 and i < len(st.names):
+                st.keep.append(st.names[i])
+    st.old_path = st.path
+    st.path = path
+    st.names = []
+    st.lower = []
+    st.dirs = []
+    st.sizes = []
+    st.mods = []
+    st.sel = []
+
+
+def ddl_files_add(st: DdlFiles, name: str, is_dir: bool, size: int, modified: str):
+    """One entry of the folder (between begin and end)."""
+    st.names.append(name)
+    st.lower.append(name.lower())
+    if is_dir:
+        st.dirs.append(1)
+    else:
+        st.dirs.append(0)
+    st.sizes.append(size)
+    st.mods.append(modified)
+
+
+def ddl_files_end_entries(st: DdlFiles):
+    """All the entries were given."""
+    st.ver = st.ver + 1
+    for nm in st.keep:
+        j = 0
+        while j < len(st.names):
+            if st.names[j] == nm:
+                st.sel.append(j)
+            j += 1
+    if st.old_path != st.path:
+        st.reset_scroll = 1
+        st.anchor = -1
+    st.keep = []
+    st.scroll_to = -1
+
+
+def ddl_files_take_request(st: DdlFiles) -> int:
+    """The request the dialog made this frame (DDL_FREQ_*; 0 for none); it is
+    cleared. Read `st.req_path` / `st.req_name` for its details."""
+    r = st.req
+    st.req = 0
+    return r
+
+
+def ddl_files_open(ui: Ui, id: str, st: DdlFiles, mode: int, folder: str, name: str, multi: bool):
+    """Open the file dialog `id` (the same id as the `ddl_file_open` /
+    `ddl_file_save` / `ddl_folder` call): `mode` is DDL_FMODE_*, `folder`
+    the folder to start in, `name` the initial file name (save), `multi`
+    allows several files (open). The dialog asks for the entries of `folder`
+    with a GO request."""
+    st.mode = mode
+    st.path = folder
+    st.name = name
+    st.multi = multi and mode == DDL_FMODE_OPEN
+    st.sel = []
+    st.anchor = -1
+    st.confirm = ""
+    st.pending = 0
+    st.results = []
+    st.ta = ""
+    st.names = []
+    st.lower = []
+    st.dirs = []
+    st.sizes = []
+    st.mods = []
+    st.ver = st.ver + 1
+    st.req = DDL_FREQ_GO
+    st.req_path = folder
+    st.req_name = ""
+    ddl_open(ui, id)
+    ui.mem_set(_ddl_key(ui, id), _DDL_K_D, 0)
+
+
+def ddl_files_count(st: DdlFiles) -> int:
+    return len(st.results)
+
+
+def _ddl_files_request(st: DdlFiles, req: int, path: str):
+    st.req = req
+    st.req_path = path
+
+
+def _ddl_files_less(st: DdlFiles, a: int, b: int) -> bool:
+    da = st.dirs[a]
+    db = st.dirs[b]
+    if da != db:
+        return da > db
+    c = 0
+    if st.sort_col == DDL_FCOL_SIZE and da == 0:
+        if st.sizes[a] < st.sizes[b]:
+            c = -1
+        elif st.sizes[a] > st.sizes[b]:
+            c = 1
+    elif st.sort_col == DDL_FCOL_MODIFIED:
+        if st.mods[a] < st.mods[b]:
+            c = -1
+        elif st.mods[a] > st.mods[b]:
+            c = 1
+    elif st.sort_col == DDL_FCOL_NAME or da != 0:
+        if st.lower[a] < st.lower[b]:
+            c = -1
+        elif st.lower[a] > st.lower[b]:
+            c = 1
+        if st.sort_desc:
+            c = 0 - c
+        if c == 0 and st.names[a] < st.names[b]:
+            c = -1
+        return c < 0
+    if st.sort_desc:
+        c = 0 - c
+    if c == 0:
+        if st.lower[a] < st.lower[b]:
+            c = -1
+        elif st.lower[a] > st.lower[b]:
+            c = 1
+        if c == 0 and st.names[a] < st.names[b]:
+            c = -1
+    return c < 0
+
+
+def _ddl_files_merge_sort(st: DdlFiles):
+    """Sort `st.order` (entry numbers) with `_ddl_files_less`."""
+    n = len(st.order)
+    src: list[int] = []
+    for v in st.order:
+        src.append(v)
+    width = 1
+    while width < n:
+        dst: list[int] = []
+        i = 0
+        while i < n:
+            mid = i + width
+            if mid > n:
+                mid = n
+            hi = i + 2 * width
+            if hi > n:
+                hi = n
+            a = i
+            b = mid
+            while a < mid and b < hi:
+                if _ddl_files_less(st, src[b], src[a]):
+                    dst.append(src[b])
+                    b += 1
+                else:
+                    dst.append(src[a])
+                    a += 1
+            while a < mid:
+                dst.append(src[a])
+                a += 1
+            while b < hi:
+                dst.append(src[b])
+                b += 1
+            i = i + 2 * width
+        src = dst
+        width = width * 2
+    st.order = []
+    for v2 in src:
+        st.order.append(v2)
+
+
+def ddl_files_update_order(st: DdlFiles):
+    """Make `st.order` the entry numbers shown, in the order shown: the
+    folders first, then the files that match the type filter, sorted by the
+    chosen column (cached until the entries, the sorting or the filter
+    change)."""
+    d = 0
+    if st.sort_desc:
+        d = 1
+    key = (((st.ver * 8 + st.sort_col) * 2 + d) * 64 + st.filter) * 4 + st.mode
+    if key == st.order_key:
+        return
+    exts = ""
+    if st.filter >= 0 and st.filter < len(st.filter_exts):
+        exts = st.filter_exts[st.filter]
+    st.order = []
+    i = 0
+    n = len(st.names)
+    while i < n:
+        if st.dirs[i] == 1:
+            st.order.append(i)
+        elif st.mode != DDL_FMODE_FOLDER and ddl_files_ext_match(st.names[i], exts):
+            st.order.append(i)
+        i += 1
+    _ddl_files_merge_sort(st)
+    st.order_key = key
+
+
+def ddl_files_selected_names(st: DdlFiles) -> list[str]:
+    out: list[str] = []
+    for i in st.sel:
+        if i >= 0 and i < len(st.names):
+            out.append(st.names[i])
+    return out
+
+
+def _ddl_files_name_text(st: DdlFiles) -> str:
+    """The name field text for the selection: the name, or the quoted names."""
+    ns = ddl_files_selected_names(st)
+    if len(ns) == 1:
+        return ns[0]
+    r = ""
+    for nm in ns:
+        if r != "":
+            r = r + " "
+        r = r + "\"" + nm + "\""
+    return r
+
+
+def _ddl_files_split_names(text: str) -> list[str]:
+    """The names typed in the name field: one name, or "a" "b" quoted."""
+    out: list[str] = []
+    t = text.strip()
+    if t.find("\"") < 0:
+        if len(t) > 0:
+            out.append(t)
+        return out
+    cur = ""
+    inq = False
+    for ch in t:
+        if ch == "\"":
+            if inq and len(cur) > 0:
+                out.append(cur)
+                cur = ""
+            inq = not inq
+        elif inq:
+            cur = cur + ch
+    return out
+
+
+def _ddl_files_find(st: DdlFiles, name: str) -> int:
+    i = 0
+    while i < len(st.names):
+        if st.names[i] == name:
+            return i
+        i += 1
+    return -1
+
+
+def _ddl_files_accept(ui: Ui, id: str, st: DdlFiles) -> int:
+    """OK / Enter / a double click: 1 when the dialog may close with
+    `st.results` set; 0 when it navigates into a folder, asks to replace a
+    file, or has nothing to accept."""
+    names = _ddl_files_split_names(st.name)
+    if st.mode == DDL_FMODE_FOLDER:
+        st.results = []
+        if len(names) == 0:
+            st.results.append(st.path)
+            return 1
+        e0 = _ddl_files_find(st, names[0])
+        if _ddl_files_is_absolute(names[0], st.sep):
+            st.results.append(names[0])
+        elif e0 >= 0 and st.dirs[e0] == 1:
+            st.results.append(ddl_files_join(st.path, st.sep, names[0]))
+        else:
+            st.results.append(ddl_files_join(st.path, st.sep, names[0]))
+        return 1
+    if len(names) == 0:
+        return 0
+    if len(names) == 1:
+        e1 = _ddl_files_find(st, names[0])
+        if e1 >= 0 and st.dirs[e1] == 1:
+            _ddl_files_request(st, DDL_FREQ_GO, ddl_files_join(st.path, st.sep, names[0]))
+            st.name = ""
+            return 0
+    st.results = []
+    for nm in names:
+        full = nm
+        if not _ddl_files_is_absolute(nm, st.sep):
+            if st.mode == DDL_FMODE_SAVE and st.default_ext != "" and nm.find(".") < 0:
+                nm = nm + "." + st.default_ext
+            full = ddl_files_join(st.path, st.sep, nm)
+        st.results.append(full)
+    if st.mode == DDL_FMODE_SAVE:
+        base = st.results[0]
+        j = 0
+        while j < len(st.names):
+            if st.dirs[j] == 0 and ddl_files_join(st.path, st.sep, st.names[j]) == base:
+                st.confirm = st.names[j]
+                ddl_message_open(ui, id + "/replace")
+                return 0
+            j += 1
+    return 1
+
+
+def _ddl_files_select(st: DdlFiles, pos: int, ctrl: bool, shift: bool):
+    """A click (or key) on row `pos` of the visible list."""
+    e = st.order[pos]
+    if st.multi and shift and st.anchor >= 0:
+        ap = -1
+        j = 0
+        while j < len(st.order):
+            if st.order[j] == st.anchor:
+                ap = j
+            j += 1
+        if ap >= 0:
+            lo = ap
+            hi = pos
+            if lo > hi:
+                lo = pos
+                hi = ap
+            st.sel = []
+            j2 = lo
+            while j2 <= hi:
+                st.sel.append(st.order[j2])
+                j2 += 1
+            return
+    if st.multi and ctrl:
+        had = False
+        keep: list[int] = []
+        for s in st.sel:
+            if s == e:
+                had = True
+            else:
+                keep.append(s)
+        if not had:
+            keep.append(e)
+        st.sel = keep
+        st.anchor = e
+        return
+    st.sel = [e]
+    st.anchor = e

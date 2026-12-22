@@ -1,0 +1,185 @@
+# Keyboard handling, text editing and the core loop of a line edit.
+
+from daomaiui.inputs.constants import DIN_ECHO_NORMAL, DIN_STATE_INVALID, DIN_VALID_NONE
+from daomaiui.core.types import DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_DOWN, DUI_KEY_END, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_HOME, DUI_KEY_LEFT, DUI_KEY_PAGE_DOWN, DUI_KEY_PAGE_UP, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_MOD_CMD, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.context import Ui
+from daomaiui.inputs.line_edit_constants import _DIN_MEM_SA_HOLD, _DIN_MEM_FOCUS_END
+from daomaiui.inputs.line_edit_mask import DinMask
+from daomaiui.inputs.line_edit_options import DinLineOpts
+from daomaiui.inputs.line_edit_paint import _din_measure, _din_line_offset, _din_index_at
+from daomaiui.inputs.line_edit_validation import din_line_validate
+
+
+def _din_line_key(ui: Ui, o: DinLineOpts, a: int, b: int, mk: DinMask, masked: bool):
+    ctrl = (b & (DUI_MOD_CTRL | DUI_MOD_CMD)) != 0
+    shift = (b & DUI_MOD_SHIFT) != 0
+    if a == DUI_KEY_PAGE_UP or a == DUI_KEY_PAGE_DOWN:
+        return
+    if o.skip_vert and (a == DUI_KEY_UP or a == DUI_KEY_DOWN):
+        return
+    if o.skip_esc and a == DUI_KEY_ESCAPE:
+        return
+    secret = o.echo != DIN_ECHO_NORMAL
+    nav = a == DUI_KEY_LEFT or a == DUI_KEY_RIGHT or a == DUI_KEY_HOME or a == DUI_KEY_END or a == DUI_KEY_UP or a == DUI_KEY_DOWN
+    if o.read_only:
+        if nav or a == DUI_KEY_ENTER or a == DUI_KEY_ESCAPE:
+            ui.edit.key(a, b)
+        elif ctrl and a == 65:
+            ui.edit.key(a, b)
+        elif ctrl and a == 67 and not secret:
+            ui.edit.key(a, b)
+        return
+    if secret and ctrl and (a == 67 or a == 88):
+        return
+    if secret and shift and a == DUI_KEY_DELETE and ui.edit.has_selection():
+        return
+    if masked:
+        t = ui.edit.text
+        if a == DUI_KEY_BACKSPACE or a == DUI_KEY_DELETE or (ctrl and a == 88):
+            if ui.edit.has_selection():
+                sa = ui.edit.sel_start()
+                sb = ui.edit.sel_end()
+                if ctrl and a == 88:
+                    ui.edit.copy()
+                t2 = mk.erase(t, sa, sb)
+                ui.edit.set_text_undoable(t2, sa)
+            elif a == DUI_KEY_BACKSPACE:
+                c = ui.edit.cursor
+                mk.back(t, c)
+                r = mk.r_text
+                p = mk.r_pos
+                ui.edit.set_text_undoable(r, p)
+            elif a == DUI_KEY_DELETE:
+                c2 = ui.edit.cursor
+                mk.forward(t, c2)
+                r2 = mk.r_text
+                ui.edit.set_text_undoable(r2, c2)
+            return
+        ui.edit.key(a, b)
+        return
+    if o.validator != DIN_VALID_NONE:
+        before = ui.edit.text
+        ui.edit.checkpoint()
+        ui.edit.key(a, b)
+        after = ui.edit.text
+        if after != before:
+            if din_line_validate(o, after) == DIN_STATE_INVALID:
+                ui.edit.rollback()
+        return
+    ui.edit.key(a, b)
+
+
+def _din_line_text(ui: Ui, o: DinLineOpts, s: str, mk: DinMask, masked: bool):
+    if o.read_only:
+        return
+    if masked:
+        t = ui.edit.text
+        p = ui.edit.cursor
+        if ui.edit.has_selection():
+            sa = ui.edit.sel_start()
+            sb = ui.edit.sel_end()
+            t = mk.erase(t, sa, sb)
+            p = sa
+        mk.type_text(t, p, s)
+        r = mk.r_text
+        rp = mk.r_pos
+        ui.edit.set_text_undoable(r, rp)
+        return
+    s2 = s
+    if o.max_len > 0:
+        cur = len(ui.edit.text)
+        sel = ui.edit.sel_end() - ui.edit.sel_start()
+        room = o.max_len - (cur - sel)
+        if room < 0:
+            room = 0
+        if len(s2) > room:
+            s2 = s2[0:room]
+        if len(s2) == 0:
+            return
+    if o.validator != DIN_VALID_NONE:
+        ui.edit.checkpoint()
+        ui.edit.text_input(s2)
+        after = ui.edit.text
+        if din_line_validate(o, after) == DIN_STATE_INVALID:
+            ui.edit.rollback()
+        return
+    ui.edit.text_input(s2)
+
+
+def _din_line_core(ui: Ui, wid: int, text: str, o: DinLineOpts, tx: int, inner_w: int, reveal: bool, mk: DinMask, masked: bool) -> str:
+    """Run the focused field `wid` for this frame; returns its text."""
+    if ui.edit.owner != wid:
+        by_key = ui.active_id != wid
+        sel_all = by_key or o.select_all_on_focus
+        if ui.mem_get(wid, _DIN_MEM_FOCUS_END, 0) == 1:
+            sel_all = False
+            ui.mem_set(wid, _DIN_MEM_FOCUS_END, 0)
+        ui.edit.focus(wid, text, sel_all)
+        ui.edit_t0 = ui.time_ms
+        if (not by_key) and o.select_all_on_focus:
+            ui.mem_set(wid, _DIN_MEM_SA_HOLD, 1)
+    else:
+        ui.edit.sync(text)
+        ui.edit.begin_batch()
+    hold = ui.mem_get(wid, _DIN_MEM_SA_HOLD, 0) == 1
+    use_ptr = False
+    ptr_x = 0
+    if ui.active_id == wid and ui.pointer_down:
+        use_ptr = True
+        ptr_x = ui.pointer_x
+    elif ui.press_started and ui.clicked_id == wid:
+        use_ptr = True
+        ptr_x = ui.press_x
+    if hold and not ui.dragging:
+        use_ptr = False
+    if hold and not ui.pointer_down:
+        ui.mem_set(wid, _DIN_MEM_SA_HOLD, 0)
+    if use_ptr:
+        cur_text = ui.edit.text
+        scroll = ui.edit.scroll_px
+        align = 0
+        if o.centered:
+            advance = _din_measure(ui, o, cur_text, reveal)
+            align = _din_line_offset(o, advance, inner_w)
+            scroll = min(scroll, max(0, advance - inner_w))
+        rel = ptr_x - tx + scroll - align
+        idx = _din_index_at(ui, o, cur_text, rel, reveal)
+        shift = (ui.modifiers & DUI_MOD_SHIFT) != 0
+        if ui.press_started:
+            if ui.dbl_id == wid and not shift and o.echo == DIN_ECHO_NORMAL:
+                ui.edit.select_word(idx)
+                ui.edit_word = True
+            else:
+                ui.edit.set_cursor(idx, shift)
+                ui.edit_word = False
+        elif ui.dragging or not ui.edit_word:
+            ui.edit.set_cursor(idx, True)
+    i = 0
+    n = len(ui.key_ev)
+    while i < n:
+        kind = ui.key_ev[i]
+        a = ui.key_ev[i + 1]
+        b = ui.key_ev[i + 2]
+        if kind == 1:
+            _din_line_key(ui, o, a, b, mk, masked)
+        else:
+            s = ui.key_strs[a]
+            _din_line_text(ui, o, s, mk, masked)
+        i += 3
+    value = ui.edit.text
+    if ui.edit.copy_requested:
+        ct = ui.edit.copy_text
+        ui.out.request_copy(ct)
+    if ui.edit.paste_requested:
+        ui.out.request_paste()
+    if ui.edit.cancelled:
+        ui.focus_id = 0
+        ui.request_repaint(0)
+    c = ui.edit.cursor
+    pre = value[0:c]
+    caret_px = _din_measure(ui, o, pre, reveal)
+    total_px = _din_measure(ui, o, value, reveal)
+    ui.edit.keep_visible(caret_px, total_px, inner_w)
+    if ui.edit.moved or ui.edit.changed:
+        ui.edit_t0 = ui.time_ms
+    return value

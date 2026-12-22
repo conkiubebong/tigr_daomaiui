@@ -1,0 +1,295 @@
+# din_line_edit: the line edit widget.
+
+from daomaiui.inputs._shared.btn_hit import _din_btn_hit
+from daomaiui.inputs._shared.caret_on import _din_caret_on
+from daomaiui.inputs._shared.field_frame import _din_field_frame
+from daomaiui.inputs._shared.part_color import _din_part_color
+from daomaiui.inputs._shared.pn import _din_pn
+from daomaiui.inputs._shared.restore_last import _din_restore_last
+from daomaiui.inputs._shared.row_h import _din_row_h
+from daomaiui.inputs._shared.sbegin import _din_sbegin
+from daomaiui.inputs._shared.sbox import _din_sbox
+from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.sfont import _din_sfont
+from daomaiui.inputs._shared.sh import _din_sh
+from daomaiui.inputs._shared.spad import _din_spad
+from daomaiui.inputs._shared.sstate import _din_sstate
+from daomaiui.inputs._shared.sw import _din_sw
+from daomaiui.inputs._shared.vbits import _din_vbits
+from daomaiui.inputs.constants import DIN_ECHO_NORMAL, DIN_ECHO_PASSWORD, DIN_ICON_EYE, DIN_ICON_EYE_OFF, DIN_STATE_ACCEPTABLE, DIN_STATE_INTERMEDIATE, DIN_STATE_INVALID
+from daomaiui.theme.style_sheet import dss_color, dss_rule_count
+from daomaiui.kit.constants import DK_ICON_CLOSE, DK_ICON_NONE
+from daomaiui.text.labels import dui_hash_str, dui_label_text, dui_text_advance, dui_text_height, dui_text_width
+from daomaiui.core.types import DUI_CURSOR_TEXT
+from daomaiui.core.context import DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER, Ui
+from daomaiui.inputs.line_edit_constants import _DIN_MEM_REVEAL, _DIN_MEM_FOCUS_END, _DIN_SLOT_SEL, _DIN_SLOT_CARET, _DIN_SLOT_HINT, _DIN_SLOT_BTN, _DIN_MEM_VSTATE
+from daomaiui.inputs.line_edit_mask import DinMask
+from daomaiui.inputs.line_edit_options import DinLineOpts
+from daomaiui.inputs.line_edit_core import _din_line_core
+from daomaiui.inputs.line_edit_paint import _din_paint_btn_icon, _din_measure, _din_line_offset, _din_paint_value
+from daomaiui.inputs.line_edit_validation import din_line_validate, _din_line_message
+
+
+def din_line_edit(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str = "") -> str:
+    return _din_line_edit_t(ui, label, text, o, cls, "line-edit")
+
+
+def _din_line_edit_t(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str, tname: str) -> str:
+    """A single-line field with the options of `o` (see DinLineOpts). Pass
+    the text, store the result: `name = din_line_edit(ui, "Name", name, o)`.
+
+    Editing as `ui.text_edit` (click, drag and double click select; Shift
+    and Ctrl with the arrows; Home/End; Ctrl+A/C/X/V/Z/Y; Enter submits;
+    Escape leaves), plus:
+      - echo: DIN_ECHO_PASSWORD shows a dot per character and never puts
+        the text in the draw list or on the clipboard; `reveal_button` adds
+        an eye that shows it while toggled; DIN_ECHO_NONE shows nothing;
+      - `placeholder`, `clear_button`, `max_len`, `read_only`;
+      - `lead_icon` / `trail_icon` (DK_ICON_*) report `lead_clicked` /
+        `trail_clicked`;
+      - `validator`: DIN_VALID_INT / REAL / PATTERN. An edit (typing,
+        deleting, pasting, undo) whose result is invalid is refused; an
+        intermediate value is kept and shown with an amber border and a
+        message under the field, an invalid one (passed in by the
+        application) with a red border. `o.state` is the state of the
+        returned text;
+      - `mask`: input mask (see DinMask); the value always has the mask's
+        shape, `o.state` is intermediate until every required position
+        is filled;
+      - `select_all_on_focus`: a click that focuses the field selects
+        everything (as Tab always does).
+      - `centered`: center the text and placeholder when they fit the field.
+    The label is drawn to the right of the field ("##id" for none);
+    `ui.last` is the field's rectangle, with `changed` and `submitted`."""
+    wid = ui.make_id(label)
+    # --- ONO-0452: the sheet (type `line-edit`) ---
+    vst = ui.mem_get(wid, _DIN_MEM_VSTATE, 0)
+    sty = _din_sbegin(ui, tname, cls, label, wid, vst)
+    psty = sty or dss_rule_count() > 0   # parts apply even when the widget's own box has no rule
+    saved_font = ui.font
+    tcol = ui.style.col_text
+    if sty:
+        tcol = dss_color(ui)
+        saved_font = _din_sfont(ui)
+    shown = dui_label_text(label)
+    font = ui.font
+    tw = dui_text_width(shown, font)
+    th = dui_text_height(font)
+    gap = ui.px(ui.style.spacing_pt)
+    dw = ui.px(ui.style.edit_w_pt)
+    if o.width_pt > 0:
+        dw = ui.px(o.width_pt)
+    if sty:
+        dw = _din_sw(ui, dw)
+    fw = ui.take_width(dw)
+    h = _din_row_h(ui)
+    if sty:
+        h = _din_sh(ui, h)
+    w = fw
+    if tw > 0:
+        w = fw + gap + tw
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    _din_sbox(ui, sty, x, y, fw, h)
+    masked = o.mask != ""
+    mk = DinMask()
+    text_in = text
+    if masked:
+        mk.parse(o.mask, o.mask_blank)
+        text_in = mk.normalize(text)
+    ui.interact(wid, x, y, fw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "text_field")
+    if o.echo == DIN_ECHO_NORMAL:
+        ui.inspect_str(wid, "value", text_in)
+    hovered = ui.last.hovered
+    focused = ui.last.focused
+    pressed = ui.last.pressed
+    enabled = ui.last.enabled
+    if hovered:
+        ui.set_cursor(DUI_CURSOR_TEXT)
+    is_pw = o.echo == DIN_ECHO_PASSWORD
+    reveal = is_pw and ui.mem_get(wid, _DIN_MEM_REVEAL, 0) == 1
+    pad = ui.px(ui.style.pad_x_pt)
+    if sty:
+        pad = _din_spad(ui, pad)
+    bw = th + ui.px(10)
+    if bw > h:
+        bw = h
+    n_right = 0
+    if o.trail_icon != DK_ICON_NONE:
+        n_right += 1
+    if is_pw and o.reveal_button:
+        n_right += 1
+    if o.clear_button and not o.read_only:
+        n_right += 1
+    lead_w = 0
+    if o.lead_icon != DK_ICON_NONE:
+        lead_w = bw
+    right_w = n_right * bw
+    tx = x + pad + lead_w
+    if lead_w > 0:
+        tx = x + lead_w
+    inner_w = fw - (tx - x) - pad - right_w
+    if right_w > 0:
+        inner_w = fw - (tx - x) - right_w
+    if inner_w < ui.px(8):
+        inner_w = ui.px(8)
+    ty = y + (h - th) // 2
+    value = text_in
+    o.submitted = False
+    if focused:
+        value = _din_line_core(ui, wid, text_in, o, tx, inner_w, reveal, mk, masked)
+        o.submitted = ui.edit.submitted
+    # Buttons inside the field (submitted after it, so they take the press).
+    o.lead_clicked = False
+    o.trail_clicked = False
+    o.cleared = False
+    lf = 0
+    if lead_w > 0:
+        lid = dui_hash_str(wid, "##lead")
+        lf = _din_btn_hit(ui, lid, x, y, lead_w, h)
+        if (lf & 1) != 0:
+            o.lead_clicked = True
+    bx = x + fw - bw
+    tf = 0
+    tbx = 0
+    if o.trail_icon != DK_ICON_NONE:
+        tid = dui_hash_str(wid, "##trail")
+        tbx = bx
+        tf = _din_btn_hit(ui, tid, bx, y, bw, h)
+        if (tf & 1) != 0:
+            o.trail_clicked = True
+        bx -= bw
+    rf = 0
+    rbx = 0
+    if is_pw and o.reveal_button:
+        rid = dui_hash_str(wid, "##reveal")
+        rbx = bx
+        rf = _din_btn_hit(ui, rid, bx, y, bw, h)
+        if (rf & 1) != 0:
+            nv = 1
+            if reveal:
+                nv = 0
+            ui.mem_set(wid, _DIN_MEM_REVEAL, nv)
+            reveal = nv == 1
+            ui.request_repaint(0)
+        bx -= bw
+    cf = 0
+    cbx = 0
+    empty_value = ""
+    if masked:
+        empty_value = mk.blank_text()
+    show_clear = o.clear_button and (not o.read_only) and value != empty_value
+    if show_clear:
+        cid = dui_hash_str(wid, "##clear")
+        cbx = bx
+        cf = _din_btn_hit(ui, cid, bx, y, bw, h)
+        if (cf & 1) != 0:
+            value = empty_value
+            o.cleared = True
+            if ui.edit.owner == wid:
+                ui.edit.set_text_undoable(value, 0)
+            ui.mem_set(wid, _DIN_MEM_FOCUS_END, 1)
+            ui.request_focus(wid)
+            ui.request_repaint(0)
+    # Validation state of what is returned.
+    st = DIN_STATE_ACCEPTABLE
+    if masked:
+        if not mk.complete(value):
+            st = DIN_STATE_INTERMEDIATE
+    else:
+        st = din_line_validate(o, value)
+    o.state = st
+    has_input = value != empty_value
+    shown_state = DIN_STATE_ACCEPTABLE
+    if has_input or st == DIN_STATE_INVALID:
+        shown_state = st
+    # Paint.
+    _din_field_frame(ui, x, y, fw, h, focused, hovered, shown_state, o.read_only, sty)
+    sel_col = ui.style.col_select
+    caret_col = ui.style.col_accent
+    hint_col = ui.style.col_text_dim
+    if ui.style.kit_look:
+        hint_col = ui.style.col_hint
+    if psty:
+        # --- ONO-0452: parts, and the validation bits for next frame ---
+        nb = _din_vbits(shown_state, o.read_only)
+        if nb != vst:
+            ui.mem_set(wid, _DIN_MEM_VSTATE, nb)
+            ui.request_repaint(0)
+        pst = _din_sstate(ui, wid, nb)
+        if focused:
+            sel_col = _din_part_color(ui, "line-edit::selection", cls, label, wid, _DIN_SLOT_SEL, pst, True, sel_col)
+            caret_col = _din_part_color(ui, "line-edit::caret", cls, label, wid, _DIN_SLOT_CARET, pst, True, caret_col)
+        if value == empty_value and o.placeholder != "":
+            hint_col = _din_part_color(ui, "line-edit::placeholder", cls, label, wid, _DIN_SLOT_HINT, pst, False, hint_col)
+    cw = ui.px(1)
+    if cw < 1:
+        cw = 1
+    ey = ui.px(2)
+    ui.push_clip(tx - cw, y, inner_w + 2 * cw, h)
+    origin = tx
+    if o.centered:
+        origin += _din_line_offset(o, _din_measure(ui, o, value, reveal), inner_w)
+    scroll = 0
+    if focused:
+        scroll = ui.edit.scroll_px
+        sa = ui.edit.sel_start()
+        sb = ui.edit.sel_end()
+        sc = ui.edit.cursor
+        pre_a = value[0:sa]
+        pre_b = value[0:sb]
+        pre_c = value[0:sc]
+        adv_a = _din_measure(ui, o, pre_a, reveal)
+        adv_b = _din_measure(ui, o, pre_b, reveal)
+        adv_c = _din_measure(ui, o, pre_c, reveal)
+        if adv_b > adv_a:
+            ui.paint_rrect((origin - scroll + adv_a) * 256, (ty - ey) * 256, (adv_b - adv_a) * 256, (th + 2 * ey) * 256, 0, sel_col)
+        caret_x = origin - scroll + adv_c - cw
+        ih = th + 2 * ey
+        iy = ty - ey
+        ui.out.set_ime(caret_x, iy, cw, ih)
+        if not o.read_only:
+            if _din_caret_on(ui):
+                ui.paint_rrect(caret_x * 256, iy * 256, cw * 256, ih * 256, 0, caret_col)
+    if value == empty_value and o.placeholder != "":
+        hint_x = tx
+        if o.centered:
+            hint_x += _din_line_offset(o, dui_text_advance(o.placeholder, font), inner_w)
+        ui.paint_text(hint_x, ty, o.placeholder, font, hint_col)
+    else:
+        _din_paint_value(ui, o, value, origin - scroll, ty, reveal, tcol, tx, tx + inner_w)
+    ui.pop_clip()
+    if lead_w > 0:
+        _din_paint_btn_icon(ui, o.lead_icon, x, y, lead_w, h, lf, _din_pn(psty, "line-edit::button"), cls, label, wid, _DIN_SLOT_BTN)
+    if o.trail_icon != DK_ICON_NONE:
+        _din_paint_btn_icon(ui, o.trail_icon, tbx, y, bw, h, tf, _din_pn(psty, "line-edit::button"), cls, label, wid, _DIN_SLOT_BTN + 1)
+    if is_pw and o.reveal_button:
+        ek = DIN_ICON_EYE
+        if reveal:
+            ek = DIN_ICON_EYE_OFF
+        _din_paint_btn_icon(ui, ek, rbx, y, bw, h, rf, _din_pn(psty, "line-edit::button"), cls, label, wid, _DIN_SLOT_BTN + 2)
+    if show_clear:
+        _din_paint_btn_icon(ui, DK_ICON_CLOSE, cbx, y, bw, h, cf, _din_pn(psty, "line-edit::button"), cls, label, wid, _DIN_SLOT_BTN + 3)
+    if tw > 0:
+        ui.paint_text(x + fw + gap, ty, shown, font, tcol)
+    _din_restore_last(ui, wid, x, y, fw, h, hovered, pressed, False, focused, enabled)
+    _din_send(ui, sty)
+    ui.font = saved_font
+    if o.show_message and shown_state != DIN_STATE_ACCEPTABLE:
+        msg = _din_line_message(o, st)
+        if msg != "":
+            mf = ui.font_of(ui.style.font_small_pt, False)
+            mcol = ui.style.col_warn
+            if st == DIN_STATE_INVALID:
+                mcol = ui.style.col_danger
+            mw = dui_text_width(msg, mf)
+            mh = dui_text_height(mf)
+            ui.allocate(mw, mh)
+            ui.paint_text(ui.ax, ui.ay, msg, mf, mcol)
+            _din_restore_last(ui, wid, x, y, fw, h, hovered, pressed, False, focused, enabled)
+    o.changed = value != text_in
+    o.focused = focused
+    ui.last.set_changed(o.changed)
+    ui.last.set_submitted(o.submitted)
+    return value

@@ -1,0 +1,93 @@
+# DinLineOpts and DinStrStore: options of a line edit and its string store.
+
+# --------------------------------------------------------- option objects ---
+
+class DinLineOpts:
+    """Options of `din_line_edit` (set by the application) and its results
+    (filled by the widget every frame)."""
+
+    echo: int                # DIN_ECHO_*
+    reveal_button: bool      # password: an eye button that shows the text while toggled on
+    placeholder: str         # shown while the field is empty
+    clear_button: bool       # an x that empties the field (while it is not empty)
+    max_len: int             # most code points kept (0 = no limit)
+    read_only: bool          # select and copy only
+    lead_icon: int           # DK_ICON_* painted at the left, reports `lead_clicked`
+    trail_icon: int          # DK_ICON_* at the right, reports `trail_clicked`
+    validator: int           # DIN_VALID_*
+    int_lo: int
+    int_hi: int
+    real_lo: float
+    real_hi: float
+    decimals: int
+    pattern: str
+    mask: str                # input mask ("" = none), e.g. "000.000.000.000", "AA-9999", "HH:HH:HH;_"
+    mask_blank: str          # blank character of the mask when it has no ";c" (default "_")
+    select_all_on_focus: bool    # a click that focuses the field selects everything (Tab always does)
+    centered: bool           # center the visible text when its advance fits
+    show_message: bool       # a line under the field while the text is not acceptable
+    message: str             # that line ("" = generated from the validator)
+    width_pt: int            # field width (0 = style.edit_w_pt or set_next_width)
+    skip_vert: bool          # (internal: spin boxes, completers) Up/Down are not editing keys
+    skip_esc: bool           # (internal: completer with its popup open) Escape only closes the popup
+    sep_ok: bool             # (internal: spin boxes) "," thousands separators are ignored by the validator
+    special: str             # (internal: spin boxes) a text that is acceptable as it is ("Auto")
+
+    state: int               # out: DIN_STATE_* of the returned text
+    changed: bool            # out: the text changed this frame
+    submitted: bool          # out: Enter
+    lead_clicked: bool       # out
+    trail_clicked: bool      # out
+    cleared: bool            # out: the clear button was clicked
+    focused: bool            # out
+
+    def __init__(self):
+        self.echo = 0
+        self.reveal_button = False
+        self.placeholder = ""
+        self.clear_button = False
+        self.max_len = 0
+        self.read_only = False
+        self.lead_icon = 0
+        self.trail_icon = 0
+        self.validator = 0
+        self.int_lo = 0
+        self.int_hi = 0
+        self.real_lo = 0.0
+        self.real_hi = 0.0
+        self.decimals = 2
+        self.pattern = ""
+        self.mask = ""
+        self.mask_blank = ""
+        self.select_all_on_focus = False
+        self.centered = False
+        self.show_message = True
+        self.message = ""
+        self.width_pt = 0
+        self.skip_vert = False
+        self.skip_esc = False
+        self.sep_ok = False
+        self.special = ""
+        self.state = 0
+        self.changed = False
+        self.submitted = False
+        self.lead_clicked = False
+        self.trail_clicked = False
+        self.cleared = False
+        self.focused = False
+
+
+# ------------------------------------------------- per-id string store ---
+# `ui.mem_*` keeps ints only. The few strings that must outlive a frame
+# while their widget is not focused (the half-typed tag of a tag input) live
+# here, keyed by widget id. Process-wide, grows by one entry per such widget.
+
+class DinStrStore:
+    ids: list[int]
+    vals: list[str]
+
+    def __init__(self):
+        self.ids = []
+        self.vals = []
+
+_DIN_STRS = DinStrStore()

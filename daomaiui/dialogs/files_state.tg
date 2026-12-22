@@ -1,0 +1,85 @@
+# DdlFiles: the state of one file dialog.
+
+from daomaiui.dialogs.input import DdlInput
+
+
+class DdlFiles:
+    """The state of a file dialog, kept by the application. Fill `places`
+    (`ddl_files_add_place`), `filters` (`ddl_files_add_filter`), then open
+    it with `ddl_files_open`."""
+    mode: int
+    sep: str
+    path: str
+    names: list[str]
+    lower: list[str]
+    dirs: list[int]
+    sizes: list[int]
+    mods: list[str]
+    ver: int
+    places: list[str]
+    place_paths: list[str]
+    filters: list[str]
+    filter_exts: list[str]
+    filter: int
+    name: str
+    multi: bool
+    view: int
+    sort_col: int
+    sort_desc: bool
+    sel: list[int]
+    anchor: int
+    keep: list[str]
+    old_path: str
+    order: list[int]
+    order_key: int
+    req: int
+    req_path: str
+    req_name: str
+    results: list[str]
+    nf: DdlInput
+    confirm: str
+    pending: int
+    ta: str
+    ta_ms: int
+    scroll_to: int
+    reset_scroll: int
+    default_ext: str
+
+    def __init__(self):
+        self.mode = 0
+        self.sep = "/"
+        self.path = "/"
+        self.names = []
+        self.lower = []
+        self.dirs = []
+        self.sizes = []
+        self.mods = []
+        self.ver = 0
+        self.places = []
+        self.place_paths = []
+        self.filters = []
+        self.filter_exts = []
+        self.filter = 0
+        self.name = ""
+        self.multi = False
+        self.view = 1
+        self.sort_col = 0
+        self.sort_desc = False
+        self.sel = []
+        self.anchor = -1
+        self.keep = []
+        self.old_path = ""
+        self.order = []
+        self.order_key = -1
+        self.req = 0
+        self.req_path = ""
+        self.req_name = ""
+        self.results = []
+        self.nf = DdlInput()
+        self.confirm = ""
+        self.pending = 0
+        self.ta = ""
+        self.ta_ms = 0
+        self.scroll_to = -1
+        self.reset_scroll = 0
+        self.default_ext = ""

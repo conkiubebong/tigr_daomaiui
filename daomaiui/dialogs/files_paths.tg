@@ -1,0 +1,162 @@
+# Path helpers: join, parent, parts, segments and extension matching.
+
+# ---- paths (pure text) ----
+
+def ddl_files_join(path: str, sep: str, name: str) -> str:
+    """`name` inside the folder `path`."""
+    if len(path) > 0 and path[len(path) - 1:len(path)] == sep:
+        return path + name
+    return path + sep + name
+
+
+def ddl_files_is_root(path: str, sep: str) -> bool:
+    if path == sep:
+        return True
+    n = len(path)
+    if n == 3 and path[1:2] == ":" and path[2:3] == sep:
+        return True
+    if n == 2 and path[1:2] == ":":
+        return True
+    return False
+
+
+def ddl_files_parent(path: str, sep: str) -> str:
+    """The folder that contains `path` (a root is its own parent)."""
+    if ddl_files_is_root(path, sep):
+        return path
+    n = len(path)
+    e = n
+    if path[n - 1:n] == sep:
+        e = n - 1
+    i = e - 1
+    while i >= 0 and path[i:i + 1] != sep:
+        i -= 1
+    if i < 0:
+        return path
+    if i == 0:
+        return sep
+    if i == 2 and path[1:2] == ":":
+        return path[0:3]
+    if i == 1 and path[1:2] == ":":
+        return path[0:3]
+    return path[0:i]
+
+
+def ddl_files_parts(path: str, sep: str) -> list[str]:
+    """The non-empty names between the separators of `path`."""
+    out: list[str] = []
+    cur = ""
+    i = 0
+    n = len(path)
+    while i < n:
+        ch = path[i:i + 1]
+        if ch == sep:
+            if len(cur) > 0:
+                out.append(cur)
+            cur = ""
+        else:
+            cur = cur + ch
+        i += 1
+    if len(cur) > 0:
+        out.append(cur)
+    return out
+
+
+def ddl_files_segments(path: str, sep: str) -> list[str]:
+    """The labels of the clickable segments of the path bar: "/" for a root
+    of a posix path, "C:" for a drive, then one per folder."""
+    out: list[str] = []
+    parts = ddl_files_parts(path, sep)
+    if path[0:1] == sep:
+        out.append(sep)
+    for p in parts:
+        out.append(p)
+    return out
+
+
+def ddl_files_segment_path(path: str, sep: str, i: int) -> str:
+    """The folder that segment `i` of `ddl_files_segments` stands for."""
+    parts = ddl_files_parts(path, sep)
+    if path[0:1] == sep:
+        if i == 0:
+            return sep
+        r = ""
+        j = 0
+        while j < i:
+            r = r + sep + parts[j]
+            j += 1
+        return r
+    r2 = parts[0]
+    j2 = 1
+    while j2 <= i:
+        r2 = r2 + sep + parts[j2]
+        j2 += 1
+    if i == 0:
+        r2 = r2 + sep
+    return r2
+
+
+def ddl_files_size_text(n: int) -> str:
+    """A file size for the details view: "812 B", "1.5 KB", "3.2 MB"."""
+    if n < 1024:
+        return str(n) + " B"
+    if n < 1024 * 1024:
+        t = n * 10 // 1024
+        return str(t // 10) + "." + str(t % 10) + " KB"
+    if n < 1024 * 1024 * 1024:
+        t2 = n * 10 // (1024 * 1024)
+        return str(t2 // 10) + "." + str(t2 % 10) + " MB"
+    t3 = n * 10 // (1024 * 1024 * 1024)
+    return str(t3 // 10) + "." + str(t3 % 10) + " GB"
+
+
+def ddl_files_ext_match(name: str, exts: str) -> bool:
+    """Whether the file `name` is in the extension list `exts` ("png;jpg"; ""
+    or "*" is every file; the match ignores case)."""
+    if exts == "" or exts == "*":
+        return True
+    n = len(name)
+    dot = -1
+    i = n - 1
+    while i >= 0:
+        if name[i:i + 1] == ".":
+            dot = i
+            break
+        i -= 1
+    if dot < 0:
+        return False
+    ext = name[dot + 1:n].lower()
+    cur = ""
+    j = 0
+    m = len(exts)
+    while j <= m:
+        ch = ""
+        if j < m:
+            ch = exts[j:j + 1]
+        if ch == ";" or j == m:
+            if len(cur) > 0 and cur.lower() == ext:
+                return True
+            cur = ""
+        elif ch != "*" and ch != ".":
+            cur = cur + ch
+        j += 1
+    return False
+
+
+def ddl_files_first_ext(exts: str) -> str:
+    """The first extension of `exts` ("png;jpg" gives "png"); "" for all."""
+    cur = ""
+    for ch in exts:
+        if ch == ";":
+            break
+        if ch != "*" and ch != ".":
+            cur = cur + ch
+    return cur
+
+
+def _ddl_files_is_absolute(name: str, sep: str) -> bool:
+    if name[0:1] == sep:
+        return True
+    if len(name) > 2 and name[1:2] == ":" and name[2:3] == sep:
+        return True
+    return False

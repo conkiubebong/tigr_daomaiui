@@ -1,0 +1,235 @@
+# DinMask: input masks.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.inputs._shared.is_digit import _din_is_digit
+from daomaiui.inputs._shared.is_hex import _din_is_hex
+from daomaiui.inputs._shared.is_letter import _din_is_letter
+from daomaiui.inputs._shared.lower_cp import _din_lower_cp
+from daomaiui.inputs._shared.mask_is_code import _din_mask_is_code
+from daomaiui.inputs._shared.upper_cp import _din_upper_cp
+from daomaiui.inputs.constants import DIN_MASK_LITERAL
+
+
+class DinMask:
+    kinds: list[int]         # per position: the mask letter's code, 0 = literal
+    lits: list[str]          # per position: the literal ("" for an input position)
+    cases: list[int]         # per position: 0 none, 1 upper, 2 lower
+    blank: str
+    r_text: str              # result of the last edit operation
+    r_pos: int               # caret after it
+
+    def __init__(self):
+        self.kinds = []
+        self.lits = []
+        self.cases = []
+        self.blank = "_"
+        self.r_text = ""
+        self.r_pos = 0
+
+    def parse(self, mask: str, blank: str):
+        m = mask
+        if blank != "":
+            self.blank = blank[0:1]
+        n = len(m)
+        if n >= 2 and _din_cp(m, n - 2) == 59:
+            self.blank = m[n - 1:n]
+            m = m[0:n - 2]
+            n = n - 2
+        case = 0
+        i = 0
+        while i < n:
+            c = _din_cp(m, i)
+            if c == 62:
+                case = 1
+            elif c == 60:
+                case = 2
+            elif c == 33:
+                case = 0
+            elif c == 92 and i + 1 < n:
+                i += 1
+                self.kinds.append(DIN_MASK_LITERAL)
+                self.lits.append(m[i:i + 1])
+                self.cases.append(0)
+            elif _din_mask_is_code(c):
+                self.kinds.append(c)
+                self.lits.append("")
+                self.cases.append(case)
+            else:
+                self.kinds.append(DIN_MASK_LITERAL)
+                self.lits.append(m[i:i + 1])
+                self.cases.append(0)
+            i += 1
+
+    def size(self) -> int:
+        return len(self.kinds)
+
+    def required(self, i: int) -> bool:
+        k = self.kinds[i]
+        return k == 65 or k == 78 or k == 88 or k == 57 or k == 68 or k == 72 or k == 66
+
+    def fits(self, i: int, cp: int) -> bool:
+        k = self.kinds[i]
+        if k == 65 or k == 97:
+            return _din_is_letter(cp)
+        if k == 78 or k == 110:
+            return _din_is_letter(cp) or _din_is_digit(cp)
+        if k == 88 or k == 120:
+            return cp > 32 and cp != 127
+        if k == 57 or k == 48:
+            return _din_is_digit(cp)
+        if k == 68 or k == 100:
+            return cp >= 49 and cp <= 57
+        if k == 35:
+            return _din_is_digit(cp) or cp == 43 or cp == 45
+        if k == 72 or k == 104:
+            return _din_is_hex(cp)
+        if k == 66 or k == 98:
+            return cp == 48 or cp == 49
+        return False
+
+    def blank_text(self) -> str:
+        out = ""
+        i = 0
+        n = len(self.kinds)
+        while i < n:
+            if self.kinds[i] == DIN_MASK_LITERAL:
+                out = out + self.lits[i]
+            else:
+                out = out + self.blank
+            i += 1
+        return out
+
+    def is_shaped(self, text: str) -> bool:
+        """`text` already has the mask's shape (one code point per
+        position, literals in place, each input position blank or fitting)."""
+        n = len(self.kinds)
+        if len(text) != n:
+            return False
+        i = 0
+        while i < n:
+            ch = text[i:i + 1]
+            if self.kinds[i] == DIN_MASK_LITERAL:
+                if ch != self.lits[i]:
+                    return False
+            elif ch != self.blank and not self.fits(i, ord(ch)):
+                return False
+            i += 1
+        return True
+
+    def _set_at(self, text: str, i: int, ch: str) -> str:
+        return text[0:i] + ch + text[i + 1:]
+
+    def _cased(self, i: int, cp: int) -> str:
+        c = self.cases[i]
+        if c == 1:
+            return chr(_din_upper_cp(cp))
+        if c == 2:
+            return chr(_din_lower_cp(cp))
+        return chr(cp)
+
+    def _skip_literals(self, p: int) -> int:
+        n = len(self.kinds)
+        q = p
+        while q < n and self.kinds[q] == DIN_MASK_LITERAL:
+            q += 1
+        return q
+
+    def type_char(self, text: str, pos: int, cp: int) -> bool:
+        """Type `cp` with the caret at `pos`: it fills the next input
+        position if it fits there; a separator character jumps past the
+        next literal equal to it (typing "." in an address moves on to the
+        next group); anything else is refused (returns False, nothing
+        changes). Result in `r_text`, `r_pos`."""
+        n = len(self.kinds)
+        self.r_text = text
+        self.r_pos = pos
+        q = self._skip_literals(pos)
+        if q < n and self.fits(q, cp):
+            ch = self._cased(q, cp)
+            self.r_text = self._set_at(text, q, ch)
+            self.r_pos = q + 1
+            return True
+        r = pos
+        while r < n:
+            if self.kinds[r] == DIN_MASK_LITERAL and ord(self.lits[r]) == cp:
+                self.r_pos = r + 1
+                return True
+            r += 1
+        return False
+
+    def type_text(self, text: str, pos: int, s: str) -> int:
+        """`type_char` for every code point of `s` (a paste); characters
+        that fit nowhere are dropped. Returns how many were taken."""
+        t = text
+        p = pos
+        taken = 0
+        for ch in s:
+            if self.type_char(t, p, ord(ch)):
+                t = self.r_text
+                p = self.r_pos
+                taken += 1
+        self.r_text = t
+        self.r_pos = p
+        return taken
+
+    def erase(self, text: str, a: int, b: int) -> str:
+        """Blank every input position in [a, b)."""
+        t = text
+        i = a
+        while i < b and i < len(self.kinds):
+            if self.kinds[i] != DIN_MASK_LITERAL:
+                t = self._set_at(t, i, self.blank)
+            i += 1
+        return t
+
+    def back(self, text: str, pos: int):
+        """Backspace at `pos`: blank the input position before the caret
+        (literals are stepped over) and put the caret there."""
+        q = pos - 1
+        while q >= 0 and self.kinds[q] == DIN_MASK_LITERAL:
+            q -= 1
+        self.r_text = text
+        self.r_pos = pos
+        if q < 0:
+            self.r_pos = 0
+            return
+        self.r_text = self._set_at(text, q, self.blank)
+        self.r_pos = q
+
+    def forward(self, text: str, pos: int):
+        """Delete at `pos`: blank the next input position; the caret stays."""
+        q = self._skip_literals(pos)
+        self.r_text = text
+        self.r_pos = pos
+        if q < len(self.kinds):
+            self.r_text = self._set_at(text, q, self.blank)
+
+    def complete(self, text: str) -> bool:
+        """Every required position is filled."""
+        n = len(self.kinds)
+        if len(text) != n:
+            return False
+        i = 0
+        while i < n:
+            if self.required(i) and text[i:i + 1] == self.blank:
+                return False
+            i += 1
+        return True
+
+    def stripped(self, text: str) -> str:
+        """The text without blanks (Qt's `text()`), literals kept."""
+        out = ""
+        for ch in text:
+            if ch != self.blank:
+                out = out + ch
+        return out
+
+    def normalize(self, text: str) -> str:
+        """`text` in the mask's shape: as is when it has it already, else
+        typed into an empty mask character by character ("192.168.1.1"
+        becomes "192.168.1__.1__" for "000.000.000.000")."""
+        if self.is_shaped(text):
+            return text
+        b = self.blank_text()
+        self.type_text(b, 0, text)
+        return self.r_text

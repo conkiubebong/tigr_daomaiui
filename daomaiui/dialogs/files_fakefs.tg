@@ -1,0 +1,24 @@
+# DdlFakeFs: an in-memory file system for demos and tests.
+
+# ---- a test double for the folder contents ----
+
+class DdlFakeFs:
+    """An in-memory folder tree (a flat list of entries with their parent
+    folder) for tests and examples; `ddl_fakefs_serve` answers the requests
+    of a file dialog the way an application would."""
+    parents: list[str]
+    names: list[str]
+    dirs: list[int]
+    sizes: list[int]
+    mods: list[str]
+    sep: str
+    served: int
+
+    def __init__(self):
+        self.parents = []
+        self.names = []
+        self.dirs = []
+        self.sizes = []
+        self.mods = []
+        self.sep = "/"
+        self.served = 0

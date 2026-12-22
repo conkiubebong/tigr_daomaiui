@@ -1,0 +1,136 @@
+# Icons, measuring and painting of the value of a line edit.
+
+from daomaiui.inputs._shared.dot_w import _din_dot_w
+from daomaiui.inputs._shared.part_box import _din_part_box
+from daomaiui.inputs.constants import DIN_ECHO_NONE, DIN_ECHO_PASSWORD, DIN_ICON_CALENDAR, DIN_ICON_CHEVRON_DOWN, DIN_ICON_DOWN, DIN_ICON_EYE, DIN_ICON_EYE_OFF, DIN_ICON_UP
+from daomaiui.theme.style_sheet import DSS_COLOR, DSS_DISABLED, DSS_HOVER, DSS_PRESSED, dss_box_end, dss_color, dss_content_h, dss_content_w, dss_content_x, dss_content_y, dss_is_set
+from daomaiui.kit.icon import dk_icon
+from daomaiui.render.paint import DUI_CAP_ROUND, DUI_STROKE_INSIDE
+from daomaiui.text.labels import dui_text_advance, dui_text_height, dui_text_index_at
+from daomaiui.core.context import Ui
+from daomaiui.inputs.line_edit_options import DinLineOpts
+
+
+def din_icon(ui: Ui, kind: int, cx: int, cy: int, size: int, color: int, bg: int):
+    """Icon `kind` centred on (cx, cy), `size` across, all 24.8: the
+    DK_ICON_* of dui_kit plus DIN_ICON_*; `bg` is the colour under it (the
+    eye is cut out of it)."""
+    if kind == DIN_ICON_EYE or kind == DIN_ICON_EYE_OFF:
+        rx = (size * 46) // 100
+        ry = (size * 28) // 100
+        sw = size // 12 + 64
+        ui.paint_ellipse(cx, cy, rx, ry, color)
+        ui.paint_ellipse(cx, cy, rx - sw, ry - sw, bg)
+        ui.paint_circle(cx, cy, (size * 15) // 100, color)
+        if kind == DIN_ICON_EYE_OFF:
+            ui.paint_line(cx - rx, cy + rx, cx + rx, cy - rx, sw, DUI_CAP_ROUND, color)
+        return
+    if kind == DIN_ICON_UP or kind == DIN_ICON_DOWN:
+        hw = (size * 30) // 100
+        hh = (size * 18) // 100
+        xs: list[int] = [cx - hw, cx + hw, cx]
+        ys: list[int] = [cy + hh, cy + hh, cy - hh]
+        if kind == DIN_ICON_DOWN:
+            ys2: list[int] = [cy - hh, cy - hh, cy + hh]
+            ui.paint_polygon(xs, ys2, color)
+        else:
+            ui.paint_polygon(xs, ys, color)
+        return
+    if kind == DIN_ICON_CHEVRON_DOWN:
+        a = (size * 22) // 100
+        cxs: list[int] = [cx - a, cx, cx + a]
+        cys: list[int] = [cy - a // 2, cy + a // 2, cy - a // 2]
+        ui.paint_polyline(cxs, cys, size // 14 + 96, False, color)
+        return
+    if kind == DIN_ICON_CALENDAR:
+        h = size // 2
+        sw2 = size // 12 + 64
+        ui.paint_stroke(cx - h + sw2, cy - h + sw2 * 2, 2 * h - 2 * sw2, 2 * h - 3 * sw2, sw2, sw2, DUI_STROKE_INSIDE, color)
+        ui.paint_rrect(cx - h + sw2, cy - h + sw2 * 2, 2 * h - 2 * sw2, sw2 * 2, 0, color)
+        ui.paint_line(cx - h // 2, cy - h, cx - h // 2, cy - h + sw2 * 3, sw2, DUI_CAP_ROUND, color)
+        ui.paint_line(cx + h // 2, cy - h, cx + h // 2, cy - h + sw2 * 3, sw2, DUI_CAP_ROUND, color)
+        return
+    dk_icon(ui, kind, cx, cy, size, color)
+
+
+def _din_paint_btn_icon(ui: Ui, kind: int, x: int, y: int, w: int, h: int, flags: int, part: str = "", cls: str = "", label: str = "", wid: int = 0, slot: int = 0):
+    """Icon of a field button at its rectangle (pixels): dim, the text
+    colour while hovered, a soft fill while pressed."""
+    # --- ONO-0452: a button of a styled widget is the part part ---
+    if part != "":
+        bst = 0
+        if (flags & 2) != 0:
+            bst = DSS_HOVER
+        if (flags & 4) != 0:
+            bst = DSS_HOVER | DSS_PRESSED
+        if not ui.is_enabled():
+            bst = DSS_DISABLED
+        if _din_part_box(ui, part, cls, label, wid, slot, bst, x, y, w, h):
+            bcol = dss_color(ui)
+            if not dss_is_set(DSS_COLOR):
+                bcol = ui.style.col_text_dim
+            bs = dui_text_height(ui.font)
+            if bs > h - ui.px(6):
+                bs = h - ui.px(6)
+            din_icon(ui, kind, dss_content_x() * 256 + dss_content_w() * 128, dss_content_y() * 256 + dss_content_h() * 128, bs * 256, bcol, ui.style.col_field)
+            dss_box_end(ui)
+            return
+    col = ui.style.col_text_dim
+    if (flags & 2) != 0 or (flags & 4) != 0:
+        col = ui.style.col_text
+    if (flags & 4) != 0:
+        r = ui.px(ui.style.radius_pt) * 256
+        ui.paint_rrect(x * 256 + 256, y * 256 + 256, w * 256 - 512, h * 256 - 512, r, ui.style.col_widget_hover)
+    s = dui_text_height(ui.font)
+    if s > h - ui.px(6):
+        s = h - ui.px(6)
+    din_icon(ui, kind, x * 256 + w * 128, y * 256 + h * 128, s * 256, col, ui.style.col_field)
+
+
+def _din_measure(ui: Ui, o: DinLineOpts, s: str, reveal: bool) -> int:
+    """Caret advance of `s` as the field shows it."""
+    if o.echo == DIN_ECHO_NONE:
+        return 0
+    if o.echo == DIN_ECHO_PASSWORD and not reveal:
+        return len(s) * _din_dot_w(ui)
+    return dui_text_advance(s, ui.font)
+
+
+def _din_line_offset(o: DinLineOpts, advance: int, view_width: int) -> int:
+    return max(0, view_width - advance) // 2 if o.centered else 0
+
+
+def _din_index_at(ui: Ui, o: DinLineOpts, s: str, x: int, reveal: bool) -> int:
+    if o.echo == DIN_ECHO_NONE:
+        return 0
+    if o.echo == DIN_ECHO_PASSWORD and not reveal:
+        dw = _din_dot_w(ui)
+        i = (x + dw // 2) // dw
+        if i < 0:
+            return 0
+        if i > len(s):
+            return len(s)
+        return i
+    return dui_text_index_at(s, ui.font, x)
+
+
+def _din_paint_value(ui: Ui, o: DinLineOpts, value: str, tx: int, ty: int, reveal: bool, color: int, clip_x0: int, clip_x1: int):
+    """The field's text as its echo mode shows it: the text, one dot per
+    code point (the text itself never reaches the draw list), or nothing."""
+    th = dui_text_height(ui.font)
+    if o.echo == DIN_ECHO_NONE:
+        return
+    if o.echo == DIN_ECHO_PASSWORD and not reveal:
+        dw = _din_dot_w(ui)
+        r = (th * 256) // 6
+        cy = ty * 256 + th * 128
+        k = 0
+        n = len(value)
+        while k < n:
+            cx = tx + k * dw + dw // 2
+            if cx + dw >= clip_x0 and cx - dw <= clip_x1:
+                ui.paint_circle(cx * 256, cy, r, color)
+            k += 1
+        return
+    if value != "":
+        ui.paint_text(tx, ty, value, ui.font, color)

@@ -1,0 +1,127 @@
+# Public entry points: open and save dialogs, folder picker, and the fake file system demo.
+
+from daomaiui.dialogs.constants import DDL_FMODE_FOLDER, DDL_FMODE_OPEN, DDL_FMODE_SAVE, DDL_FREQ_GO, DDL_FREQ_NEW_FOLDER, DDL_FREQ_REFRESH, DDL_FREQ_UP
+from daomaiui.core.context import Ui
+from daomaiui.dialogs.files_fakefs import DdlFakeFs
+from daomaiui.dialogs.files_state import DdlFiles
+from daomaiui.dialogs.files_entries import ddl_files_add_place, ddl_files_add_filter, ddl_files_begin_entries, ddl_files_add, ddl_files_end_entries, ddl_files_take_request
+from daomaiui.dialogs.files_paths import ddl_files_join, ddl_files_is_root
+from daomaiui.dialogs.files_view import _ddl_files
+
+
+def ddl_file_open(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "") -> int:
+    """The Open File dialog (QFileDialog::getOpenFileName / getOpenFileNames):
+    places, a path bar, the entries as a list or with details (click a
+    header to sort), a name field, a type filter. Folders open on a double
+    click or Enter; `st.multi` allows Ctrl / Shift selection. Returns OK
+    (the full paths are `st.results`), Cancel or 0."""
+    return _ddl_files(ui, id, st, title, DDL_FMODE_OPEN, cls)
+
+
+def ddl_file_save(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "") -> int:
+    """The Save File dialog: as `ddl_file_open`, with a name to type, New
+    folder, the first extension of the chosen type added to a name that has
+    none, and a confirmation when the file exists. Returns OK, Cancel or 0."""
+    return _ddl_files(ui, id, st, title, DDL_FMODE_SAVE, cls)
+
+
+def ddl_folder(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "") -> int:
+    """The Choose Folder dialog: only folders are listed; OK chooses the
+    selected folder (or the current one when none is selected), a double
+    click enters a folder. Returns OK, Cancel or 0."""
+    return _ddl_files(ui, id, st, title, DDL_FMODE_FOLDER, cls)
+
+
+def ddl_fakefs_add(fs: DdlFakeFs, parent: str, name: str, is_dir: bool, size: int, modified: str):
+    fs.parents.append(parent)
+    fs.names.append(name)
+    if is_dir:
+        fs.dirs.append(1)
+    else:
+        fs.dirs.append(0)
+    fs.sizes.append(size)
+    fs.mods.append(modified)
+
+
+def ddl_fakefs_has_folder(fs: DdlFakeFs, path: str) -> bool:
+    if ddl_files_is_root(path, fs.sep):
+        return True
+    i = 0
+    while i < len(fs.names):
+        if fs.dirs[i] == 1 and ddl_files_join(fs.parents[i], fs.sep, fs.names[i]) == path:
+            return True
+        i += 1
+    return False
+
+
+def ddl_fakefs_populate(fs: DdlFakeFs, st: DdlFiles, path: str):
+    """Give the dialog the entries of `path`."""
+    ddl_files_begin_entries(st, path)
+    i = 0
+    while i < len(fs.names):
+        if fs.parents[i] == path:
+            ddl_files_add(st, fs.names[i], fs.dirs[i] == 1, fs.sizes[i], fs.mods[i])
+        i += 1
+    ddl_files_end_entries(st)
+
+
+def ddl_fakefs_serve(fs: DdlFakeFs, st: DdlFiles) -> int:
+    """Take the dialog's request and carry it out; returns the request."""
+    r = ddl_files_take_request(st)
+    if r == DDL_FREQ_GO or r == DDL_FREQ_UP:
+        if ddl_fakefs_has_folder(fs, st.req_path):
+            ddl_fakefs_populate(fs, st, st.req_path)
+            fs.served = fs.served + 1
+    elif r == DDL_FREQ_REFRESH:
+        ddl_fakefs_populate(fs, st, st.path)
+        fs.served = fs.served + 1
+    elif r == DDL_FREQ_NEW_FOLDER:
+        ddl_fakefs_add(fs, st.path, st.req_name, True, 0, "2026-12-03 10:00")
+        ddl_fakefs_populate(fs, st, st.path)
+        fs.served = fs.served + 1
+    return r
+
+
+def ddl_fakefs_demo() -> DdlFakeFs:
+    """A small tree: /home/user with Documents, Pictures (40 images, to
+    scroll) and Music, a few files, and a mix of upper and lower case."""
+    fs = DdlFakeFs()
+    ddl_fakefs_add(fs, "/", "home", True, 0, "2026-11-01 09:00")
+    ddl_fakefs_add(fs, "/", "etc", True, 0, "2026-10-12 17:20")
+    ddl_fakefs_add(fs, "/", "readme.txt", False, 512, "2026-09-01 08:00")
+    ddl_fakefs_add(fs, "/home", "user", True, 0, "2026-11-30 21:15")
+    u = "/home/user"
+    ddl_fakefs_add(fs, u, "Documents", True, 0, "2026-12-01 10:30")
+    ddl_fakefs_add(fs, u, "Pictures", True, 0, "2026-11-28 18:02")
+    ddl_fakefs_add(fs, u, "Music", True, 0, "2026-10-05 12:00")
+    ddl_fakefs_add(fs, u, "notes.txt", False, 1843, "2026-12-02 22:41")
+    ddl_fakefs_add(fs, u, "todo.md", False, 612, "2026-12-03 08:10")
+    ddl_fakefs_add(fs, u, "Report.PDF", False, 2457600, "2026-11-20 14:00")
+    ddl_fakefs_add(fs, u, "data.csv", False, 91234, "2026-11-11 11:11")
+    ddl_fakefs_add(fs, u, "archive.zip", False, 73400320, "2026-08-30 19:45")
+    ddl_fakefs_add(fs, u + "/Documents", "letters", True, 0, "2026-07-07 07:07")
+    ddl_fakefs_add(fs, u + "/Documents", "budget.xlsx", False, 48120, "2026-11-02 09:09")
+    ddl_fakefs_add(fs, u + "/Documents", "plan.docx", False, 22850, "2026-11-15 16:30")
+    ddl_fakefs_add(fs, u + "/Documents", "slides.pdf", False, 5242880, "2026-12-01 10:30")
+    ddl_fakefs_add(fs, u + "/Documents/letters", "to_bank.txt", False, 300, "2026-07-07 07:10")
+    i = 1
+    while i <= 40:
+        nm = "img_" + str(1000 + i)[1:4] + ".png"
+        ddl_fakefs_add(fs, u + "/Pictures", nm, False, 100000 + i * 7919, "2026-11-" + str(10 + i % 18) + " 12:00")
+        i += 1
+    ddl_fakefs_add(fs, u + "/Pictures", "holiday.jpg", False, 3200000, "2026-11-20 12:00")
+    ddl_fakefs_add(fs, u + "/Music", "song.mp3", False, 4100000, "2026-06-01 20:00")
+    return fs
+
+
+def ddl_files_demo_setup(st: DdlFiles):
+    """Places and filters that go with `ddl_fakefs_demo`."""
+    ddl_files_add_place(st, "Home", "/home/user")
+    ddl_files_add_place(st, "Documents", "/home/user/Documents")
+    ddl_files_add_place(st, "Pictures", "/home/user/Pictures")
+    ddl_files_add_place(st, "Music", "/home/user/Music")
+    ddl_files_add_place(st, "Computer", "/")
+    ddl_files_add_filter(st, "All files", "")
+    ddl_files_add_filter(st, "Images (*.png, *.jpg)", "png;jpg")
+    ddl_files_add_filter(st, "Text (*.txt, *.md)", "txt;md")
+    ddl_files_add_filter(st, "Documents (*.pdf, *.docx)", "pdf;docx")

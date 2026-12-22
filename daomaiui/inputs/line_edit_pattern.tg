@@ -1,0 +1,215 @@
+# DinPattern: regular-expression style validation patterns.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.inputs._shared.has import _din_has
+from daomaiui.inputs._shared.is_digit import _din_is_digit
+from daomaiui.inputs.constants import DIN_STATE_ACCEPTABLE, DIN_STATE_INTERMEDIATE, DIN_STATE_INVALID
+
+
+# --------------------------------------------------------- pattern engine ---
+# A small regular-expression subset, matched against the whole text:
+#   literal characters; `.` any; `[abc]`, `[a-z0-9_]`, `[^...]` classes;
+#   `\d` digit, `\w` word (letters, digits, `_`, all non-ASCII letters),
+#   `\s` space or tab, `\D \W \S` their complements, `\x` the character x;
+#   quantifiers `?`, `*`, `+`, `{n}`, `{n,}`, `{n,m}` after any atom.
+# No alternation and no groups. The text is acceptable when it matches the
+# whole pattern, intermediate when it is a prefix of some match (more typing
+# can complete it), invalid otherwise. Matching runs the token automaton on
+# a set of (token, count) states: linear in the text, no backtracking.
+
+class DinPattern:
+    neg: list[int]           # per token: 1 = the class is negated
+    roff: list[int]          # per token: first range in `ranges` (pairs lo, hi)
+    rn: list[int]            # per token: number of ranges
+    tmin: list[int]
+    tmax: list[int]          # -1 = no upper bound
+    ranges: list[int]
+    ok: bool                 # False: the pattern itself is malformed (then everything is invalid)
+
+    def __init__(self):
+        self.neg = []
+        self.roff = []
+        self.rn = []
+        self.tmin = []
+        self.tmax = []
+        self.ranges = []
+        self.ok = True
+
+    def _add_range(self, lo: int, hi: int):
+        self.ranges.append(lo)
+        self.ranges.append(hi)
+
+    def _add_escape(self, c: int) -> int:
+        """Ranges of the escape `\\c` added; returns 1 when the escape is a
+        negated class (\\D \\W \\S), else 0."""
+        if c == 100 or c == 68:          # d D
+            self._add_range(48, 57)
+            if c == 68:
+                return 1
+            return 0
+        if c == 119 or c == 87:          # w W
+            self._add_range(48, 57)
+            self._add_range(65, 90)
+            self._add_range(97, 122)
+            self._add_range(95, 95)
+            self._add_range(192, 1114111)
+            if c == 87:
+                return 1
+            return 0
+        if c == 115 or c == 83:          # s S
+            self._add_range(32, 32)
+            self._add_range(9, 9)
+            if c == 83:
+                return 1
+            return 0
+        self._add_range(c, c)
+        return 0
+
+    def compile(self, p: str):
+        n = len(p)
+        i = 0
+        while i < n:
+            c = _din_cp(p, i)
+            off = len(self.ranges)
+            ng = 0
+            if c == 91:                  # [
+                i += 1
+                if i < n and _din_cp(p, i) == 94:
+                    ng = 1
+                    i += 1
+                closed = False
+                while i < n and not closed:
+                    a = _din_cp(p, i)
+                    if a == 93:
+                        closed = True
+                        i += 1
+                    elif a == 92 and i + 1 < n:
+                        e = _din_cp(p, i + 1)
+                        self._add_escape(e)
+                        i += 2
+                    elif i + 2 < n and _din_cp(p, i + 1) == 45 and _din_cp(p, i + 2) != 93:
+                        b = _din_cp(p, i + 2)
+                        self._add_range(a, b)
+                        i += 3
+                    else:
+                        self._add_range(a, a)
+                        i += 1
+                if not closed:
+                    self.ok = False
+                    return
+            elif c == 92:                # backslash
+                if i + 1 >= n:
+                    self.ok = False
+                    return
+                e = _din_cp(p, i + 1)
+                ng = self._add_escape(e)
+                i += 2
+            elif c == 46:                # . = any: a negated empty class
+                ng = 1
+                i += 1
+            else:
+                self._add_range(c, c)
+                i += 1
+            mn = 1
+            mx = 1
+            if i < n:
+                q = _din_cp(p, i)
+                if q == 63:
+                    mn = 0
+                    i += 1
+                elif q == 42:
+                    mn = 0
+                    mx = -1
+                    i += 1
+                elif q == 43:
+                    mx = -1
+                    i += 1
+                elif q == 123:
+                    i += 1
+                    a1 = 0
+                    while i < n and _din_is_digit(_din_cp(p, i)):
+                        a1 = a1 * 10 + _din_cp(p, i) - 48
+                        i += 1
+                    mn = a1
+                    mx = a1
+                    if i < n and _din_cp(p, i) == 44:
+                        i += 1
+                        mx = -1
+                        if i < n and _din_is_digit(_din_cp(p, i)):
+                            b1 = 0
+                            while i < n and _din_is_digit(_din_cp(p, i)):
+                                b1 = b1 * 10 + _din_cp(p, i) - 48
+                                i += 1
+                            mx = b1
+                    if i < n and _din_cp(p, i) == 125:
+                        i += 1
+                    else:
+                        self.ok = False
+                        return
+                    if mx >= 0 and mx < mn:
+                        self.ok = False
+                        return
+                    if mx > 4000:
+                        mx = 4000
+            self.neg.append(ng)
+            self.roff.append(off)
+            self.rn.append((len(self.ranges) - off) // 2)
+            self.tmin.append(mn)
+            self.tmax.append(mx)
+
+    def matches(self, t: int, cp: int) -> bool:
+        """Code point `cp` is in the class of token `t`."""
+        k = self.roff[t]
+        e = k + 2 * self.rn[t]
+        hit = False
+        while k < e and not hit:
+            if cp >= self.ranges[k] and cp <= self.ranges[k + 1]:
+                hit = True
+            k += 2
+        if self.neg[t] == 1:
+            return not hit
+        return hit
+
+    def _close(self, st: list[int]):
+        """Add to the state set every state reachable without input."""
+        nt = len(self.tmin)
+        k = 0
+        while k < len(st):
+            s = st[k]
+            ti = s // 4096
+            c = s % 4096
+            if ti < nt and c >= self.tmin[ti]:
+                nxt = (ti + 1) * 4096
+                if not _din_has(st, nxt):
+                    st.append(nxt)
+            k += 1
+
+    def state_of(self, text: str) -> int:
+        """DIN_STATE_* of `text` against the compiled pattern."""
+        if not self.ok:
+            return DIN_STATE_INVALID
+        nt = len(self.tmin)
+        st: list[int] = [0]
+        self._close(st)
+        for ch in text:
+            cp = ord(ch)
+            nx: list[int] = []
+            for s in st:
+                ti = s // 4096
+                c = s % 4096
+                if ti < nt and self.matches(ti, cp):
+                    mx = self.tmax[ti]
+                    if mx < 0 or c < mx:
+                        c2 = c + 1
+                        if mx < 0 and c2 > self.tmin[ti]:
+                            c2 = self.tmin[ti]
+                        ns = ti * 4096 + c2
+                        if not _din_has(nx, ns):
+                            nx.append(ns)
+            if len(nx) == 0:
+                return DIN_STATE_INVALID
+            self._close(nx)
+            st = nx
+        if _din_has(st, nt * 4096):
+            return DIN_STATE_ACCEPTABLE
+        return DIN_STATE_INTERMEDIATE

@@ -1,0 +1,78 @@
+# Constants of the single-line edit (kinds, flags, message ids).
+
+# Keys of the retained store (`ui.mem_get/mem_set`); DUI_MEM_* use 1..8.
+_DIN_MEM_REVEAL = 4601       # password field: shown in clear
+
+_DIN_MEM_SA_HOLD = 4602      # select-all-on-focus: the focusing press must not place the caret
+
+_DIN_MEM_HOLD_T = 4603       # spin arrow: time of the next auto-repeat
+
+_DIN_MEM_HOLD_N = 4604       # spin arrow: repeats so far
+
+_DIN_MEM_SECTION = 4605      # date/time edit: current section
+
+_DIN_MEM_BUF = 4606          # date/time edit: digits typed into the section
+
+_DIN_MEM_BUFN = 4607
+
+_DIN_MEM_CAL_YM = 4608       # calendar: shown year * 100 + month (0: not yet)
+
+_DIN_MEM_CAL_CUR = 4609      # calendar: keyboard cursor date
+
+_DIN_MEM_CAL_STAGE = 4610    # calendar range mode: 1 = the first end was picked
+
+_DIN_MEM_CLICK_T = 4611      # text area: time of the last double click (triple click detection)
+
+_DIN_MEM_CLICK_N = 4612      # text area: clicks in the current multi-click (1..3)
+
+_DIN_MEM_HILITE = 4613       # completer / combo: highlighted row in the popup
+
+_DIN_MEM_RECORD = 4614       # key sequence: 1 while recording
+
+_DIN_MEM_TYPED = 4615        # completer: the last edit was typing at the end (complete inline)
+
+_DIN_MEM_FOCUS_END = 4616    # line core: on the next focus put the caret at the end
+
+_DIN_HOLD_DELAY_MS = 400     # press-and-hold: first auto-repeat
+
+_DIN_HOLD_MS = 80            # ... then every this many ms (shrinks to 20 with acceleration)
+
+# --- ONO-0452: style sheet wiring, helpers ---
+# Every widget of this module is a type of the sheet (`line-edit`,
+# `spin-box`, ...) with parts (`line-edit::button`, `::selection`, ...).
+# A widget calls `_din_sbegin` first; when it returns False nothing of the
+# sheet matches and the widget paints what it always painted.
+
+_DIN_SLOT_SEL = 61           # animation-id slots of the parts (ui.anim_id(wid, slot))
+
+_DIN_SLOT_CARET = 62
+
+_DIN_SLOT_HINT = 63
+
+_DIN_SLOT_BTN = 64           # + 0..7: the buttons of a widget
+
+_DIN_SLOT_PART = 80          # + n: other parts (tags, cells, days ...)
+
+_DIN_MEM_VSTATE = 4631       # the validation bits shown last frame (:invalid / :intermediate)
+
+_DIN_MEM_SPIN_V = 4617       # spin box: the value the text being edited stands for
+
+_DIN_MONTHS: list[str] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+
+_DIN_WDAYS: list[str] = ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+
+# ------------------------------------------------- date and time editors ---
+
+_DIN_MEM_POPUP = 4618        # date edit: 1 while its calendar popup is open
+
+_DIN_MEM_POP_FOCUS = 4619    # date edit: give the popup calendar the focus next frame
+
+_DIN_MEM_PRE = 4620          # date edit: the value before digits were typed into the section
+
+_DIN_MEM_ALL = 4621          # combo edit: the popup was opened by its button (all items)
+
+_DIN_MEM_PTR = 4623          # popup lists: pointer position last frame (hover moves the highlight)
+
+# ------------------------------------------------------------ font combo ---
+
+_DIN_MEM_FC = 4622           # font combo: highlighted row while open
