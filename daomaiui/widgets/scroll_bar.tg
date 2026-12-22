@@ -3,7 +3,7 @@ from daomaiui.widgets._shared.hover_t import _dcl_hover_t
 from daomaiui.widgets.constants import DCL_SB_ARROWS, DCL_SB_VERTICAL
 from daomaiui.theme.style_sheet import DSS_HOVER, DSS_PRESSED, dss_box_begin, dss_box_end, dss_part, dss_state, dss_widget
 from daomaiui.render.paint import DUI_STROKE_OUTSIDE, dui_color_mix
-from daomaiui.layout.scroll import dui_scroll_clamp, dui_scroll_max, dui_scroll_offset_from_thumb, dui_scroll_thumb_len, dui_scroll_thumb_pos
+from daomaiui.widgets.scroll_math import dui_scroll_clamp, dui_scroll_max, dui_scroll_offset_from_thumb, dui_scroll_thumb_len, dui_scroll_thumb_pos
 from daomaiui.text.labels import dui_hash_str
 from daomaiui.core.types import DUI_KEY_DOWN, DUI_KEY_END, DUI_KEY_HOME, DUI_KEY_LEFT, DUI_KEY_PAGE_DOWN, DUI_KEY_PAGE_UP, DUI_KEY_RIGHT, DUI_KEY_UP
 from daomaiui.core.context import DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER, Ui

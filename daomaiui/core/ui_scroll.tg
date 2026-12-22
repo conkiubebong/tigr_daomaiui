@@ -2,7 +2,7 @@
 
 from daomaiui.render.animation import DUI_EASE_LINEAR
 from daomaiui.text.labels import dui_hash_str
-from daomaiui.layout.scroll import dui_scroll_max, dui_scroll_clamp, dui_scroll_thumb_len, dui_scroll_thumb_pos, dui_scroll_offset_from_thumb
+from daomaiui.widgets.scroll_math import dui_scroll_max, dui_scroll_clamp, dui_scroll_thumb_len, dui_scroll_thumb_pos, dui_scroll_offset_from_thumb
 from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_DRAG, DUI_SCROLL_PAN_X, DUI_SCROLL_PAN_Y, DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, _DUI_SCR_STRIDE, DUI_MEM_SCROLL_X, DUI_MEM_SCROLL_Y, DUI_MEM_CONTENT_W, DUI_MEM_CONTENT_H
 from daomaiui.core.ui_buttons import UiButtons
 
