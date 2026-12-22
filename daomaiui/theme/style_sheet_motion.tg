@@ -1,0 +1,364 @@
+# DssMotion: transitions and animations driven per frame, and the box stack.
+
+from daomaiui.render.effects import DFX_ONE, dfx_ease, dfx_anim_progress, dfx_anim_running
+from daomaiui.theme.style_sheet_constants import DSS_BG, DSS_GRAD_KIND, DSS_GRAD_ANGLE, DSS_GRAD_N, DSS_GRAD_STOPS, DSS_SHADOW_N, DSS_SHADOWS, DSS_TRANS_N, DSS_TRANS, DSS_ANIM_NAME, DSS_ANIM_DUR, DSS_ANIM_EASE, DSS_ANIM_DELAY, DSS_ANIM_ITER, DSS_ANIM_DIR, DSS_ANIM_FILL, DSS_ANIM_PAUSED, DSS_FIELDS, DSS_UNSET, _DSS_ROW, _DSS_NDIFF, _DSS_BLK_FROM, _DSS_BLK_TGT, _DSS_BLK_LIVE, _DSS_BLK, _G_BORDER_C, _G_BORDER_W, _G_BORDER, _G_ALL
+from daomaiui.theme.style_sheet_lookups import _DSS_FKIND, _DSS_FGROUP
+from daomaiui.theme.style_sheet_colors import _dss_blend
+from daomaiui.theme.style_sheet_defaults import _dss_flag, _dss_id_name
+from daomaiui.theme.style_sheet_hashing import _dss_h, _dss_mix
+from daomaiui.theme.style_sheet_parse_rules import DssRules
+
+
+class DssMotion(DssRules):
+    def sweep(self):
+        old = self.frame
+        keep: list[int] = []
+        n = len(self.rows)
+        i = 0
+        while i < n:
+            if self.rows[i + 7] == old:
+                j = 0
+                while j < _DSS_ROW:
+                    v = self.rows[i + j]
+                    keep.append(v)
+                    j += 1
+            else:
+                b = self.rows[i + 2]
+                if b >= 0:
+                    self.free.append(b)
+            i += _DSS_ROW
+        self.rows = keep
+
+    def tick(self, frame: int):
+        if frame == self.frame:
+            return
+        if self.touched * _DSS_ROW < len(self.rows):
+            self.sweep()
+        self.frame = frame
+        self.touched = 0
+        self.cursor = 0
+
+    def _row(self, wid: int) -> int:
+        n = len(self.rows)
+        i = self.cursor
+        if i >= n or self.rows[i] != wid:
+            i = 0
+            while i < n and self.rows[i] != wid:
+                i += _DSS_ROW
+            if i >= n:
+                return -1
+        self.cursor = i + _DSS_ROW
+        if self.rows[i + 7] != self.frame:
+            self.rows[i + 7] = self.frame
+            self.touched += 1
+        return i
+
+    def _blk_alloc(self) -> int:
+        if len(self.free) > 0:
+            return self.free.pop()
+        b = len(self.pool)
+        i = 0
+        while i < _DSS_BLK:
+            self.pool.append(0)
+            i += 1
+        return b
+
+    def _blk_init(self, blk: int, cs: int, now: int):
+        """from = target = live = the record at `cs`; nothing moving."""
+        self.pool[blk] = now
+        self.pool[blk + 1] = 0
+        f = 0
+        while f < DSS_FIELDS:
+            v = self.pool[cs + f]
+            self.pool[blk + _DSS_BLK_FROM + f] = v
+            self.pool[blk + _DSS_BLK_TGT + f] = v
+            self.pool[blk + _DSS_BLK_LIVE + f] = v
+            f += 1
+
+    def _trans_item(self, cs: int, group: int) -> int:
+        """The transition item of style `cs` that covers `group`, or -1."""
+        n = self.pool[cs + DSS_TRANS_N]
+        i = n - 1
+        while i >= 0:
+            b = cs + DSS_TRANS + 4 * i
+            g = self.pool[b]
+            hit = g == _G_ALL or g == group
+            if g == _G_BORDER and (group == _G_BORDER_C or group == _G_BORDER_W):
+                hit = True
+            if hit:
+                if self.pool[b + 1] > 0 or self.pool[b + 2] > 0:
+                    return i
+                return -1
+            i -= 1
+        return -1
+
+    def _normalise(self, fb: int, tb: int):
+        """Make gradients and shadow lists of the two records comparable:
+        a solid background becomes a gradient of one colour, a missing
+        shadow layer a transparent copy of the other side's."""
+        fk = self.pool[fb + DSS_GRAD_KIND]
+        tk = self.pool[tb + DSS_GRAD_KIND]
+        if fk != tk and (fk == 0 or tk == 0):
+            src = tb
+            dst = fb
+            if tk == 0:
+                src = fb
+                dst = tb
+            bg = self.pool[dst + DSS_BG]
+            self.pool[dst + DSS_GRAD_KIND] = self.pool[src + DSS_GRAD_KIND]
+            self.pool[dst + DSS_GRAD_N] = self.pool[src + DSS_GRAD_N]
+            self.pool[dst + DSS_GRAD_ANGLE] = self.pool[src + DSS_GRAD_ANGLE]
+            k = 0
+            while k < 4:
+                self.pool[dst + DSS_GRAD_STOPS + 2 * k] = self.pool[src + DSS_GRAD_STOPS + 2 * k]
+                self.pool[dst + DSS_GRAD_STOPS + 2 * k + 1] = bg
+                k += 1
+        fn = self.pool[fb + DSS_SHADOW_N]
+        tn = self.pool[tb + DSS_SHADOW_N]
+        if fn != tn:
+            src = tb
+            dst = fb
+            lo = fn
+            hi = tn
+            if tn < fn:
+                src = fb
+                dst = tb
+                lo = tn
+                hi = fn
+            k = lo
+            while k < hi:
+                b = DSS_SHADOWS + 6 * k
+                j = 0
+                while j < 6:
+                    self.pool[dst + b + j] = self.pool[src + b + j]
+                    j += 1
+                self.pool[dst + b + 4] = self.pool[src + b + 4] & 0xFFFFFF
+                k += 1
+            self.pool[dst + DSS_SHADOW_N] = hi
+
+    def _trans_start(self, r: int, now: int, old_cs: int, new_cs: int):
+        """The widget of row r changed from style old_cs to new_cs."""
+        blk = self.rows[r + 2]
+        if self.pool[new_cs + DSS_TRANS_N] <= 0:
+            if blk >= 0:
+                self._blk_init(blk, new_cs, now)
+            return
+        if blk < 0:
+            blk = self._blk_alloc()
+            self._blk_init(blk, old_cs, now)
+            self.rows[r + 2] = blk
+        fb = blk + _DSS_BLK_FROM
+        tb = blk + _DSS_BLK_TGT
+        lb = blk + _DSS_BLK_LIVE
+        f = 0
+        while f < DSS_FIELDS:
+            self.pool[fb + f] = self.pool[lb + f]
+            self.pool[tb + f] = self.pool[new_cs + f]
+            f += 1
+        self._normalise(fb, tb)
+        nd = 0
+        f = 0
+        while f < DSS_FIELDS:
+            a = self.pool[fb + f]
+            b = self.pool[tb + f]
+            self.pool[lb + f] = b
+            if a != b and f < _DSS_NDIFF:
+                kind = _DSS_FKIND[f]
+                ti = -1
+                if kind != 0 and a != DSS_UNSET and b != DSS_UNSET:
+                    if kind == 2 or _dss_flag(a) == _dss_flag(b):
+                        ti = self._trans_item(new_cs, _DSS_FGROUP[f])
+                if ti >= 0:
+                    e = blk + 2 + 4 * nd
+                    t = new_cs + DSS_TRANS + 4 * ti
+                    self.pool[e] = f
+                    self.pool[e + 1] = self.pool[t + 1]
+                    self.pool[e + 2] = self.pool[t + 2]
+                    self.pool[e + 3] = self.pool[t + 3]
+                    self.pool[lb + f] = a
+                    nd += 1
+            f += 1
+        self.pool[blk] = now
+        self.pool[blk + 1] = nd
+
+    def _kf_find(self, name: int) -> int:
+        k = len(self.kfi) - 3
+        while k >= 0:
+            if self.kfi[k] == name:
+                return k
+            k -= 3
+        return -1
+
+    def _kf_value(self, o: int, m: int, p: int, ease: int, base: int, kind: int) -> int:
+        """Value at progress p of the m keyframes of one field at kfs[o]."""
+        o0 = self.kfs[o + 1]
+        if p <= o0:
+            if o0 <= 0 or p >= o0:
+                return self.kfs[o + 2]
+            return _dss_blend(base, self.kfs[o + 2], dfx_ease(ease, (p * DFX_ONE) // o0), kind)
+        k = 1
+        while k < m:
+            ok = self.kfs[o + 3 * k + 1]
+            if p < ok:
+                op = self.kfs[o + 3 * k - 2]
+                e = dfx_ease(ease, ((p - op) * DFX_ONE) // (ok - op))
+                return _dss_blend(self.kfs[o + 3 * k - 1], self.kfs[o + 3 * k + 2], e, kind)
+            k += 1
+        ol = self.kfs[o + 3 * m - 2]
+        lv = self.kfs[o + 3 * m - 1]
+        if ol >= DFX_ONE or p <= ol:
+            return lv
+        return _dss_blend(lv, base, dfx_ease(ease, ((p - ol) * DFX_ONE) // (DFX_ONE - ol)), kind)
+
+    def _step(self, r: int, now: int):
+        """Advance the transition and the keyframe animation of row r."""
+        self.moving = False
+        blk = self.rows[r + 2]
+        cs = self.rows[r + 1]
+        anim = self.rows[r + 3]
+        ki = -1
+        p = -1
+        running = False
+        if anim != 0:
+            ki = self._kf_find(anim)
+        if ki >= 0:
+            el = now - self.rows[r + 4]
+            if self.pool[cs + DSS_ANIM_PAUSED] != 0:
+                el = self.rows[r + 5]
+                self.rows[r + 4] = now - el
+            else:
+                self.rows[r + 5] = el
+            dur = self.pool[cs + DSS_ANIM_DUR]
+            delay = self.pool[cs + DSS_ANIM_DELAY]
+            iters = self.pool[cs + DSS_ANIM_ITER]
+            p = dfx_anim_progress(el, dur, delay, iters, self.pool[cs + DSS_ANIM_DIR], self.pool[cs + DSS_ANIM_FILL])
+            running = dfx_anim_running(el, dur, delay, iters) and self.pool[cs + DSS_ANIM_PAUSED] == 0
+            if blk < 0 and (p >= 0 or running):
+                blk = self._blk_alloc()
+                self._blk_init(blk, cs, now)
+                self.rows[r + 2] = blk
+        if blk < 0:
+            return
+        lb = blk + _DSS_BLK_LIVE
+        tb = blk + _DSS_BLK_TGT
+        fb = blk + _DSS_BLK_FROM
+        if ki >= 0:
+            # the fields the animation touched go back to their own values first
+            s = self.kfi[ki + 1] * 3
+            n = self.kfi[ki + 2]
+            i = 0
+            while i < n:
+                f = self.kfs[s + 3 * i]
+                self.pool[lb + f] = self.pool[tb + f]
+                i += 1
+        t0 = self.pool[blk]
+        nd = self.pool[blk + 1]
+        active = 0
+        k = 0
+        while k < nd:
+            e = blk + 2 + 4 * k
+            f = self.pool[e]
+            dur = self.pool[e + 1]
+            el = now - t0 - self.pool[e + 2]
+            if el >= dur:
+                self.pool[lb + f] = self.pool[tb + f]
+            else:
+                active += 1
+                if el <= 0:
+                    self.pool[lb + f] = self.pool[fb + f]
+                else:
+                    ev = dfx_ease(self.pool[e + 3], (el * DFX_ONE) // dur)
+                    self.pool[lb + f] = _dss_blend(self.pool[fb + f], self.pool[tb + f], ev, _DSS_FKIND[f])
+            k += 1
+        if active == 0:
+            self.pool[blk + 1] = 0
+        if ki >= 0 and p >= 0:
+            ease = self.pool[cs + DSS_ANIM_EASE]
+            s = self.kfi[ki + 1] * 3
+            n = self.kfi[ki + 2]
+            i = 0
+            while i < n:
+                f = self.kfs[s + 3 * i]
+                j = i
+                while j < n and self.kfs[s + 3 * j] == f:
+                    j += 1
+                if f < DSS_TRANS_N:
+                    self.pool[lb + f] = self._kf_value(s + 3 * i, j - i, p, ease, self.pool[lb + f], _DSS_FKIND[f])
+                i = j
+        if active > 0 or running:
+            self.moving = True
+        elif p < 0:
+            # nothing left to show: back to the cached record
+            self.free.append(blk)
+            self.rows[r + 2] = -1
+
+    def select(self, now: int, wid: int, th: int, cls: str, clsh: int, label: str, state: int):
+        """Make the style of widget `wid` current, starting a transition
+        when it changed and stepping what is moving."""
+        self.cur_state = state
+        key = _dss_mix(_dss_mix(_dss_mix(_dss_mix(self.scope_h, th), clsh), state), self.gen)
+        r = self._row(wid)
+        if r >= 0 and self.rows[r + 6] == key:
+            if self.rows[r + 2] < 0 and self.rows[r + 3] == 0:
+                self.cur = self.rows[r + 1]
+                self.cur_cs = self.cur               # ONO-0451
+                self.moving = False
+                return
+        else:
+            idh = _dss_h(_dss_id_name(label))
+            cs = self.lookup(th, cls, clsh, idh, state)
+            an = self.pool[cs + DSS_ANIM_NAME]
+            if r < 0:
+                r = len(self.rows)
+                self.rows.append(wid)
+                self.rows.append(cs)
+                self.rows.append(-1)
+                self.rows.append(an)
+                self.rows.append(now)
+                self.rows.append(0)
+                self.rows.append(key)
+                self.rows.append(self.frame)
+                self.touched += 1
+                self.cursor = r + _DSS_ROW
+            else:
+                old = self.rows[r + 1]
+                self.rows[r + 1] = cs
+                self.rows[r + 6] = key
+                if cs != old:
+                    self._trans_start(r, now, old, cs)
+                if an != self.rows[r + 3]:
+                    self.rows[r + 3] = an
+                    self.rows[r + 4] = now
+                    self.rows[r + 5] = 0
+        self._step(r, now)
+        self.cur_cs = self.rows[r + 1]               # ONO-0451
+        blk = self.rows[r + 2]
+        if blk >= 0:
+            self.cur = blk + _DSS_BLK_LIVE
+        else:
+            self.cur = self.rows[r + 1]
+
+    def box_push(self, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int):
+        self.boxes.append(a)
+        self.boxes.append(b)
+        self.boxes.append(c)
+        self.boxes.append(d)
+        self.boxes.append(e)
+        self.boxes.append(f)
+        self.boxes.append(g)
+        self.boxes.append(h)
+        self.boxes.append(i)
+        self.boxes.append(j)
+        self.boxes.append(k)
+        self.boxes.append(l)
+
+    def box_pop(self) -> int:
+        if len(self.boxes) == 0:
+            return 0
+        return self.boxes.pop()
+
+    def set_content(self, x: int, y: int, w: int, h: int):
+        self.bx = x
+        self.by = y
+        self.bw = w
+        self.bh = h

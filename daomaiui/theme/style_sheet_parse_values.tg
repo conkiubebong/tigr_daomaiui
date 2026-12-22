@@ -1,0 +1,478 @@
+# DssValues: parsing property values: lengths, times, angles, colors and easing.
+
+from daomaiui.render.effects import DFX_ONE, DFX_LINEAR, dfx_bezier, dfx_steps, dfx_ease_css, dfx_ease_kind
+from daomaiui.theme.style_sheet_constants import DSS_UNSET, _DSS_PCT, _DSS_EM, _T_NUM, _T_IDENT, _T_COLOR, _T_FUNC, _T_CLOSE, _T_COMMA, _T_SLASH, _U_NONE, _U_PX, _U_PT, _U_EM, _U_PCT, _U_MS, _U_S, _U_DEG, _U_TURN, _U_RAD, _U_REM, _U_BAD, _DSS_COLOR_VALUES
+from daomaiui.theme.style_sheet_lookups import _DSS_COLOR_NAMES, _DSS_UNITS, _DSS_EASES, _K_NONE, _K_AUTO, _K_THIN, _K_MEDIUM, _K_THICK, _K_LINEAR, _K_EASE, _K_EASE_IN, _K_EASE_OUT, _K_EASE_IN_OUT, _K_STEP_START, _K_STEP_END, _K_START, _K_JUMP_START, _K_IMPORTANT, _K_VAR, _K_RGB, _K_RGBA, _K_HSL, _K_HSLA, _K_CUBIC_BEZIER, _K_STEPS, _K_CURRENTCOLOR
+from daomaiui.theme.style_sheet_colors import _dss_hsl
+from daomaiui.theme.style_sheet_hashing import _dss_index
+from daomaiui.theme.style_sheet_lex import DssLex
+
+
+class DssValues(DssLex):
+    def _value(self):
+        """Tokenise a declaration value into `vt` up to ';' (consumed) or
+        '}' (left). `var(--name)` is replaced by the tokens of the custom
+        property, `!important` sets `v_imp`."""
+        t: list[int] = []
+        self.vt = t
+        self.v_imp = False
+        parens: list[int] = []
+        going = True
+        while going:
+            self._ws()
+            if self.p >= self.n:
+                going = False
+            else:
+                c = self.src[self.p]
+                d = self._c(self.p + 1)
+                if c == 59:
+                    self.p += 1
+                    going = False
+                elif c == 125:
+                    going = False
+                elif (c >= 48 and c <= 57) or (c == 46 and d >= 48 and d <= 57) or ((c == 45 or c == 43) and ((d >= 48 and d <= 57) or d == 46)):
+                    at = self.p
+                    v = self._number()
+                    u = _U_NONE
+                    if self._c(self.p) == 37:
+                        u = _U_PCT
+                        self.p += 1
+                    elif self._is_name_start(self.p):
+                        e = self._name_end(self.p)
+                        ui = _dss_index(_DSS_UNITS, self._hash(0, self.p, e))
+                        if ui < 0:
+                            self._err(at, "unknown unit '" + self._text(self.p, e) + "'")
+                            u = _U_BAD
+                        else:
+                            u = ui + 1
+                        self.p = e
+                    self._tok(_T_NUM, v, u)
+                elif c == 35:
+                    self._hex()
+                elif self._is_name_start(self.p):
+                    at = self.p
+                    e = self._name_end(self.p)
+                    h = self._hash(0, self.p, e)
+                    self.p = e
+                    if self._c(self.p) == 40:
+                        self.p += 1
+                        if h == _K_VAR:
+                            self._var(at, parens)
+                        else:
+                            self._tok(_T_FUNC, h, at)
+                            parens.append(1)
+                    else:
+                        self._tok(_T_IDENT, h, at)
+                elif c == 40:
+                    self.p += 1
+                    self._tok(_T_FUNC, 0, self.p)
+                    parens.append(1)
+                elif c == 41:
+                    self.p += 1
+                    if len(parens) == 0:
+                        self._err(self.p - 1, "unexpected ')'")
+                    else:
+                        k = parens.pop()
+                        if k == 1:
+                            self._tok(_T_CLOSE, 0, 0)
+                elif c == 44:
+                    self.p += 1
+                    self._tok(_T_COMMA, 0, 0)
+                elif c == 47:
+                    self.p += 1
+                    self._tok(_T_SLASH, 0, 0)
+                elif c == 33:
+                    at = self.p
+                    self.p += 1
+                    self._ws()
+                    e = self._name_end(self.p)
+                    if self._hash(0, self.p, e) == _K_IMPORTANT:
+                        self.v_imp = True
+                    else:
+                        self._err(at, "expected '!important'")
+                    self.p = e
+                elif c == 34 or c == 39:
+                    at = self.p
+                    self.p += 1
+                    while self.p < self.n and self.src[self.p] != c and self.src[self.p] != 10:
+                        self.p += 1
+                    if self._c(self.p) == c:
+                        self.p += 1
+                    else:
+                        self._err(at, "string is not closed")
+                    self._tok(_T_IDENT, 1, at)
+                else:
+                    self._err(self.p, "unexpected '" + chr(c) + "' in a value")
+                    self.p += 1
+        if len(parens) > 0:
+            self._err(self.v_pos, "missing ')'")
+
+    def _var(self, at: int, parens: list[int]):
+        """After 'var(': splice the custom property's tokens."""
+        self._ws()
+        e = self._name_end(self.p)
+        vh = self._hash(0, self.p, e)
+        name_at = self.p
+        self.p = e
+        self._ws()
+        ci = -1
+        k = len(self.cprops) - 3
+        while k >= 0 and ci < 0:
+            if self.cprops[k] == vh:
+                ci = k
+            k -= 3
+        if ci < 0:
+            if self._c(self.p) == 44:
+                # the fallback is tokenised in place; its ')' emits nothing
+                self.p += 1
+                parens.append(0)
+                return
+            self._err(at, "unknown variable '" + self._text(name_at, e) + "'")
+        else:
+            s = self.cprops[ci + 1]
+            n = self.cprops[ci + 2]
+            i = 0
+            while i < n:
+                v = self.ctoks[s + i]
+                self.vt.append(v)
+                i += 1
+        depth = 1
+        while self.p < self.n and depth > 0:
+            c = self.src[self.p]
+            if c == 40:
+                depth += 1
+            elif c == 41:
+                depth -= 1
+            elif c == 59 or c == 125:
+                self._err(at, "missing ')'")
+                return
+            self.p += 1
+
+    # --- ONO-0476: a custom property read from code (dss_var) ---
+    def var_color(self, vh: int) -> int:
+        """The colour the custom property of name hash `vh` holds (the last
+        definition loaded wins, as for `var()`), DSS_UNSET when there is no
+        such property or its value is not one colour."""
+        ci = -1
+        k = len(self.cprops) - 3
+        while k >= 0 and ci < 0:
+            if self.cprops[k] == vh:
+                ci = k
+            k -= 3
+        if ci < 0:
+            return DSS_UNSET
+        s = self.cprops[ci + 1]
+        n = self.cprops[ci + 2]
+        t: list[int] = []
+        i = 0
+        while i < n:
+            t.append(self.ctoks[s + i])
+            i += 1
+        self.vt = t
+        self.bad = False
+        v = DSS_UNSET
+        if n > 0 and self._is_color(0):
+            c = self._v_color(0)
+            if not self.bad and self.r_next * 3 == n:
+                v = c
+        self.bad = False
+        return v
+    # --- end ONO-0476 ---
+
+    # ---------------------------------------------------- value readers ---
+
+    def _v_len(self, i: int) -> int:
+        """Token i as a length: 24.8 points, or flagged % / em."""
+        if self._tt(i) != _T_NUM:
+            self.bad = True
+            return 0
+        v = self.vt[i * 3 + 1]
+        u = self.vt[i * 3 + 2]
+        if u == _U_NONE or u == _U_PX:
+            return v >> 8
+        if u == _U_PT:
+            return (v * 4 // 3) >> 8
+        if u == _U_EM:
+            return _DSS_EM + (v >> 8)
+        if u == _U_REM:
+            return (v * 16) >> 8
+        if u == _U_PCT:
+            return _DSS_PCT + (v >> 8)
+        self.bad = True
+        return 0
+
+    def _v_time(self, i: int) -> int:
+        v = self.vt[i * 3 + 1]
+        u = self.vt[i * 3 + 2]
+        if u == _U_MS:
+            return (v + 32768) >> 16
+        if u == _U_S:
+            return (v * 1000 + 32768) >> 16
+        if v != 0:
+            self.bad = True
+        return 0
+
+    def _is_time(self, i: int) -> bool:
+        if self._tt(i) != _T_NUM:
+            return False
+        u = self.vt[i * 3 + 2]
+        return u == _U_MS or u == _U_S
+
+    def _v_angle(self, i: int) -> int:
+        if self._tt(i) != _T_NUM:
+            self.bad = True
+            return 0
+        v = self.vt[i * 3 + 1]
+        u = self.vt[i * 3 + 2]
+        if u == _U_DEG:
+            return v >> 8
+        if u == _U_TURN:
+            return (v * 360) >> 8
+        if u == _U_RAD:
+            return (v * 14668) >> 16
+        if v != 0:
+            self.bad = True
+        return 0
+
+    def _v_num(self, i: int) -> int:
+        """A plain number (16.16); a percentage is divided by 100."""
+        if self._tt(i) != _T_NUM:
+            self.bad = True
+            return 0
+        v = self.vt[i * 3 + 1]
+        u = self.vt[i * 3 + 2]
+        if u == _U_PCT:
+            return v // 100
+        if u != _U_NONE:
+            self.bad = True
+        return v
+
+    def _is_color(self, i: int) -> bool:
+        t = self._tt(i)
+        if t == _T_COLOR:
+            return True
+        a = 0
+        if t != 0:
+            a = self.vt[i * 3 + 1]
+        if t == _T_IDENT:
+            return _dss_index(_DSS_COLOR_NAMES, a) >= 0 or a == _K_CURRENTCOLOR
+        if t == _T_FUNC:
+            return a == _K_RGB or a == _K_RGBA or a == _K_HSL or a == _K_HSLA
+        return False
+
+    def _v_color(self, i: int) -> int:
+        """A colour starting at token i; `r_next` = the token after it."""
+        t = self._tt(i)
+        self.r_next = i + 1
+        if t == _T_COLOR:
+            return self.vt[i * 3 + 1]
+        if t == _T_IDENT:
+            a = self.vt[i * 3 + 1]
+            if a == _K_CURRENTCOLOR:
+                return DSS_UNSET
+            ci = _dss_index(_DSS_COLOR_NAMES, a)
+            if ci >= 0:
+                return _DSS_COLOR_VALUES[ci]
+            self.bad = True
+            return 0
+        if t != _T_FUNC:
+            self.bad = True
+            return 0
+        fh = self.vt[i * 3 + 1]
+        if fh != _K_RGB and fh != _K_RGBA and fh != _K_HSL and fh != _K_HSLA:
+            self.bad = True
+            return 0
+        vals: list[int] = []
+        units: list[int] = []
+        j = i + 1
+        going = True
+        while going:
+            tj = self._tt(j)
+            if tj == _T_NUM:
+                vals.append(self.vt[j * 3 + 1])
+                units.append(self.vt[j * 3 + 2])
+            elif tj == _T_CLOSE:
+                going = False
+            elif tj != _T_COMMA and tj != _T_SLASH:
+                self.bad = True
+                going = False
+            j += 1
+        self.r_next = j
+        if len(vals) < 3 or len(vals) > 4:
+            self.bad = True
+            return 0
+        al = 255
+        if len(vals) == 4:
+            av = vals[3]
+            if units[3] == _U_PCT:
+                av = av // 100
+            al = (av * 255 + 32768) >> 16
+            if al < 0:
+                al = 0
+            if al > 255:
+                al = 255
+        if fh == _K_HSL or fh == _K_HSLA:
+            hh = vals[0] // 360
+            if units[0] == _U_TURN:
+                hh = vals[0]
+            hh = hh & 65535
+            ss = vals[1] // 100
+            ll = vals[2] // 100
+            if ss < 0:
+                ss = 0
+            if ss > DFX_ONE:
+                ss = DFX_ONE
+            if ll < 0:
+                ll = 0
+            if ll > DFX_ONE:
+                ll = DFX_ONE
+            return _dss_hsl(hh, ss, ll, al)
+        out = al << 24
+        k = 0
+        while k < 3:
+            cv = (vals[k] + 32768) >> 16
+            if units[k] == _U_PCT:
+                cv = (vals[k] * 255 // 100 + 32768) >> 16
+            if cv < 0:
+                cv = 0
+            if cv > 255:
+                cv = 255
+            out = out | (cv << (16 - 8 * k))
+            k += 1
+        return out
+
+    def _v_easing(self, i: int) -> int:
+        """An easing at token i (-1 if it is not one); `r_next` after it."""
+        t = self._tt(i)
+        self.r_next = i + 1
+        if t == _T_IDENT:
+            a = self.vt[i * 3 + 1]
+            if a == _K_LINEAR:
+                return DFX_LINEAR
+            if a == _K_EASE:
+                return dfx_ease_css(0)
+            if a == _K_EASE_IN:
+                return dfx_ease_css(1)
+            if a == _K_EASE_OUT:
+                return dfx_ease_css(2)
+            if a == _K_EASE_IN_OUT:
+                return dfx_ease_css(3)
+            if a == _K_STEP_START:
+                return dfx_steps(1, True)
+            if a == _K_STEP_END:
+                return dfx_steps(1, False)
+            ei = _dss_index(_DSS_EASES, a)
+            if ei >= 0:
+                return dfx_ease_kind(ei >> 2, ei & 3)
+            return -1
+        if t != _T_FUNC:
+            return -1
+        fh = self.vt[i * 3 + 1]
+        if fh != _K_CUBIC_BEZIER and fh != _K_STEPS:
+            return -1
+        vals: list[int] = []
+        start = False
+        j = i + 1
+        going = True
+        while going:
+            tj = self._tt(j)
+            if tj == _T_NUM:
+                vals.append(self.vt[j * 3 + 1])
+            elif tj == _T_IDENT:
+                a = self.vt[j * 3 + 1]
+                if a == _K_START or a == _K_JUMP_START:
+                    start = True
+            elif tj == _T_CLOSE or tj == 0:
+                going = False
+            j += 1
+        self.r_next = j
+        if fh == _K_STEPS:
+            if len(vals) != 1 or vals[0] < DFX_ONE:
+                self.bad = True
+                return DFX_LINEAR
+            return dfx_steps(vals[0] >> 16, start)
+        if len(vals) != 4:
+            self.bad = True
+            return DFX_LINEAR
+        return dfx_bezier((vals[0] * 1000 + 32768) >> 16, (vals[1] * 1000 + 32768) >> 16, (vals[2] * 1000 + 32768) >> 16, (vals[3] * 1000 + 32768) >> 16)
+
+    # ------------------------------------------------------- properties ---
+
+    def _op(self, f: int, v: int):
+        self.decl.append(f)
+        self.decl.append(v)
+        if self.v_imp:
+            self.decl.append(1)
+        else:
+            self.decl.append(0)
+
+    def _box4(self, base: int):
+        """1 to 4 lengths in the CSS order onto four fields."""
+        n = self._nt()
+        if n < 1 or n > 4:
+            self.bad = True
+            return
+        a = self._v_len(0)
+        b = a
+        c = a
+        d = a
+        if n >= 2:
+            b = self._v_len(1)
+            d = b
+        if n >= 3:
+            c = self._v_len(2)
+        if n == 4:
+            d = self._v_len(3)
+        self._op(base, a)
+        self._op(base + 1, b)
+        self._op(base + 2, c)
+        self._op(base + 3, d)
+
+    def _color4(self, base: int):
+        cs: list[int] = []
+        i = 0
+        while i < self._nt() and len(cs) < 5:
+            v = self._v_color(i)
+            cs.append(v)
+            i = self.r_next
+        n = len(cs)
+        if n < 1 or n > 4 or self.bad:
+            self.bad = True
+            return
+        a = cs[0]
+        b = a
+        c = a
+        d = a
+        if n >= 2:
+            b = cs[1]
+            d = b
+        if n >= 3:
+            c = cs[2]
+        if n == 4:
+            d = cs[3]
+        self._op(base, a)
+        self._op(base + 1, b)
+        self._op(base + 2, c)
+        self._op(base + 3, d)
+
+    def _len1(self, f: int, auto_ok: bool):
+        if self._nt() != 1:
+            self.bad = True
+            return
+        if auto_ok and (self._is_ident(0, _K_AUTO) or self._is_ident(0, _K_NONE)):
+            self._op(f, DSS_UNSET)
+            return
+        v = self._v_len(0)
+        self._op(f, v)
+
+    def _line_width(self, i: int) -> int:
+        """thin / medium / thick or a length at token i; -1 if neither."""
+        if self._tt(i) == _T_NUM:
+            return self._v_len(i)
+        if self._is_ident(i, _K_THIN):
+            return 256
+        if self._is_ident(i, _K_MEDIUM):
+            return 768
+        if self._is_ident(i, _K_THICK):
+            return 1280
+        return -1

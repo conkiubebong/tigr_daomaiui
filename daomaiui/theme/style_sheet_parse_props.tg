@@ -1,0 +1,483 @@
+# DssProps: parsing composite properties: border, gradient, background, shadow, transition, animation and transform.
+
+from daomaiui.render.effects import DFX_ONE, dfx_ease_css
+from daomaiui.theme.style_sheet_constants import DSS_BG, DSS_GRAD_KIND, DSS_GRAD_ANGLE, DSS_GRAD_N, DSS_GRAD_STOPS, DSS_SHADOW_N, DSS_SHADOWS, DSS_TX, DSS_TY, DSS_SX, DSS_SY, DSS_ROT, DSS_SKX, DSS_SKY, DSS_ORIGIN_X, DSS_ORIGIN_Y, DSS_TRANS_N, DSS_TRANS, DSS_ANIM_NAME, DSS_ANIM_DUR, DSS_ANIM_EASE, DSS_ANIM_DELAY, DSS_ANIM_ITER, DSS_ANIM_DIR, DSS_ANIM_FILL, DSS_ANIM_PAUSED, DSS_UNSET, _DSS_PCT, _DSS_EM, _G_ALL, _T_NUM, _T_IDENT, _T_FUNC, _T_CLOSE, _T_COMMA, _U_PCT, _DSS_GROUP_VALUES
+from daomaiui.theme.style_sheet_lookups import _DSS_GROUP_NAMES, _K_NONE, _K_SOLID, _K_HIDDEN, _K_INSET, _K_TO, _K_TOP, _K_RIGHT, _K_BOTTOM, _K_LEFT, _K_CENTER, _K_AT, _K_INFINITE, _K_NORMAL, _K_REVERSE, _K_ALTERNATE, _K_ALT_REVERSE, _K_FORWARDS, _K_BACKWARDS, _K_BOTH, _K_RUNNING, _K_PAUSED, _K_LINEAR_GRADIENT, _K_RADIAL_GRADIENT, _K_TRANSLATE, _K_TRANSLATEX, _K_TRANSLATEY, _K_SCALE, _K_SCALEX, _K_SCALEY, _K_ROTATE, _K_SKEW, _K_SKEWX, _K_SKEWY
+from daomaiui.theme.style_sheet_defaults import _dss_flag
+from daomaiui.theme.style_sheet_hashing import _dss_index
+from daomaiui.theme.style_sheet_parse_values import DssValues
+
+
+class DssProps(DssValues):
+    def _border(self, side: int, wbase: int, cbase: int):
+        """`border` (side = -1) or one side: width, style, colour in any order."""
+        w = 768
+        col = DSS_UNSET
+        i = 0
+        n = self._nt()
+        while i < n:
+            lw = self._line_width(i)
+            if lw >= 0:
+                w = lw
+                i += 1
+            elif self._is_color(i):
+                col = self._v_color(i)
+                i = self.r_next
+            elif self._tt(i) == _T_IDENT:
+                a = self.vt[i * 3 + 1]
+                if a == _K_NONE or a == _K_HIDDEN:
+                    w = 0
+                elif a != _K_SOLID:
+                    self._warn(self.vt[i * 3 + 2], "border style '" + self._ident_text(i) + "' is painted solid")
+                i += 1
+            else:
+                self.bad = True
+                return
+        if side < 0:
+            k = 0
+            while k < 4:
+                self._op(wbase + k, w)
+                self._op(cbase + k, col)
+                k += 1
+        else:
+            self._op(wbase + side, w)
+            self._op(cbase + side, col)
+
+    def _gradient(self, i: int) -> int:
+        """A linear-gradient / radial-gradient function at token i; returns
+        the token after it."""
+        radial = self.vt[i * 3 + 1] == _K_RADIAL_GRADIENT
+        j = i + 1
+        angle = 180 * 256
+        if radial:
+            # optional shape / position words up to the first comma
+            if self._tt(j) == _T_IDENT and not self._is_color(j):
+                while self._tt(j) == _T_IDENT or self._tt(j) == _T_NUM:
+                    if self._is_ident(j, _K_AT) and not self._is_ident(j + 1, _K_CENTER):
+                        self._warn(self.vt[j * 3 + 2], "a radial gradient is always centred")
+                    j += 1
+                if self._tt(j) == _T_COMMA:
+                    j += 1
+        elif self._tt(j) == _T_NUM and self._tt(j + 1) == _T_COMMA:
+            angle = self._v_angle(j)
+            j += 2
+        elif self._is_ident(j, _K_TO):
+            j += 1
+            up = 0
+            side = 0
+            while self._tt(j) == _T_IDENT:
+                a = self.vt[j * 3 + 1]
+                if a == _K_TOP:
+                    up = 1
+                elif a == _K_BOTTOM:
+                    up = -1
+                elif a == _K_RIGHT:
+                    side = 1
+                elif a == _K_LEFT:
+                    side = -1
+                else:
+                    self.bad = True
+                j += 1
+            if up == 1 and side == 0:
+                angle = 0
+            elif up == 1 and side == 1:
+                angle = 45 * 256
+            elif up == 0 and side == 1:
+                angle = 90 * 256
+            elif up == -1 and side == 1:
+                angle = 135 * 256
+            elif up == -1 and side == 0:
+                angle = 180 * 256
+            elif up == -1 and side == -1:
+                angle = 225 * 256
+            elif up == 0 and side == -1:
+                angle = 270 * 256
+            elif up == 1 and side == -1:
+                angle = 315 * 256
+            if self._tt(j) == _T_COMMA:
+                j += 1
+        cols: list[int] = []
+        poss: list[int] = []
+        going = True
+        while going:
+            if not self._is_color(j):
+                self.bad = True
+                return j
+            c = self._v_color(j)
+            j = self.r_next
+            pos = -1
+            if self._tt(j) == _T_NUM:
+                if self.vt[j * 3 + 2] == _U_PCT:
+                    pos = self.vt[j * 3 + 1] // 100
+                else:
+                    self.bad = True
+                j += 1
+            cols.append(c)
+            poss.append(pos)
+            if self._tt(j) == _T_COMMA:
+                j += 1
+            else:
+                going = False
+        if self._tt(j) != _T_CLOSE:
+            self.bad = True
+            return j
+        j += 1
+        n = len(cols)
+        if n < 2 or n > 4:
+            self._err(self.v_pos, "a gradient takes 2 to 4 colour stops")
+            self.bad = True
+            return j
+        if poss[0] < 0:
+            poss[0] = 0
+        if poss[n - 1] < 0:
+            poss[n - 1] = DFX_ONE
+        k = 1
+        while k < n - 1:
+            if poss[k] < 0:
+                # evenly between the neighbours that have a position
+                m = k + 1
+                while poss[m] < 0:
+                    m += 1
+                poss[k] = poss[k - 1] + (poss[m] - poss[k - 1]) // (m - k + 1)
+            k += 1
+        kind = 1
+        if radial:
+            kind = 2
+        self._op(DSS_GRAD_KIND, kind)
+        self._op(DSS_GRAD_ANGLE, angle)
+        self._op(DSS_GRAD_N, n)
+        k = 0
+        while k < n:
+            pv = poss[k]
+            cv = cols[k]
+            if cv == DSS_UNSET:
+                cv = 0
+            self._op(DSS_GRAD_STOPS + 2 * k, pv)
+            self._op(DSS_GRAD_STOPS + 2 * k + 1, cv)
+            k += 1
+        return j
+
+    def _background(self, image_only: bool):
+        if self._nt() == 1 and self._is_ident(0, _K_NONE):
+            self._op(DSS_GRAD_KIND, 0)
+            if not image_only:
+                self._op(DSS_BG, 0)
+            return
+        t = self._tt(0)
+        if t == _T_FUNC and (self._ta(0) == _K_LINEAR_GRADIENT or self._ta(0) == _K_RADIAL_GRADIENT):
+            j = self._gradient(0)
+            if j != self._nt():
+                self.bad = True
+            return
+        if image_only or not self._is_color(0):
+            self.bad = True
+            return
+        c = self._v_color(0)
+        if self.r_next != self._nt() or c == DSS_UNSET:
+            self.bad = True
+            return
+        self._op(DSS_BG, c)
+        self._op(DSS_GRAD_KIND, 0)
+
+    def _shadow(self):
+        if self._nt() == 1 and self._is_ident(0, _K_NONE):
+            self._op(DSS_SHADOW_N, 0)
+            return
+        layer = 0
+        i = 0
+        n = self._nt()
+        while i < n:
+            if layer >= 4:
+                self._err(self.v_pos, "at most 4 shadow layers")
+                self.bad = True
+                return
+            lens: list[int] = []
+            col = 0x99000000
+            inset = 0
+            while i < n and self._tt(i) != _T_COMMA:
+                if self._tt(i) == _T_NUM:
+                    v = self._v_len(i)
+                    lens.append(v)
+                    i += 1
+                elif self._is_ident(i, _K_INSET):
+                    inset = 1
+                    self._warn(self.vt[i * 3 + 2], "inset shadows are not painted")
+                    i += 1
+                elif self._is_color(i):
+                    col = self._v_color(i)
+                    i = self.r_next
+                else:
+                    self.bad = True
+                    return
+            i += 1
+            if len(lens) < 2 or len(lens) > 4 or col == DSS_UNSET:
+                self.bad = True
+                return
+            b = DSS_SHADOWS + 6 * layer
+            blur = 0
+            spread = 0
+            if len(lens) >= 3:
+                blur = lens[2]
+            if len(lens) == 4:
+                spread = lens[3]
+            if blur < 0:
+                self.bad = True
+                return
+            self._op(b, lens[0])
+            self._op(b + 1, lens[1])
+            self._op(b + 2, blur)
+            self._op(b + 3, spread)
+            self._op(b + 4, col)
+            self._op(b + 5, inset)
+            layer += 1
+        self._op(DSS_SHADOW_N, layer)
+
+    def _transition(self):
+        if self._nt() == 1 and self._is_ident(0, _K_NONE):
+            self._op(DSS_TRANS_N, 0)
+            return
+        item = 0
+        i = 0
+        n = self._nt()
+        while i < n:
+            if item >= 4:
+                self._err(self.v_pos, "at most 4 transitions")
+                self.bad = True
+                return
+            group = _G_ALL
+            dur = 0
+            delay = 0
+            ease = dfx_ease_css(0)
+            times = 0
+            while i < n and self._tt(i) != _T_COMMA:
+                if self._is_time(i):
+                    if times == 0:
+                        dur = self._v_time(i)
+                    else:
+                        delay = self._v_time(i)
+                    times += 1
+                    i += 1
+                else:
+                    ev = self._v_easing(i)
+                    if ev >= 0:
+                        ease = ev
+                        i = self.r_next
+                    elif self._tt(i) == _T_IDENT:
+                        gi = _dss_index(_DSS_GROUP_NAMES, self.vt[i * 3 + 1])
+                        if gi < 0:
+                            self._warn(self.vt[i * 3 + 2], "'" + self._ident_text(i) + "' cannot be transitioned")
+                            group = 0
+                        else:
+                            group = _DSS_GROUP_VALUES[gi]
+                        i += 1
+                    else:
+                        self.bad = True
+                        return
+            i += 1
+            if dur < 0:
+                self.bad = True
+                return
+            b = DSS_TRANS + 4 * item
+            self._op(b, group)
+            self._op(b + 1, dur)
+            self._op(b + 2, delay)
+            self._op(b + 3, ease)
+            item += 1
+        self._op(DSS_TRANS_N, item)
+
+    def _animation(self):
+        if self._nt() == 1 and self._is_ident(0, _K_NONE):
+            self._op(DSS_ANIM_NAME, 0)
+            return
+        name = 0
+        dur = 0
+        delay = 0
+        ease = dfx_ease_css(0)
+        iters = 1000
+        direction = 0
+        fill = 0
+        paused = 0
+        times = 0
+        i = 0
+        n = self._nt()
+        while i < n and self._tt(i) != _T_COMMA:
+            if self._is_time(i):
+                if times == 0:
+                    dur = self._v_time(i)
+                else:
+                    delay = self._v_time(i)
+                times += 1
+                i += 1
+            elif self._tt(i) == _T_NUM:
+                iters = (self._v_num(i) * 1000 + 32768) >> 16
+                if iters < 0:
+                    self.bad = True
+                i += 1
+            else:
+                ev = self._v_easing(i)
+                if ev >= 0:
+                    ease = ev
+                    i = self.r_next
+                elif self._tt(i) == _T_IDENT:
+                    a = self.vt[i * 3 + 1]
+                    if a == _K_INFINITE:
+                        iters = -1
+                    elif a == _K_NORMAL:
+                        direction = 0
+                    elif a == _K_REVERSE:
+                        direction = 1
+                    elif a == _K_ALTERNATE:
+                        direction = 2
+                    elif a == _K_ALT_REVERSE:
+                        direction = 3
+                    elif a == _K_FORWARDS:
+                        fill = 1
+                    elif a == _K_BACKWARDS:
+                        fill = 2
+                    elif a == _K_BOTH:
+                        fill = 3
+                    elif a == _K_RUNNING:
+                        paused = 0
+                    elif a == _K_PAUSED:
+                        paused = 1
+                    else:
+                        name = a
+                    i += 1
+                else:
+                    self.bad = True
+                    return
+        if i < n:
+            self._warn(self.v_pos, "only the first animation of a list is used")
+        if name == 0 or dur < 0:
+            self.bad = True
+            return
+        self._op(DSS_ANIM_NAME, name)
+        self._op(DSS_ANIM_DUR, dur)
+        self._op(DSS_ANIM_EASE, ease)
+        self._op(DSS_ANIM_DELAY, delay)
+        self._op(DSS_ANIM_ITER, iters)
+        self._op(DSS_ANIM_DIR, direction)
+        self._op(DSS_ANIM_FILL, fill)
+        self._op(DSS_ANIM_PAUSED, paused)
+
+    def _transform(self):
+        tx = 0
+        ty = 0
+        sx = DFX_ONE
+        sy = DFX_ONE
+        rot = 0
+        skx = 0
+        sky = 0
+        n = self._nt()
+        i = 0
+        if n == 1 and self._is_ident(0, _K_NONE):
+            i = 1
+        while i < n:
+            if self._tt(i) != _T_FUNC:
+                self.bad = True
+                return
+            fh = self.vt[i * 3 + 1]
+            a0 = i + 1
+            na = 0
+            a1 = -1
+            j = i + 1
+            while self._tt(j) != _T_CLOSE and self._tt(j) != 0:
+                if self._tt(j) == _T_NUM:
+                    na += 1
+                    if na == 2:
+                        a1 = j
+                elif self._tt(j) != _T_COMMA:
+                    self.bad = True
+                j += 1
+            if na < 1 or na > 2 or self._tt(a0) != _T_NUM:
+                self.bad = True
+                return
+            if fh == _K_TRANSLATE:
+                tx = self._add_len(tx, self._v_len(a0))
+                if a1 >= 0:
+                    ty = self._add_len(ty, self._v_len(a1))
+            elif fh == _K_TRANSLATEX:
+                tx = self._add_len(tx, self._v_len(a0))
+            elif fh == _K_TRANSLATEY:
+                ty = self._add_len(ty, self._v_len(a0))
+            elif fh == _K_SCALE:
+                s0 = self._v_num(a0)
+                s1 = s0
+                if a1 >= 0:
+                    s1 = self._v_num(a1)
+                sx = (sx * s0) >> 16
+                sy = (sy * s1) >> 16
+            elif fh == _K_SCALEX:
+                sx = (sx * self._v_num(a0)) >> 16
+            elif fh == _K_SCALEY:
+                sy = (sy * self._v_num(a0)) >> 16
+            elif fh == _K_ROTATE:
+                rot += self._v_angle(a0)
+            elif fh == _K_SKEW:
+                skx += self._v_angle(a0)
+                if a1 >= 0:
+                    sky += self._v_angle(a1)
+            elif fh == _K_SKEWX:
+                skx += self._v_angle(a0)
+            elif fh == _K_SKEWY:
+                sky += self._v_angle(a0)
+            else:
+                self._err(self.v_pos, "unknown transform function")
+                self.bad = True
+                return
+            i = j + 1
+        self._op(DSS_TX, tx)
+        self._op(DSS_TY, ty)
+        self._op(DSS_SX, sx)
+        self._op(DSS_SY, sy)
+        self._op(DSS_ROT, rot)
+        self._op(DSS_SKX, skx)
+        self._op(DSS_SKY, sky)
+
+    def _add_len(self, a: int, b: int) -> int:
+        """Sum of two translations; a plain length and a percentage do not
+        add up: the later one wins."""
+        if a == 0:
+            return b
+        fa = _dss_flag(a)
+        fb = _dss_flag(b)
+        if fa != fb:
+            return b
+        if fa == 1:
+            return a + b - _DSS_PCT
+        if fa == 2:
+            return a + b - _DSS_EM
+        return a + b
+
+    def _origin_word(self, i: int) -> int:
+        """left / top = 0 %, center = 50 %, right / bottom = 100 %, or a length."""
+        if self._tt(i) == _T_NUM:
+            return self._v_len(i)
+        if self._is_ident(i, _K_LEFT) or self._is_ident(i, _K_TOP):
+            return _DSS_PCT
+        if self._is_ident(i, _K_CENTER):
+            return _DSS_PCT + 12800
+        if self._is_ident(i, _K_RIGHT) or self._is_ident(i, _K_BOTTOM):
+            return _DSS_PCT + 25600
+        self.bad = True
+        return 0
+
+    def _origin(self):
+        n = self._nt()
+        if n < 1 or n > 2:
+            self.bad = True
+            return
+        x = self._origin_word(0)
+        y = _DSS_PCT + 12800
+        if n == 2:
+            y = self._origin_word(1)
+            # "top left" / "bottom right": vertical word first
+            if self._is_ident(0, _K_TOP) or self._is_ident(0, _K_BOTTOM):
+                t = x
+                x = y
+                y = t
+        elif self._is_ident(0, _K_TOP) or self._is_ident(0, _K_BOTTOM):
+            y = x
+            x = _DSS_PCT + 12800
+        self._op(DSS_ORIGIN_X, x)
+        self._op(DSS_ORIGIN_Y, y)

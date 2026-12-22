@@ -1,0 +1,465 @@
+# DssMatching: selector matching, scopes and the cascade into computed styles.
+
+from daomaiui.core.types import DUI_CURSOR_ARROW
+from daomaiui.render.effects import DFX_ONE
+from daomaiui.theme.style_sheet_constants import DSS_COLOR, DSS_BORDER_W, DSS_BORDER_C, DSS_RADIUS, DSS_PADDING, DSS_MARGIN, DSS_MIN_W, DSS_FONT_SIZE, DSS_FONT_WEIGHT, DSS_OPACITY, DSS_OUTLINE_W, DSS_OUTLINE_C, DSS_OUTLINE_OFF, DSS_CURSOR, DSS_TRANS_N, DSS_TRANS, DSS_ANIM_NAME, DSS_ANIM_DUR, DSS_ANIM_EASE, DSS_ANIM_DELAY, DSS_ANIM_ITER, DSS_ANIM_DIR, DSS_ANIM_FILL, DSS_ANIM_PAUSED, DSS_RIPPLE_C, DSS_RIPPLE_MS, DSS_MATCHED, DSS_UNSET, _T_NUM, _T_IDENT, _T_SLASH, _DSS_CURSOR_VALUES, _DSS_GROUP_VALUES
+from daomaiui.theme.style_sheet_lookups import _DSS_PROPS, _DSS_CURSORS, _DSS_GROUP_NAMES, _K_NONE, _K_SOLID, _K_HIDDEN, _K_INFINITE, _K_NORMAL, _K_REVERSE, _K_ALTERNATE, _K_ALT_REVERSE, _K_FORWARDS, _K_BACKWARDS, _K_BOTH, _K_RUNNING, _K_PAUSED, _K_BOLD, _DSS_DEFAULTS
+from daomaiui.theme.style_sheet_hashing import _dss_mix, _dss_index
+from daomaiui.theme.style_sheet_parse_props import DssProps
+
+
+class DssMatching(DssProps):
+    def _decls(self):
+        """Declarations up to and including the closing '}'."""
+        going = True
+        while going:
+            self._ws()
+            if self.p >= self.n:
+                self._err(self.n, "missing '}'")
+                return
+            c = self.src[self.p]
+            if c == 125:
+                self.p += 1
+                return
+            if c == 59:
+                self.p += 1
+            elif not self._is_name_start(self.p):
+                self._err(self.p, "expected a property name, found '" + chr(c) + "'")
+                self._skip_decl()
+            else:
+                at = self.p
+                e = self._name_end(self.p)
+                nh = self._hash(0, self.p, e)
+                custom = self.src[at] == 45 and self._c(at + 1) == 45
+                self.p = e
+                self._ws()
+                if self._c(self.p) != 58:
+                    self._err(self.p, "expected ':' after '" + self._text(at, e) + "'")
+                    self._skip_decl()
+                else:
+                    self.p += 1
+                    self._ws()
+                    self.v_pos = self.p
+                    e0 = len(self.errors)
+                    self._value()
+                    if len(self.errors) == e0:
+                        if custom:
+                            self._custom(nh)
+                        else:
+                            self._declare(nh, at, e)
+
+    def _custom(self, nh: int):
+        start = len(self.ctoks)
+        for v in self.vt:
+            self.ctoks.append(v)
+        cnt = len(self.vt)
+        self.cprops.append(nh)
+        self.cprops.append(start)
+        self.cprops.append(cnt)
+
+    def _declare(self, nh: int, at: int, e: int):
+        code = _dss_index(_DSS_PROPS, nh)
+        if code < 0:
+            self._warn(at, "unknown property '" + self._text(at, e) + "'")
+            return
+        if self._nt() == 0:
+            self._err(self.v_pos, "'" + self._text(at, e) + "' has no value")
+            return
+        d0 = len(self.decl)
+        e0 = len(self.errors)
+        self.bad = False
+        self._apply(code)
+        if self.bad or len(self.errors) > e0:
+            if len(self.errors) == e0:
+                self._err(self.v_pos, "invalid value for '" + self._text(at, e) + "'")
+            while len(self.decl) > d0:
+                self.decl.pop()
+
+    def _apply(self, code: int):
+        """Turn the tokens in `vt` into field writes for property `code`."""
+        n = self._nt()
+        if code == 0:
+            c = self._v_color(0)
+            if self.r_next != n:
+                self.bad = True
+            self._op(DSS_COLOR, c)
+        elif code == 1 or code == 2:
+            self._background(False)
+        elif code == 3:
+            self._background(True)
+        elif code == 4:
+            self._border(-1, DSS_BORDER_W, DSS_BORDER_C)
+        elif code >= 5 and code <= 8:
+            self._border(code - 5, DSS_BORDER_W, DSS_BORDER_C)
+        elif code == 9:
+            self._box4(DSS_BORDER_W)
+        elif code >= 10 and code <= 13:
+            self._len1(DSS_BORDER_W + code - 10, False)
+        elif code == 14:
+            self._color4(DSS_BORDER_C)
+        elif code >= 15 and code <= 18:
+            c = self._v_color(0)
+            if self.r_next != n:
+                self.bad = True
+            self._op(DSS_BORDER_C + code - 15, c)
+        elif code == 19 or code == 49:
+            if self._is_ident(0, _K_NONE) or self._is_ident(0, _K_HIDDEN):
+                if code == 19:
+                    k = 0
+                    while k < 4:
+                        self._op(DSS_BORDER_W + k, 0)
+                        k += 1
+                else:
+                    self._op(DSS_OUTLINE_W, 0)
+            elif not self._is_ident(0, _K_SOLID):
+                self._warn(self.v_pos, "line styles other than solid are painted solid")
+        elif code == 20:
+            k = 0
+            while k < n:
+                if self._tt(k) == _T_SLASH:
+                    self._err(self.v_pos, "elliptical radii ('a / b') are not supported")
+                    self.bad = True
+                    return
+                k += 1
+            self._box4(DSS_RADIUS)
+        elif code >= 21 and code <= 24:
+            self._len1(DSS_RADIUS + code - 21, False)
+        elif code == 25:
+            self._box4(DSS_PADDING)
+        elif code >= 26 and code <= 29:
+            self._len1(DSS_PADDING + code - 26, False)
+        elif code == 30:
+            self._box4(DSS_MARGIN)
+        elif code >= 31 and code <= 34:
+            self._len1(DSS_MARGIN + code - 31, False)
+        elif code >= 35 and code <= 40:
+            self._len1(DSS_MIN_W + code - 35, True)
+        elif code == 41:
+            self._len1(DSS_FONT_SIZE, False)
+        elif code == 42:
+            if self._is_ident(0, _K_NORMAL):
+                self._op(DSS_FONT_WEIGHT, 400)
+            elif self._is_ident(0, _K_BOLD):
+                self._op(DSS_FONT_WEIGHT, 700)
+            else:
+                w = self._v_num(0) >> 16
+                if w < 1 or w > 1000:
+                    self.bad = True
+                self._op(DSS_FONT_WEIGHT, w)
+        elif code == 43:
+            o = self._v_num(0)
+            if o < 0:
+                o = 0
+            if o > DFX_ONE:
+                o = DFX_ONE
+            if n != 1:
+                self.bad = True
+            self._op(DSS_OPACITY, o)
+        elif code == 44:
+            self._shadow()
+        elif code == 45:
+            w = 768
+            col = DSS_UNSET
+            i = 0
+            while i < n:
+                lw = self._line_width(i)
+                if lw >= 0:
+                    w = lw
+                    i += 1
+                elif self._is_color(i):
+                    col = self._v_color(i)
+                    i = self.r_next
+                elif self._tt(i) == _T_IDENT:
+                    if self._is_ident(i, _K_NONE):
+                        w = 0
+                    i += 1
+                else:
+                    self.bad = True
+                    return
+            self._op(DSS_OUTLINE_W, w)
+            self._op(DSS_OUTLINE_C, col)
+        elif code == 46:
+            self._len1(DSS_OUTLINE_W, False)
+        elif code == 47:
+            c = self._v_color(0)
+            if self.r_next != n:
+                self.bad = True
+            self._op(DSS_OUTLINE_C, c)
+        elif code == 48:
+            self._len1(DSS_OUTLINE_OFF, False)
+        elif code == 50:
+            ci = -1
+            if self._tt(0) == _T_IDENT:
+                ci = _dss_index(_DSS_CURSORS, self._ta(0))
+            if ci < 0:
+                self._warn(self.v_pos, "unknown cursor: the arrow is used")
+                self._op(DSS_CURSOR, DUI_CURSOR_ARROW)
+            else:
+                self._op(DSS_CURSOR, _DSS_CURSOR_VALUES[ci])
+        elif code == 51:
+            self._transition()
+        elif code == 52:
+            self._animation()
+        elif code == 53:
+            if self._is_ident(0, _K_NONE):
+                self._op(DSS_ANIM_NAME, 0)
+            elif self._tt(0) == _T_IDENT:
+                self._op(DSS_ANIM_NAME, self._ta(0))
+            else:
+                self.bad = True
+        elif code == 54 or code == 56 or code == 64 or code == 66:
+            if not self._is_time(0) and not (self._tt(0) == _T_NUM and self._ta(0) == 0):
+                self.bad = True
+                return
+            t = self._v_time(0)
+            if code == 54:
+                self._op(DSS_ANIM_DUR, t)
+            elif code == 56:
+                self._op(DSS_ANIM_DELAY, t)
+            elif code == 64:
+                self._op(DSS_TRANS + 1, t)
+                self._op(DSS_TRANS_N, 1)
+            else:
+                self._op(DSS_TRANS + 2, t)
+        elif code == 55 or code == 65:
+            ev = self._v_easing(0)
+            if ev < 0:
+                self.bad = True
+                return
+            if code == 55:
+                self._op(DSS_ANIM_EASE, ev)
+            else:
+                self._op(DSS_TRANS + 3, ev)
+        elif code == 57:
+            if self._is_ident(0, _K_INFINITE):
+                self._op(DSS_ANIM_ITER, -1)
+            else:
+                it = (self._v_num(0) * 1000 + 32768) >> 16
+                if it < 0:
+                    self.bad = True
+                self._op(DSS_ANIM_ITER, it)
+        elif code == 58:
+            d = -1
+            if self._is_ident(0, _K_NORMAL):
+                d = 0
+            elif self._is_ident(0, _K_REVERSE):
+                d = 1
+            elif self._is_ident(0, _K_ALTERNATE):
+                d = 2
+            elif self._is_ident(0, _K_ALT_REVERSE):
+                d = 3
+            if d < 0:
+                self.bad = True
+            self._op(DSS_ANIM_DIR, d)
+        elif code == 59:
+            d = -1
+            if self._is_ident(0, _K_NONE):
+                d = 0
+            elif self._is_ident(0, _K_FORWARDS):
+                d = 1
+            elif self._is_ident(0, _K_BACKWARDS):
+                d = 2
+            elif self._is_ident(0, _K_BOTH):
+                d = 3
+            if d < 0:
+                self.bad = True
+            self._op(DSS_ANIM_FILL, d)
+        elif code == 60:
+            if self._is_ident(0, _K_PAUSED):
+                self._op(DSS_ANIM_PAUSED, 1)
+            elif self._is_ident(0, _K_RUNNING):
+                self._op(DSS_ANIM_PAUSED, 0)
+            else:
+                self.bad = True
+        elif code == 61:
+            self._transform()
+        elif code == 62:
+            self._origin()
+        elif code == 63:
+            g = -1
+            if self._tt(0) == _T_IDENT:
+                gi = _dss_index(_DSS_GROUP_NAMES, self._ta(0))
+                if gi >= 0:
+                    g = _DSS_GROUP_VALUES[gi]
+                elif self._is_ident(0, _K_NONE):
+                    g = 0
+            if g < 0:
+                self.bad = True
+            self._op(DSS_TRANS, g)
+        elif code == 67:
+            # ripple: none | <colour> [<time>]   (not CSS: DaomaiUI's own)
+            if n == 1 and self._is_ident(0, _K_NONE):
+                self._op(DSS_RIPPLE_C, 0)
+                return
+            c = self._v_color(0)
+            i = self.r_next
+            if c == DSS_UNSET:
+                self.bad = True
+            self._op(DSS_RIPPLE_C, c)
+            if i < n and self._is_time(i):
+                t = self._v_time(i)
+                self._op(DSS_RIPPLE_MS, t)
+                i += 1
+            if i != n:
+                self.bad = True
+
+    # ---------------------------------------------------------- cascade ---
+
+    def _split(self, cls: str, out: list[int]):
+        """Hashes of the white-space separated names in `cls` (at most 4)."""
+        h = 0
+        n = 0
+        for ch in cls:
+            c = ord(ch)
+            if c == 32 or c == 9:
+                if h != 0 and n < 4:
+                    out.append(h)
+                    n += 1
+                h = 0
+            else:
+                if c >= 65 and c <= 90:
+                    c += 32
+                if h == 0:
+                    h = 2166136261
+                h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+                if h == 0:
+                    h = 1
+        if h != 0 and n < 4:
+            out.append(h)
+
+    def scope_push(self, th: int, cls: str, idh: int, state: int):
+        cl: list[int] = []
+        self._split(cls, cl)
+        self.scope_hs.append(self.scope_h)
+        h = _dss_mix(self.scope_h, th)
+        h = _dss_mix(h, idh)
+        h = _dss_mix(h, state)
+        self.scopes.append(th)
+        self.scopes.append(idh)
+        ncl = len(cl)
+        self.scopes.append(state)
+        self.scopes.append(ncl)
+        k = 0
+        while k < 4:
+            v = 0
+            if k < len(cl):
+                v = cl[k]
+            h = _dss_mix(h, v)
+            self.scopes.append(v)
+            k += 1
+        self.scope_h = h
+
+    def scope_pop(self):
+        if len(self.scope_hs) == 0:
+            return
+        self.scope_h = self.scope_hs.pop()
+        k = 0
+        while k < 8:
+            self.scopes.pop()
+            k += 1
+
+    def _match1(self, o: int, e: int) -> bool:
+        """Compound at sel[o] against the element entry at scopes[e]."""
+        th = self.sel[o]
+        if th != 0 and th != self.scopes[e]:
+            return False
+        idh = self.sel[o + 1]
+        if idh != 0 and idh != self.scopes[e + 1]:
+            return False
+        st = self.scopes[e + 2]
+        must = self.sel[o + 2]
+        if (st & must) != must:
+            return False
+        if (st & self.sel[o + 3]) != 0:
+            return False
+        nc = self.sel[o + 4]
+        ne = self.scopes[e + 3]
+        k = 0
+        while k < nc:
+            want = self.sel[o + 5 + k]
+            found = False
+            j = 0
+            while j < ne:
+                if self.scopes[e + 4 + j] == want:
+                    found = True
+                j += 1
+            if not found:
+                return False
+            k += 1
+        return True
+
+    def _match(self, so: int, e: int) -> bool:
+        """Complex selector at sel[so] against the element at scopes[e]
+        (the entries before it are its ancestors)."""
+        nc = self.sel[so]
+        o = so + 1
+        if not self._match1(o, e):
+            return False
+        k = 1
+        a = e - 8
+        while k < nc:
+            o += 5 + self.sel[o + 4]
+            while a >= 0 and not self._match1(o, a):
+                a -= 8
+            if a < 0:
+                return False
+            a -= 8
+            k += 1
+        return True
+
+    def compute(self, th: int, cls: str, idh: int, state: int) -> int:
+        """Work out the computed style of an element inside the current
+        scopes and append it to the pool; returns its offset."""
+        self.scope_push(th, cls, idh, state)
+        e = len(self.scopes) - 8
+        order: list[int] = []
+        r = 0
+        nr = len(self.rules)
+        while r < nr:
+            if self._match(self.rules[r], e):
+                key = self.rules[r + 1] * 1048576 + (r >> 2)
+                j = len(order)
+                order.append(key)
+                while j > 0 and order[j - 1] > key:
+                    order[j] = order[j - 1]
+                    j -= 1
+                order[j] = key
+            r += 4
+        self.scope_pop()
+        rec: list[int] = []
+        for v in _DSS_DEFAULTS:
+            rec.append(v)
+        matched = 0
+        for key in order:
+            if self.rules[(key & 1048575) * 4 + 3] > 0:
+                matched += 1
+        imp = 0
+        while imp < 2:
+            for key in order:
+                r = (key & 1048575) * 4
+                d = self.rules[r + 2] * 3
+                dn = self.rules[r + 3]
+                k = 0
+                while k < dn:
+                    if self.decl[d + 2] == imp:
+                        rec[self.decl[d]] = self.decl[d + 1]
+                    d += 3
+                    k += 1
+            imp += 1
+        rec[DSS_MATCHED] = matched
+        off = len(self.pool)
+        for v in rec:
+            self.pool.append(v)
+        self.computed += 1
+        return off
+
+    def lookup(self, th: int, cls: str, clsh: int, idh: int, state: int) -> int:
+        """The cached computed style for these inputs (computed on a miss)."""
+        key = _dss_mix(_dss_mix(_dss_mix(_dss_mix(_dss_mix(self.scope_h, th), clsh), idh), state), 5) | 0x2000000000000000
+        cs = self._cache_find(key)
+        if cs < 0:
+            cs = self.compute(th, cls, idh, state)
+            self._cache_put(key, cs)
+        return cs
+
+    # ----------------------------------------------- per-widget motion ---

@@ -1,0 +1,146 @@
+# DssFields: every field of the style sheet engine and its constructor.
+# The methods live in the layer files that extend this class one after the other.
+
+
+class DssFields:
+    """The style sheet, its caches and the per-widget animation state."""
+
+    # Source being parsed.
+    src: list[int]
+    n: int
+    p: int
+    errors: list[str]
+    warnings: list[str]
+    # Rules: selectors, declarations, keyframes, custom properties.
+    sel: list[int]           # complex selector: n, then n compounds, rightmost first:
+                             #   type, id, state must, state must-not, ncls, classes
+    rules: list[int]         # sel offset, specificity, decl start, decl count
+    decl: list[int]          # field, value, important
+    kfs: list[int]           # field, offset 16.16, value; sorted per animation
+    kfi: list[int]           # name hash, start in kfs, count
+    kt: list[int]            # keyframes being collected
+    cprops: list[int]        # name hash, start in ctoks, count
+    ctoks: list[int]
+    gen: int
+    # Value being parsed.
+    vt: list[int]
+    v_pos: int
+    v_imp: bool
+    bad: bool
+    r_next: int
+    tmp: list[int]
+    # Cache of computed styles and the pool they live in.
+    pool: list[int]
+    ck: list[int]
+    cv: list[int]
+    cn: int
+    computed: int            # styles worked out so far (statistics)
+    scopes: list[int]        # 8 per enclosing scope: type, id, state, ncls, 4 classes
+    scope_hs: list[int]
+    scope_h: int
+    m_s0: str                # memo of string hashes (4 slots)
+    m_s1: str
+    m_s2: str
+    m_s3: str
+    m_h0: int
+    m_h1: int
+    m_h2: int
+    m_h3: int
+    m_at: int
+    # Per-widget state.
+    rows: list[int]
+    cursor: int
+    frame: int
+    touched: int
+    free: list[int]
+    moving: bool
+    cur: int                 # pool offset of the current widget's record
+    cur_state: int
+    # Result of `dss_box_begin`.
+    bx: int
+    by: int
+    bw: int
+    bh: int
+    boxes: list[int]
+    # --- ONO-0451: what the current widget was selected with (for `:disabled`) ---
+    cur_cs: int              # its computed style (the target, not a live block)
+    cur_th: int
+    cur_cls: str
+    cur_clsh: int
+    cur_label: str
+    dis_cs: list[int]        # computed styles with DSS_DISABLED seen ...
+    dis_dec: list[int]       # ... 1 when a `:disabled` rule changed them (the rule decides alone)
+    cur_wired: bool          # begun by `dss_widget` (the wired widgets): `:disabled` decides alone
+    # --- end ONO-0451 ---
+    # --- ONO-0479: the types begun while recording (off by default) ---
+    rec_on: bool
+    rec_types: list[str]
+    # --- end ONO-0479 ---
+
+    def __init__(self):
+        # --- ONO-0479 ---
+        self.rec_on = False
+        self.rec_types = []
+        # --- end ONO-0479 ---
+        # --- ONO-0451 ---
+        self.cur_wired = False
+        self.cur_cs = 0
+        self.cur_th = 0
+        self.cur_cls = ""
+        self.cur_clsh = 0
+        self.cur_label = ""
+        self.dis_cs = []
+        self.dis_dec = []
+        # --- end ONO-0451 ---
+        self.src = []
+        self.n = 0
+        self.p = 0
+        self.errors = []
+        self.warnings = []
+        self.sel = []
+        self.rules = []
+        self.decl = []
+        self.kfs = []
+        self.kfi = []
+        self.kt = []
+        self.cprops = []
+        self.ctoks = []
+        self.gen = 1
+        self.vt = []
+        self.v_pos = 0
+        self.v_imp = False
+        self.bad = False
+        self.r_next = 0
+        self.tmp = []
+        self.pool = []
+        self.ck = []
+        self.cv = []
+        self.cn = 0
+        self.computed = 0
+        self.scopes = []
+        self.scope_hs = []
+        self.scope_h = 7
+        self.m_s0 = ""
+        self.m_s1 = ""
+        self.m_s2 = ""
+        self.m_s3 = ""
+        self.m_h0 = 0
+        self.m_h1 = 0
+        self.m_h2 = 0
+        self.m_h3 = 0
+        self.m_at = 0
+        self.rows = []
+        self.cursor = 0
+        self.frame = -1
+        self.touched = 0
+        self.free = []
+        self.moving = False
+        self.cur = 0
+        self.cur_state = 0
+        self.bx = 0
+        self.by = 0
+        self.bw = 0
+        self.bh = 0
+        self.boxes = []
+
+    # ------------------------------------------------------------ caches ---

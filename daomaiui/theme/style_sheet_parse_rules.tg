@@ -1,0 +1,358 @@
+# DssRules: parsing rules, selectors, at-rules and keyframes, and loading a sheet.
+
+from daomaiui.render.effects import DFX_ONE
+from daomaiui.theme.style_sheet_constants import _DSS_STATE_BITS
+from daomaiui.theme.style_sheet_lookups import _DSS_STATES, _K_TO, _K_FROM, _K_KEYFRAMES, _K_ROOT
+from daomaiui.theme.style_sheet_hashing import _dss_index
+from daomaiui.theme.style_sheet_matching import DssMatching
+
+
+class DssRules(DssMatching):
+    def load(self, text: str) -> int:
+        e0 = len(self.errors)
+        s: list[int] = []
+        for ch in text:
+            s.append(ord(ch))
+        self.src = s
+        self.n = len(self.src)
+        self.p = 0
+        going = True
+        while going:
+            self._ws()
+            if self.p >= self.n:
+                going = False
+            else:
+                c = self.src[self.p]
+                if c == 64:
+                    self._at_rule()
+                elif c == 125:
+                    self._err(self.p, "unexpected '}'")
+                    self.p += 1
+                else:
+                    self._rule()
+        self.flush()
+        e: list[int] = []
+        self.src = e
+        self.n = 0
+        return len(self.errors) - e0
+
+    def _at_rule(self):
+        at = self.p
+        self.p += 1
+        e = self._name_end(self.p)
+        kh = self._hash(0, self.p, e)
+        if kh != _K_KEYFRAMES:
+            self._warn(at, "unknown at-rule '@" + self._text(self.p, e) + "' skipped")
+            self.p = e
+            self._skip_block()
+            return
+        self.p = e
+        self._ws()
+        e = self._name_end(self.p)
+        if e == self.p:
+            self._err(self.p, "@keyframes needs a name")
+            self._skip_block()
+            return
+        name = self._hash(0, self.p, e)
+        self.p = e
+        self._ws()
+        if self._c(self.p) != 123:
+            self._err(self.p, "expected '{' after the @keyframes name")
+            self._skip_block()
+            return
+        self.p += 1
+        k: list[int] = []
+        self.kt = k
+        going = True
+        while going:
+            self._ws()
+            c = self._c(self.p)
+            if self.p >= self.n:
+                self._err(self.n, "missing '}' at the end of @keyframes")
+                going = False
+            elif c == 125:
+                self.p += 1
+                going = False
+            else:
+                self._keyframe()
+        self._kf_store(name)
+
+    def _keyframe(self):
+        offs: list[int] = []
+        ok = True
+        going = True
+        while going:
+            self._ws()
+            at = self.p
+            c = self._c(self.p)
+            if (c >= 48 and c <= 57) or c == 46:
+                v = self._number()
+                if self._c(self.p) == 37:
+                    self.p += 1
+                else:
+                    self._err(at, "a keyframe offset needs '%'")
+                    ok = False
+                o = v // 100
+                if o < 0 or o > DFX_ONE:
+                    self._err(at, "keyframe offset outside 0% .. 100%")
+                    ok = False
+                offs.append(o)
+            elif self._is_name_start(self.p):
+                e = self._name_end(self.p)
+                kh = self._hash(0, self.p, e)
+                if kh == _K_FROM:
+                    offs.append(0)
+                elif kh == _K_TO:
+                    offs.append(DFX_ONE)
+                else:
+                    self._err(at, "expected 'from', 'to' or a percentage, not '" + self._text(self.p, e) + "'")
+                    ok = False
+                self.p = e
+            else:
+                self._err(at, "expected a keyframe offset")
+                ok = False
+                going = False
+            self._ws()
+            if going:
+                if self._c(self.p) == 44:
+                    self.p += 1
+                else:
+                    going = False
+        if self._c(self.p) != 123:
+            if ok:
+                self._err(self.p, "expected '{' after the keyframe offset")
+            self._skip_block()
+            return
+        self.p += 1
+        d0 = len(self.decl)
+        self._decls()
+        d1 = len(self.decl)
+        if ok:
+            for o in offs:
+                i = d0
+                while i < d1:
+                    f = self.decl[i]
+                    v = self.decl[i + 1]
+                    self._kt_put(f, o, v)
+                    i += 3
+        while len(self.decl) > d0:
+            self.decl.pop()
+
+    def _kt_put(self, f: int, o: int, v: int):
+        i = 0
+        n = len(self.kt)
+        while i < n:
+            if self.kt[i] == f and self.kt[i + 1] == o:
+                self.kt[i + 2] = v
+                return
+            i += 3
+        self.kt.append(f)
+        self.kt.append(o)
+        self.kt.append(v)
+
+    def _kf_store(self, name: int):
+        """Sort the collected keyframes by (field, offset) and index them."""
+        n = len(self.kt) // 3
+        order: list[int] = []
+        i = 0
+        while i < n:
+            key = self.kt[i * 3] * 131072 + self.kt[i * 3 + 1]
+            j = len(order)
+            order.append(i)
+            moving = True
+            while j > 0 and moving:
+                pj = order[j - 1]
+                pk = self.kt[pj * 3] * 131072 + self.kt[pj * 3 + 1]
+                if pk <= key:
+                    moving = False
+                else:
+                    order[j] = pj
+                    j -= 1
+            order[j] = i
+            i += 1
+        # A second @keyframes of the same name replaces the first.
+        k = 0
+        while k < len(self.kfi):
+            if self.kfi[k] == name:
+                self.kfi[k] = 0
+            k += 3
+        start = len(self.kfs) // 3
+        for idx in order:
+            a = self.kt[idx * 3]
+            b = self.kt[idx * 3 + 1]
+            c = self.kt[idx * 3 + 2]
+            self.kfs.append(a)
+            self.kfs.append(b)
+            self.kfs.append(c)
+        self.kfi.append(name)
+        self.kfi.append(start)
+        self.kfi.append(n)
+
+    def _rule(self):
+        first = len(self.tmp)
+        sels: list[int] = []
+        ok = True
+        going = True
+        while going:
+            self._ws()
+            so = self._selector()
+            if so < 0:
+                ok = False
+                going = False
+            else:
+                sels.append(so)
+                self._ws()
+                if self._c(self.p) == 44:
+                    self.p += 1
+                else:
+                    going = False
+        if not ok:
+            self._skip_block()
+            return
+        if self._c(self.p) != 123:
+            self._err(self.p, "expected '{' after the selector")
+            self._skip_block()
+            return
+        self.p += 1
+        d0 = len(self.decl) // 3
+        self._decls()
+        dn = len(self.decl) // 3 - d0
+        for so in sels:
+            spec = self._spec(so)
+            self.rules.append(so)
+            self.rules.append(spec)
+            self.rules.append(d0)
+            self.rules.append(dn)
+
+    def _spec(self, so: int) -> int:
+        nc = self.sel[so]
+        o = so + 1
+        ids = 0
+        cls = 0
+        types = 0
+        k = 0
+        while k < nc:
+            if self.sel[o] != 0:
+                types += 1
+            if self.sel[o + 1] != 0:
+                ids += 1
+            bits = self.sel[o + 2] | self.sel[o + 3]
+            while bits != 0:
+                if (bits & 1) != 0:
+                    cls += 1
+                bits = bits >> 1
+            ncl = self.sel[o + 4]
+            cls += ncl
+            o += 5 + ncl
+            k += 1
+        return ids * 65536 + cls * 256 + types
+
+    def _selector(self) -> int:
+        """Parse one complex selector (compounds separated by white space)
+        up to ',' or '{'; returns its offset in `sel`, or -1 after
+        reporting an error."""
+        comp: list[int] = []
+        starts: list[int] = []
+        going = True
+        while going:
+            at = self.p
+            th = 0
+            idh = 0
+            must = 0
+            mnot = 0
+            cls: list[int] = []
+            any_part = False
+            c = self._c(self.p)
+            if c == 42:
+                self.p += 1
+                any_part = True
+            elif self._is_name_start(self.p):
+                e = self._name_end(self.p)
+                th = self._hash(0, self.p, e)
+                self.p = e
+                any_part = True
+            more = True
+            while more:
+                c = self._c(self.p)
+                if c == 46 or c == 35:
+                    e = self._name_end(self.p + 1)
+                    if e == self.p + 1:
+                        self._err(self.p, "a name must follow '" + chr(c) + "'")
+                        return -1
+                    h = self._hash(0, self.p + 1, e)
+                    if c == 46:
+                        cls.append(h)
+                    else:
+                        idh = h
+                    self.p = e
+                    any_part = True
+                elif c == 58 and self._c(self.p + 1) == 58:
+                    e = self._name_end(self.p + 2)
+                    if e == self.p + 2 or th == 0:
+                        self._err(self.p, "a sub-control ('::name') needs a type before it and a name after it")
+                        return -1
+                    th = self._hash(th, self.p, e)
+                    self.p = e
+                elif c == 58:
+                    q = self.p + 1
+                    neg = False
+                    if self._c(q) == 33:
+                        neg = True
+                        q += 1
+                    e = self._name_end(q)
+                    sh = self._hash(0, q, e)
+                    si = _dss_index(_DSS_STATES, sh)
+                    if e == q or (si < 0 and sh != _K_ROOT):
+                        self._err(self.p, "unknown pseudo-state ':" + self._text(q, e) + "'")
+                        return -1
+                    bit = 0
+                    if si >= 0:
+                        bit = _DSS_STATE_BITS[si]
+                    if bit < 0:
+                        bit = 0 - bit
+                        neg = not neg
+                    if neg:
+                        mnot = mnot | bit
+                    else:
+                        must = must | bit
+                    self.p = e
+                    any_part = True
+                else:
+                    more = False
+            if not any_part:
+                self._err(at, "expected a selector, found '" + self._text(at, at + 1) + "'")
+                return -1
+            starts.append(len(comp))
+            comp.append(th)
+            comp.append(idh)
+            comp.append(must)
+            comp.append(mnot)
+            comp.append(len(cls))
+            for h in cls:
+                comp.append(h)
+            self._ws()
+            c = self._c(self.p)
+            if c == 62:
+                self._warn(self.p, "child combinator '>' is treated as a descendant")
+                self.p += 1
+                self._ws()
+            elif c == 44 or c == 123 or self.p >= self.n:
+                going = False
+            elif not (self._is_name_start(self.p) or c == 46 or c == 35 or c == 58 or c == 42):
+                self._err(self.p, "unexpected '" + chr(c) + "' in a selector")
+                return -1
+        so = len(self.sel)
+        nc = len(starts)
+        self.sel.append(nc)
+        k = nc - 1
+        while k >= 0:
+            a = starts[k]
+            b = len(comp)
+            if k + 1 < nc:
+                b = starts[k + 1]
+            while a < b:
+                v = comp[a]
+                self.sel.append(v)
+                a += 1
+            k -= 1
+        return so

@@ -1,0 +1,230 @@
+# DssLex: character level scanning of a sheet: names, whitespace, blocks and diagnostics.
+
+from daomaiui.render.effects import DFX_ONE
+from daomaiui.theme.style_sheet_constants import _T_IDENT, _T_COLOR
+from daomaiui.theme.style_sheet_cache import DssCache
+
+
+class DssLex(DssCache):
+    def _c(self, i: int) -> int:
+        if i < 0 or i >= self.n:
+            return 0
+        return self.src[i]
+
+    def _loc(self, pos: int) -> str:
+        line = 1
+        col = 1
+        i = 0
+        if pos > self.n:
+            pos = self.n
+        while i < pos:
+            if self.src[i] == 10:
+                line += 1
+                col = 1
+            else:
+                col += 1
+            i += 1
+        return str(line) + ":" + str(col)
+
+    def _err(self, pos: int, msg: str):
+        s = self._loc(pos) + ": " + msg
+        self.errors.append(s)
+
+    def _warn(self, pos: int, msg: str):
+        s = self._loc(pos) + ": " + msg
+        self.warnings.append(s)
+
+    def _text(self, a: int, b: int) -> str:
+        s = ""
+        i = a
+        while i < b and i < self.n and i < a + 48:
+            s = s + chr(self.src[i])
+            i += 1
+        return s
+
+    def _ws(self):
+        """Skip white space and comments."""
+        going = True
+        while going:
+            c = self._c(self.p)
+            if c == 32 or c == 9 or c == 10 or c == 13 or c == 12:
+                self.p += 1
+            elif c == 47 and self._c(self.p + 1) == 42:
+                self.p += 2
+                while self.p < self.n and not (self.src[self.p] == 42 and self._c(self.p + 1) == 47):
+                    self.p += 1
+                if self.p >= self.n:
+                    self._err(self.n, "comment is not closed")
+                else:
+                    self.p += 2
+            else:
+                going = False
+
+    def _is_name(self, c: int) -> bool:
+        if c >= 97 and c <= 122:
+            return True
+        if c >= 65 and c <= 90:
+            return True
+        if c >= 48 and c <= 57:
+            return True
+        return c == 45 or c == 95 or c >= 128
+
+    def _is_name_start(self, i: int) -> bool:
+        c = self._c(i)
+        if c == 45:
+            d = self._c(i + 1)
+            return (d >= 97 and d <= 122) or (d >= 65 and d <= 90) or d == 45 or d == 95 or d >= 128
+        if c >= 48 and c <= 57:
+            return False
+        return self._is_name(c)
+
+    def _name_end(self, i: int) -> int:
+        while i < self.n and self._is_name(self.src[i]):
+            i += 1
+        return i
+
+    def _hash(self, h: int, a: int, b: int) -> int:
+        """Continue the name hash h over src[a:b] (h = 0: start)."""
+        if h == 0:
+            h = 2166136261
+        i = a
+        while i < b:
+            c = self.src[i]
+            if c >= 65 and c <= 90:
+                c += 32
+            h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+            i += 1
+        if h == 0:
+            return 1
+        return h
+
+    def _skip_block(self):
+        """From anywhere before a '{' to after its matching '}'."""
+        while self.p < self.n and self.src[self.p] != 123:
+            if self.src[self.p] == 59 or self.src[self.p] == 125:
+                self.p += 1
+                return
+            self.p += 1
+        depth = 0
+        while self.p < self.n:
+            c = self.src[self.p]
+            self.p += 1
+            if c == 123:
+                depth += 1
+            elif c == 125:
+                depth -= 1
+                if depth <= 0:
+                    return
+
+    def _skip_decl(self):
+        """To after the next ';' or to the '}' that ends the block."""
+        depth = 0
+        while self.p < self.n:
+            c = self.src[self.p]
+            if c == 40:
+                depth += 1
+            elif c == 41:
+                depth -= 1
+            elif c == 59 and depth <= 0:
+                self.p += 1
+                return
+            elif c == 125:
+                return
+            self.p += 1
+
+    # ----------------------------------------------------------- parsing ---
+
+    def _number(self) -> int:
+        """A number at p (sign, digits, fraction), 16.16; advances p."""
+        neg = False
+        c = self._c(self.p)
+        if c == 45 or c == 43:
+            neg = c == 45
+            self.p += 1
+        ip = 0
+        while self._c(self.p) >= 48 and self._c(self.p) <= 57:
+            if ip < 100000000:
+                ip = ip * 10 + (self.src[self.p] - 48)
+            self.p += 1
+        fr = 0
+        den = 1
+        if self._c(self.p) == 46 and self._c(self.p + 1) >= 48 and self._c(self.p + 1) <= 57:
+            self.p += 1
+            while self._c(self.p) >= 48 and self._c(self.p) <= 57:
+                if den < 1000000:
+                    fr = fr * 10 + (self.src[self.p] - 48)
+                    den = den * 10
+                self.p += 1
+        v = ip * DFX_ONE + (fr * DFX_ONE + den // 2) // den
+        if neg:
+            return 0 - v
+        return v
+
+    def _tok(self, t: int, a: int, b: int):
+        self.vt.append(t)
+        self.vt.append(a)
+        self.vt.append(b)
+
+    def _hex(self):
+        at = self.p
+        self.p += 1
+        v = 0
+        nd = 0
+        going = True
+        while going:
+            c = self._c(self.p)
+            d = -1
+            if c >= 48 and c <= 57:
+                d = c - 48
+            elif c >= 97 and c <= 102:
+                d = c - 87
+            elif c >= 65 and c <= 70:
+                d = c - 55
+            if d < 0:
+                going = False
+            else:
+                if nd < 9:
+                    v = v * 16 + d
+                nd += 1
+                self.p += 1
+        if self._is_name(self._c(self.p)):
+            self.p = self._name_end(self.p)
+            nd = 0
+        col = 0
+        if nd == 3 or nd == 4:
+            if nd == 3:
+                v = v * 16 + 15
+            r = (v >> 12) & 15
+            g = (v >> 8) & 15
+            b = (v >> 4) & 15
+            a = v & 15
+            col = ((a * 17) << 24) | ((r * 17) << 16) | ((g * 17) << 8) | (b * 17)
+        elif nd == 6:
+            col = 0xFF000000 | v
+        elif nd == 8:
+            col = ((v & 255) << 24) | (v >> 8)
+        else:
+            self._err(at, "invalid colour '" + self._text(at, self.p) + "' (use #rgb, #rgba, #rrggbb or #rrggbbaa)")
+            return
+        self._tok(_T_COLOR, col, 0)
+
+    def _nt(self) -> int:
+        return len(self.vt) // 3
+
+    def _tt(self, i: int) -> int:
+        if i < 0 or i * 3 >= len(self.vt):
+            return 0
+        return self.vt[i * 3]
+
+    def _ta(self, i: int) -> int:
+        return self.vt[i * 3 + 1]
+
+    def _tb(self, i: int) -> int:
+        return self.vt[i * 3 + 2]
+
+    def _is_ident(self, i: int, h: int) -> bool:
+        return self._tt(i) == _T_IDENT and self.vt[i * 3 + 1] == h
+
+    def _ident_text(self, i: int) -> str:
+        at = self.vt[i * 3 + 2]
+        return self._text(at, self._name_end(at))
