@@ -39,40 +39,6 @@ display is available.
 ## Source ownership
 
 - `daomaiui/__init__.tg`
-- `daomaiui/kit/icon_font.tg`
-- `daomaiui/kit/icons_lucide.tg`
-- `daomaiui/render/images_png.tg`
-- `daomaiui/resources/lucide.ttf` (Lucide icon font, ISC; `daomaiui/resources/LICENSE-lucide`)
-- `daomaiui/resources/fonts/README.md` (bundled fonts + drop-in slots; see Dependencies note)
-- `daomaiui/containers/align.tg`
-- `daomaiui/containers/carousel.tg`
-- `daomaiui/containers/column.tg`
-- `daomaiui/containers/constants.tg`
-- `daomaiui/containers/dock.tg`
-- `daomaiui/containers/drawer.tg`
-- `daomaiui/containers/flow.tg`
-- `daomaiui/containers/form.tg`
-- `daomaiui/containers/frame.tg`
-- `daomaiui/containers/grid.tg`
-- `daomaiui/containers/group_box.tg`
-- `daomaiui/containers/lines.tg`
-- `daomaiui/containers/menu_bar.tg`
-- `daomaiui/containers/menu.tg`
-- `daomaiui/containers/nav_rail.tg`
-- `daomaiui/containers/reserve_bottom.tg`
-- `daomaiui/containers/row.tg`
-- `daomaiui/containers/shared_state.tg`
-- `daomaiui/containers/sheet.tg`
-- `daomaiui/containers/space_below.tg`
-- `daomaiui/containers/splitter.tg`
-- `daomaiui/containers/spring.tg`
-- `daomaiui/containers/stack.tg`
-- `daomaiui/containers/status_bar.tg`
-- `daomaiui/containers/stretch.tg`
-- `daomaiui/containers/tabs.tg`
-- `daomaiui/containers/tool_bar.tg`
-- `daomaiui/containers/tool_box.tg`
-- `daomaiui/containers/track_stretch.tg`
 - `daomaiui/containers/_shared/align_x.tg`
 - `daomaiui/containers/_shared/align_y.tg`
 - `daomaiui/containers/_shared/arrow.tg`
@@ -89,10 +55,10 @@ display is available.
 - `daomaiui/containers/_shared/hover.tg`
 - `daomaiui/containers/_shared/key.tg`
 - `daomaiui/containers/_shared/lay.tg`
+- `daomaiui/containers/_shared/line.tg`
 - `daomaiui/containers/_shared/line_begin.tg`
 - `daomaiui/containers/_shared/line_end.tg`
 - `daomaiui/containers/_shared/line_share.tg`
-- `daomaiui/containers/_shared/line.tg`
 - `daomaiui/containers/_shared/mem_store.tg`
 - `daomaiui/containers/_shared/menu_close.tg`
 - `daomaiui/containers/_shared/menu_open.tg`
@@ -118,35 +84,65 @@ display is available.
 - `daomaiui/containers/_shared/text.tg`
 - `daomaiui/containers/_shared/upper.tg`
 - `daomaiui/containers/_shared/width.tg`
+- `daomaiui/containers/align.tg`
+- `daomaiui/containers/carousel.tg`
+- `daomaiui/containers/column.tg`
+- `daomaiui/containers/constants.tg`
+- `daomaiui/containers/dock.tg`
+- `daomaiui/containers/drawer.tg`
+- `daomaiui/containers/flow.tg`
+- `daomaiui/containers/form.tg`
+- `daomaiui/containers/frame.tg`
+- `daomaiui/containers/grid.tg`
+- `daomaiui/containers/group_box.tg`
+- `daomaiui/containers/lines.tg`
+- `daomaiui/containers/menu.tg`
+- `daomaiui/containers/menu_bar.tg`
+- `daomaiui/containers/nav_rail.tg`
+- `daomaiui/containers/reserve_bottom.tg`
+- `daomaiui/containers/row.tg`
+- `daomaiui/containers/shared_state.tg`
+- `daomaiui/containers/sheet.tg`
+- `daomaiui/containers/space_below.tg`
+- `daomaiui/containers/splitter.tg`
+- `daomaiui/containers/spring.tg`
+- `daomaiui/containers/stack.tg`
+- `daomaiui/containers/status_bar.tg`
+- `daomaiui/containers/stretch.tg`
+- `daomaiui/containers/tabs.tg`
+- `daomaiui/containers/tool_bar.tg`
+- `daomaiui/containers/tool_box.tg`
+- `daomaiui/containers/track_stretch.tg`
 - `daomaiui/core/context.tg`
 - `daomaiui/core/types.tg`
-- `daomaiui/debug/snapshot.tg` (`dui_debug_snapshot`: read-only JSON of the last frame)
-- `daomaiui/debug/server.tg` (`UiDebugServer`; opt-in, needs `tigr_net`, `/screenshot` via `poll_frame`)
-- `daomaiui/debug/mcp/main.tg` (MCP stdio server, Windows; needs `tigr_net`, `tigr_json`)
-- `daomaiui/debug/mcp/web_bridge.tg` (browser MCP stdio/WebSocket bridge; needs `tigr_net`, `tigr_json`, `tigr_sha256`, `tigr_base64`)
-- `daomaiui/debug/mcp/mcp_stdin.tg` (binary stdin for the MCP server)
-- `daomaiui/web/server.tg` (`WebDocument`, `WebStyle`; zero-JS server renderer)
-- `daomaiui/web/assets.tg` (`web_write_assets`; HTML/CSS file emission)
-- `daomaiui/web/enhance.tg` (`web_enhancement_js`; opt-in partial navigation runtime)
-- `daomaiui/view.tg` (`DuiViewNode` and shared native/Web renderers)
-- `daomaiui/web/__init__.tg` (web renderer facade)
-- `daomaiui/dialogs/about.tg`
-- `daomaiui/dialogs/color.tg`
-- `daomaiui/dialogs/constants.tg`
-- `daomaiui/dialogs/error_log.tg`
-- `daomaiui/dialogs/files.tg`
-- `daomaiui/dialogs/font.tg`
-- `daomaiui/dialogs/input.tg`
-- `daomaiui/dialogs/message.tg`
-- `daomaiui/dialogs/modal.tg`
-- `daomaiui/dialogs/notifications.tg`
-- `daomaiui/dialogs/palette.tg`
-- `daomaiui/dialogs/progress.tg`
-- `daomaiui/dialogs/shared_state.tg`
-- `daomaiui/dialogs/sheet.tg`
-- `daomaiui/dialogs/wizard.tg`
-- `daomaiui/dialogs/_shared/begin_chrome.tg`
+- `daomaiui/core/ui_animation.tg`
+- `daomaiui/core/ui_buttons.tg`
+- `daomaiui/core/ui_constants.tg`
+- `daomaiui/core/ui_disabled.tg`
+- `daomaiui/core/ui_events.tg`
+- `daomaiui/core/ui_fields.tg`
+- `daomaiui/core/ui_frame.tg`
+- `daomaiui/core/ui_grid.tg`
+- `daomaiui/core/ui_ids.tg`
+- `daomaiui/core/ui_interact.tg`
+- `daomaiui/core/ui_layout.tg`
+- `daomaiui/core/ui_menus.tg`
+- `daomaiui/core/ui_modals.tg`
+- `daomaiui/core/ui_paint.tg`
+- `daomaiui/core/ui_popups.tg`
+- `daomaiui/core/ui_scroll.tg`
+- `daomaiui/core/ui_state.tg`
+- `daomaiui/core/ui_surfaces.tg`
+- `daomaiui/core/ui_text.tg`
+- `daomaiui/core/ui_transform.tg`
+- `daomaiui/core/ui_windows.tg`
+- `daomaiui/debug/mcp/main.tg`
+- `daomaiui/debug/mcp/mcp_stdin.tg`
+- `daomaiui/debug/mcp/web_bridge.tg`
+- `daomaiui/debug/server.tg`
+- `daomaiui/debug/snapshot.tg`
 - `daomaiui/dialogs/_shared/begin.tg`
+- `daomaiui/dialogs/_shared/begin_chrome.tg`
 - `daomaiui/dialogs/_shared/btn_id.tg`
 - `daomaiui/dialogs/_shared/button_label.tg`
 - `daomaiui/dialogs/_shared/caption.tg`
@@ -158,14 +154,14 @@ display is available.
 - `daomaiui/dialogs/_shared/finish.tg`
 - `daomaiui/dialogs/_shared/focus_done.tg`
 - `daomaiui/dialogs/_shared/focus_widget.tg`
-- `daomaiui/dialogs/_shared/footer_ex.tg`
 - `daomaiui/dialogs/_shared/footer.tg`
+- `daomaiui/dialogs/_shared/footer_ex.tg`
 - `daomaiui/dialogs/_shared/header.tg`
 - `daomaiui/dialogs/_shared/is_top.tg`
 - `daomaiui/dialogs/_shared/key.tg`
 - `daomaiui/dialogs/_shared/label_of.tg`
-- `daomaiui/dialogs/_shared/listbox_activated.tg`
 - `daomaiui/dialogs/_shared/listbox.tg`
+- `daomaiui/dialogs/_shared/listbox_activated.tg`
 - `daomaiui/dialogs/_shared/modal_styled.tg`
 - `daomaiui/dialogs/_shared/msg_kind.tg`
 - `daomaiui/dialogs/_shared/note.tg`
@@ -175,21 +171,27 @@ display is available.
 - `daomaiui/dialogs/_shared/ring.tg`
 - `daomaiui/dialogs/_shared/styled_on.tg`
 - `daomaiui/dialogs/_shared/take_fresh.tg`
-- `daomaiui/inputs/calendar.tg`
-- `daomaiui/inputs/combo_edit.tg`
-- `daomaiui/inputs/completer.tg`
-- `daomaiui/inputs/constants.tg`
-- `daomaiui/inputs/date_edit.tg`
-- `daomaiui/inputs/date_time.tg`
-- `daomaiui/inputs/font_combo.tg`
-- `daomaiui/inputs/key_sequence.tg`
-- `daomaiui/inputs/line_edit.tg`
-- `daomaiui/inputs/numbers.tg`
-- `daomaiui/inputs/pin_input.tg`
-- `daomaiui/inputs/sheet.tg`
-- `daomaiui/inputs/spin.tg`
-- `daomaiui/inputs/tag_input.tg`
-- `daomaiui/inputs/text_area.tg`
+- `daomaiui/dialogs/about.tg`
+- `daomaiui/dialogs/color.tg`
+- `daomaiui/dialogs/constants.tg`
+- `daomaiui/dialogs/error_log.tg`
+- `daomaiui/dialogs/files.tg`
+- `daomaiui/dialogs/files_api.tg`
+- `daomaiui/dialogs/files_entries.tg`
+- `daomaiui/dialogs/files_fakefs.tg`
+- `daomaiui/dialogs/files_paths.tg`
+- `daomaiui/dialogs/files_state.tg`
+- `daomaiui/dialogs/files_view.tg`
+- `daomaiui/dialogs/font.tg`
+- `daomaiui/dialogs/input.tg`
+- `daomaiui/dialogs/message.tg`
+- `daomaiui/dialogs/modal.tg`
+- `daomaiui/dialogs/notifications.tg`
+- `daomaiui/dialogs/palette.tg`
+- `daomaiui/dialogs/progress.tg`
+- `daomaiui/dialogs/shared_state.tg`
+- `daomaiui/dialogs/sheet.tg`
+- `daomaiui/dialogs/wizard.tg`
 - `daomaiui/inputs/_shared/btn_hit.tg`
 - `daomaiui/inputs/_shared/cal_nav_paint.tg`
 - `daomaiui/inputs/_shared/caret_on.tg`
@@ -201,8 +203,8 @@ display is available.
 - `daomaiui/inputs/_shared/is_digit.tg`
 - `daomaiui/inputs/_shared/is_hex.tg`
 - `daomaiui/inputs/_shared/is_letter.tg`
-- `daomaiui/inputs/_shared/lower_cp.tg`
 - `daomaiui/inputs/_shared/lower.tg`
+- `daomaiui/inputs/_shared/lower_cp.tg`
 - `daomaiui/inputs/_shared/mask_is_code.tg`
 - `daomaiui/inputs/_shared/min.tg`
 - `daomaiui/inputs/_shared/pad.tg`
@@ -227,6 +229,47 @@ display is available.
 - `daomaiui/inputs/_shared/sw.tg`
 - `daomaiui/inputs/_shared/upper_cp.tg`
 - `daomaiui/inputs/_shared/vbits.tg`
+- `daomaiui/inputs/calendar.tg`
+- `daomaiui/inputs/combo_edit.tg`
+- `daomaiui/inputs/completer.tg`
+- `daomaiui/inputs/constants.tg`
+- `daomaiui/inputs/date_edit.tg`
+- `daomaiui/inputs/date_time.tg`
+- `daomaiui/inputs/font_combo.tg`
+- `daomaiui/inputs/key_sequence.tg`
+- `daomaiui/inputs/line_edit.tg`
+- `daomaiui/inputs/line_edit_constants.tg`
+- `daomaiui/inputs/line_edit_core.tg`
+- `daomaiui/inputs/line_edit_mask.tg`
+- `daomaiui/inputs/line_edit_options.tg`
+- `daomaiui/inputs/line_edit_paint.tg`
+- `daomaiui/inputs/line_edit_pattern.tg`
+- `daomaiui/inputs/line_edit_validation.tg`
+- `daomaiui/inputs/line_edit_widget.tg`
+- `daomaiui/inputs/numbers.tg`
+- `daomaiui/inputs/pin_input.tg`
+- `daomaiui/inputs/sheet.tg`
+- `daomaiui/inputs/spin.tg`
+- `daomaiui/inputs/tag_input.tg`
+- `daomaiui/inputs/text_area.tg`
+- `daomaiui/inputs/text_area_document.tg`
+- `daomaiui/inputs/text_area_input.tg`
+- `daomaiui/inputs/text_area_navigation.tg`
+- `daomaiui/inputs/text_area_options.tg`
+- `daomaiui/inputs/text_area_widget.tg`
+- `daomaiui/inputs/text_doc_edit.tg`
+- `daomaiui/inputs/text_doc_lines.tg`
+- `daomaiui/inputs/text_doc_selection.tg`
+- `daomaiui/inputs/text_doc_state.tg`
+- `daomaiui/kit/_shared/button_colors.tg`
+- `daomaiui/kit/_shared/button_fg.tg`
+- `daomaiui/kit/_shared/cell_w.tg`
+- `daomaiui/kit/_shared/clear.tg`
+- `daomaiui/kit/_shared/kind_cls.tg`
+- `daomaiui/kit/_shared/sheet_content.tg`
+- `daomaiui/kit/_shared/sheet_text.tg`
+- `daomaiui/kit/_shared/t256.tg`
+- `daomaiui/kit/_shared/text_in.tg`
 - `daomaiui/kit/badge.tg`
 - `daomaiui/kit/button.tg`
 - `daomaiui/kit/card.tg`
@@ -235,6 +278,8 @@ display is available.
 - `daomaiui/kit/constants.tg`
 - `daomaiui/kit/footer.tg`
 - `daomaiui/kit/icon.tg`
+- `daomaiui/kit/icon_font.tg`
+- `daomaiui/kit/icons_lucide.tg`
 - `daomaiui/kit/labels.tg`
 - `daomaiui/kit/menu.tg`
 - `daomaiui/kit/modal.tg`
@@ -253,23 +298,52 @@ display is available.
 - `daomaiui/kit/text_field.tg`
 - `daomaiui/kit/tile.tg`
 - `daomaiui/kit/toast.tg`
-- `daomaiui/kit/_shared/button_colors.tg`
-- `daomaiui/kit/_shared/button_fg.tg`
-- `daomaiui/kit/_shared/cell_w.tg`
-- `daomaiui/kit/_shared/clear.tg`
-- `daomaiui/kit/_shared/kind_cls.tg`
-- `daomaiui/kit/_shared/sheet_content.tg`
-- `daomaiui/kit/_shared/sheet_text.tg`
-- `daomaiui/kit/_shared/t256.tg`
-- `daomaiui/kit/_shared/text_in.tg`
-- `daomaiui/layout/scroll.tg`
+- `daomaiui/platform/linux_x11.tg`
+- `daomaiui/platform/macos.tg`
 - `daomaiui/platform/win32.tg`
+- `daomaiui/platform/win32_api.tg`
+- `daomaiui/platform/win32_constants.tg`
+- `daomaiui/platform/win32_input.tg`
+- `daomaiui/platform/win32_present.tg`
+- `daomaiui/platform/win32_proc.tg`
+- `daomaiui/platform/win32_state.tg`
+- `daomaiui/platform/win32_system.tg`
+- `daomaiui/platform/win32_window.tg`
 - `daomaiui/render/animation.tg`
 - `daomaiui/render/damage.tg`
 - `daomaiui/render/effects.tg`
+- `daomaiui/render/effects_color.tg`
+- `daomaiui/render/effects_constants.tg`
+- `daomaiui/render/effects_ease.tg`
+- `daomaiui/render/effects_feedback.tg`
+- `daomaiui/render/effects_motion.tg`
+- `daomaiui/render/effects_state.tg`
+- `daomaiui/render/effects_timeline.tg`
+- `daomaiui/render/effects_transform.tg`
 - `daomaiui/render/images.tg`
+- `daomaiui/render/images_png.tg`
 - `daomaiui/render/paint.tg`
+- `daomaiui/render/paint_color.tg`
+- `daomaiui/render/paint_constants.tg`
+- `daomaiui/render/paint_fills.tg`
+- `daomaiui/render/paint_gradient.tg`
+- `daomaiui/render/paint_math.tg`
+- `daomaiui/render/paint_path.tg`
+- `daomaiui/render/paint_shadow.tg`
+- `daomaiui/render/paint_state.tg`
+- `daomaiui/render/paint_strokes.tg`
+- `daomaiui/render/paint_target.tg`
 - `daomaiui/render/raster.tg`
+- `daomaiui/render/raster_bounds.tg`
+- `daomaiui/render/raster_box.tg`
+- `daomaiui/render/raster_constants.tg`
+- `daomaiui/render/raster_fb_commands.tg`
+- `daomaiui/render/raster_fb_primitives.tg`
+- `daomaiui/render/raster_fb_state.tg`
+- `daomaiui/render/raster_fb_transform.tg`
+- `daomaiui/render/raster_framebuffer.tg`
+- `daomaiui/render/raster_ppm.tg`
+- `daomaiui/render/raster_render.tg`
 - `daomaiui/text/edit_buffer.tg`
 - `daomaiui/text/font_bitmap.tg`
 - `daomaiui/text/font_registry.tg`
@@ -278,25 +352,31 @@ display is available.
 - `daomaiui/text/labels.tg`
 - `daomaiui/text/layout.tg`
 - `daomaiui/text/true_type.tg`
-- `daomaiui/theme/style_sheet.tg`
 - `daomaiui/theme/style.tg`
+- `daomaiui/theme/style_sheet.tg`
+- `daomaiui/theme/style_sheet_boxes.tg`
+- `daomaiui/theme/style_sheet_cache.tg`
+- `daomaiui/theme/style_sheet_cascade.tg`
+- `daomaiui/theme/style_sheet_colors.tg`
+- `daomaiui/theme/style_sheet_constants.tg`
+- `daomaiui/theme/style_sheet_defaults.tg`
+- `daomaiui/theme/style_sheet_fields.tg`
+- `daomaiui/theme/style_sheet_hashing.tg`
+- `daomaiui/theme/style_sheet_lex.tg`
+- `daomaiui/theme/style_sheet_lookups.tg`
+- `daomaiui/theme/style_sheet_matching.tg`
+- `daomaiui/theme/style_sheet_motion.tg`
+- `daomaiui/theme/style_sheet_parse_props.tg`
+- `daomaiui/theme/style_sheet_parse_rules.tg`
+- `daomaiui/theme/style_sheet_parse_values.tg`
+- `daomaiui/theme/style_sheet_session.tg`
+- `daomaiui/theme/style_sheet_state.tg`
+- `daomaiui/theme/style_sheet_tables.tg`
+- `daomaiui/theme/style_sheet_values.tg`
+- `daomaiui/theme/style_sheet_widgets.tg`
 - `daomaiui/theme/viewphone.tg`
 - `daomaiui/theme/widgets.tg`
-- `daomaiui/views/cells.tg`
-- `daomaiui/views/columns.tg`
-- `daomaiui/views/constants.tg`
-- `daomaiui/views/edit_done_row.tg`
-- `daomaiui/views/header.tg`
-- `daomaiui/views/list.tg`
-- `daomaiui/views/model.tg`
-- `daomaiui/views/order.tg`
-- `daomaiui/views/property_grid.tg`
-- `daomaiui/views/seek.tg`
-- `daomaiui/views/selection.tg`
-- `daomaiui/views/shared_state.tg`
-- `daomaiui/views/sheet.tg`
-- `daomaiui/views/table.tg`
-- `daomaiui/views/tree.tg`
+- `daomaiui/view.tg`
 - `daomaiui/views/_shared/abs.tg`
 - `daomaiui/views/_shared/anchor_row.tg`
 - `daomaiui/views/_shared/bg_col.tg`
@@ -370,40 +450,29 @@ display is available.
 - `daomaiui/views/_shared/tree_zone.tg`
 - `daomaiui/views/_shared/tsel_set.tg`
 - `daomaiui/views/_shared/type_of.tg`
-- `daomaiui/widgets/avatar.tg`
-- `daomaiui/widgets/breadcrumb.tg`
-- `daomaiui/widgets/button_box.tg`
-- `daomaiui/widgets/button_group.tg`
-- `daomaiui/widgets/color_swatch.tg`
-- `daomaiui/widgets/command_link.tg`
-- `daomaiui/widgets/constants.tg`
-- `daomaiui/widgets/dial.tg`
-- `daomaiui/widgets/divider_label.tg`
-- `daomaiui/widgets/elide.tg`
-- `daomaiui/widgets/fab.tg`
-- `daomaiui/widgets/gauge.tg`
-- `daomaiui/widgets/icon_toggle.tg`
-- `daomaiui/widgets/icon.tg`
-- `daomaiui/widgets/immediate_button.tg`
-- `daomaiui/widgets/key_cap.tg`
-- `daomaiui/widgets/lcd_number.tg`
-- `daomaiui/widgets/link.tg`
-- `daomaiui/widgets/pagination.tg`
-- `daomaiui/widgets/progress_ex.tg`
-- `daomaiui/widgets/progress_ring.tg`
-- `daomaiui/widgets/push_button.tg`
-- `daomaiui/widgets/range.tg`
-- `daomaiui/widgets/rating.tg`
-- `daomaiui/widgets/rich_label.tg`
-- `daomaiui/widgets/scroll_bar.tg`
-- `daomaiui/widgets/shared_state.tg`
-- `daomaiui/widgets/sheet.tg`
-- `daomaiui/widgets/skeleton.tg`
-- `daomaiui/widgets/slider.tg`
-- `daomaiui/widgets/sparkline.tg`
-- `daomaiui/widgets/split_button.tg`
-- `daomaiui/widgets/status_light.tg`
-- `daomaiui/widgets/tool_button.tg`
+- `daomaiui/views/cells.tg`
+- `daomaiui/views/columns.tg`
+- `daomaiui/views/constants.tg`
+- `daomaiui/views/edit_done_row.tg`
+- `daomaiui/views/header.tg`
+- `daomaiui/views/list.tg`
+- `daomaiui/views/model.tg`
+- `daomaiui/views/order.tg`
+- `daomaiui/views/property_grid.tg`
+- `daomaiui/views/seek.tg`
+- `daomaiui/views/selection.tg`
+- `daomaiui/views/shared_state.tg`
+- `daomaiui/views/sheet.tg`
+- `daomaiui/views/table.tg`
+- `daomaiui/views/tree.tg`
+- `daomaiui/web/__init__.tg`
+- `daomaiui/web/assets.tg`
+- `daomaiui/web/bridge.tg`
+- `daomaiui/web/dev.tg`
+- `daomaiui/web/enhance.tg`
+- `daomaiui/web/router.tg`
+- `daomaiui/web/server.tg`
+- `daomaiui/web/state.tg`
 - `daomaiui/widgets/_shared/abs.tg`
 - `daomaiui/widgets/_shared/arrow_glyph.tg`
 - `daomaiui/widgets/_shared/bb_affirmative.tg`
@@ -423,11 +492,46 @@ display is available.
 - `daomaiui/widgets/_shared/press_t.tg`
 - `daomaiui/widgets/_shared/sin.tg`
 - `daomaiui/widgets/_shared/slider_ticks.tg`
-- `daomaiui/widgets/_shared/star_points.tg`
 - `daomaiui/widgets/_shared/star.tg`
+- `daomaiui/widgets/_shared/star_points.tg`
 - `daomaiui/widgets/_shared/t256.tg`
 - `daomaiui/widgets/_shared/text_in.tg`
 - `daomaiui/widgets/_shared/val.tg`
+- `daomaiui/widgets/avatar.tg`
+- `daomaiui/widgets/breadcrumb.tg`
+- `daomaiui/widgets/button_box.tg`
+- `daomaiui/widgets/button_group.tg`
+- `daomaiui/widgets/color_swatch.tg`
+- `daomaiui/widgets/command_link.tg`
+- `daomaiui/widgets/constants.tg`
+- `daomaiui/widgets/dial.tg`
+- `daomaiui/widgets/divider_label.tg`
+- `daomaiui/widgets/elide.tg`
+- `daomaiui/widgets/fab.tg`
+- `daomaiui/widgets/gauge.tg`
+- `daomaiui/widgets/icon.tg`
+- `daomaiui/widgets/icon_toggle.tg`
+- `daomaiui/widgets/immediate_button.tg`
+- `daomaiui/widgets/key_cap.tg`
+- `daomaiui/widgets/lcd_number.tg`
+- `daomaiui/widgets/link.tg`
+- `daomaiui/widgets/pagination.tg`
+- `daomaiui/widgets/progress_ex.tg`
+- `daomaiui/widgets/progress_ring.tg`
+- `daomaiui/widgets/push_button.tg`
+- `daomaiui/widgets/range.tg`
+- `daomaiui/widgets/rating.tg`
+- `daomaiui/widgets/rich_label.tg`
+- `daomaiui/widgets/scroll_bar.tg`
+- `daomaiui/widgets/scroll_math.tg`
+- `daomaiui/widgets/shared_state.tg`
+- `daomaiui/widgets/sheet.tg`
+- `daomaiui/widgets/skeleton.tg`
+- `daomaiui/widgets/slider.tg`
+- `daomaiui/widgets/sparkline.tg`
+- `daomaiui/widgets/split_button.tg`
+- `daomaiui/widgets/status_light.tg`
+- `daomaiui/widgets/tool_button.tg`
 
 ## Public API
 
@@ -535,156 +639,156 @@ display is available.
 - `daomaiui/containers/tool_box.tg` — `dct_tool_box_page_end(ui: Ui)`
 - `daomaiui/containers/tool_box.tg` — `dct_tool_box_page(ui: Ui, title: str, icon: int)`
 - `daomaiui/containers/track_stretch.tg` — `dct_track_stretch(weight: int)`
-- `daomaiui/core/context.tg` — `add_space_px(self, d: int)`
-- `daomaiui/core/context.tg` — `add_space(self, pt: int)`
-- `daomaiui/core/context.tg` — `allocate(self, w: int, h: int)`
-- `daomaiui/core/context.tg` — `anim_count(self)`
-- `daomaiui/core/context.tg` — `anim_id(self, wid: int, slot: int)`
-- `daomaiui/core/context.tg` — `anim_moving(self, aid: int)`
-- `daomaiui/core/context.tg` — `animate_bool_eased(self, aid: int, target: bool, duration_ms: int, easing: int)`
-- `daomaiui/core/context.tg` — `animate_bool(self, aid: int, target: bool, duration_ms: int)`
-- `daomaiui/core/context.tg` — `animate_value_eased(self, aid: int, target: int, duration_ms: int, easing: int)`
-- `daomaiui/core/context.tg` — `animate_value(self, aid: int, target: int, duration_ms: int)`
-- `daomaiui/core/context.tg` — `area(self, label: str, w: int, h: int, sense: int)`
-- `daomaiui/core/context.tg` — `available_width(self)`
-- `daomaiui/core/context.tg` — `begin_at(self, x: int, y: int, w: int)`
-- `daomaiui/core/context.tg` — `begin_column(self)`
-- `daomaiui/core/context.tg` — `begin_context_menu(self, name: str)`
-- `daomaiui/core/context.tg` — `begin_disabled(self, disabled: bool)`
-- `daomaiui/core/context.tg` — `begin_frame(self, inp: UiInput)`
-- `daomaiui/core/context.tg` — `begin_group(self, label: str, w: int, pad: int)`
-- `daomaiui/core/context.tg` — `begin_layer(self, key: int, owner: int)`
-- `daomaiui/core/context.tg` — `begin_menu(self, label: str)`
-- `daomaiui/core/context.tg` — `begin_modal(self, name: str, w_pt: int)`
-- `daomaiui/core/context.tg` — `begin_overlay(self)`
-- `daomaiui/core/context.tg` — `begin_popup(self, name: str)`
-- `daomaiui/core/context.tg` — `begin_row_wrapped(self)`
-- `daomaiui/core/context.tg` — `begin_row(self)`
+- `daomaiui/core/ui_layout.tg` — `add_space_px(self, d: int)`
+- `daomaiui/core/ui_layout.tg` — `add_space(self, pt: int)`
+- `daomaiui/core/ui_layout.tg` — `allocate(self, w: int, h: int)`
+- `daomaiui/core/ui_animation.tg` — `anim_count(self)`
+- `daomaiui/core/ui_animation.tg` — `anim_id(self, wid: int, slot: int)`
+- `daomaiui/core/ui_animation.tg` — `anim_moving(self, aid: int)`
+- `daomaiui/core/ui_animation.tg` — `animate_bool_eased(self, aid: int, target: bool, duration_ms: int, easing: int)`
+- `daomaiui/core/ui_animation.tg` — `animate_bool(self, aid: int, target: bool, duration_ms: int)`
+- `daomaiui/core/ui_animation.tg` — `animate_value_eased(self, aid: int, target: int, duration_ms: int, easing: int)`
+- `daomaiui/core/ui_animation.tg` — `animate_value(self, aid: int, target: int, duration_ms: int)`
+- `daomaiui/core/ui_surfaces.tg` — `area(self, label: str, w: int, h: int, sense: int)`
+- `daomaiui/core/ui_layout.tg` — `available_width(self)`
+- `daomaiui/core/ui_layout.tg` — `begin_at(self, x: int, y: int, w: int)`
+- `daomaiui/core/ui_layout.tg` — `begin_column(self)`
+- `daomaiui/core/ui_popups.tg` — `begin_context_menu(self, name: str)`
+- `daomaiui/core/ui_disabled.tg` — `begin_disabled(self, disabled: bool)`
+- `daomaiui/core/ui_frame.tg` — `begin_frame(self, inp: UiInput)`
+- `daomaiui/core/ui_layout.tg` — `begin_group(self, label: str, w: int, pad: int)`
+- `daomaiui/core/ui_layout.tg` — `begin_layer(self, key: int, owner: int)`
+- `daomaiui/core/ui_menus.tg` — `begin_menu(self, label: str)`
+- `daomaiui/core/ui_modals.tg` — `begin_modal(self, name: str, w_pt: int)`
+- `daomaiui/core/ui_layout.tg` — `begin_overlay(self)`
+- `daomaiui/core/ui_popups.tg` — `begin_popup(self, name: str)`
+- `daomaiui/core/ui_layout.tg` — `begin_row_wrapped(self)`
+- `daomaiui/core/ui_layout.tg` — `begin_row(self)`
 - `daomaiui/core/context.tg` — `DUI_SCROLL_PAN_X`, `DUI_SCROLL_PAN_Y` opt-in scroll drag axes
-- `daomaiui/core/context.tg` — `begin_scroll(self, label: str, w_pt: int, h_pt: int, thin_vertical: bool = False, pan_axis: int = 0)`
-- `daomaiui/core/context.tg` — `begin_window_closable(self, title: str, is_open: bool, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
-- `daomaiui/core/context.tg` — `begin_window(self, title: str, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
-- `daomaiui/core/context.tg` — `button(self, label: str)`
-- `daomaiui/core/context.tg` — `checkbox(self, label: str, checked: bool)`
-- `daomaiui/core/context.tg` — `clear_focus(self)`
-- `daomaiui/core/context.tg` — `close_modal(self)`
-- `daomaiui/core/context.tg` — `close_popup(self)`
-- `daomaiui/core/context.tg` — `collapsing(self, label: str)`
-- `daomaiui/core/context.tg` — `combo(self, label: str, current: int, items: list[str])`
-- `daomaiui/core/context.tg` — `drag_select(self, label: str, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/context.tg` — `dui_rects_overlap(ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int)`
-- `daomaiui/core/context.tg` — `end_at(self)`
-- `daomaiui/core/context.tg` — `end_column(self)`
-- `daomaiui/core/context.tg` — `end_context_menu(self)`
-- `daomaiui/core/context.tg` — `end_disabled(self)`
-- `daomaiui/core/context.tg` — `end_frame(self)`
-- `daomaiui/core/context.tg` — `end_group(self)`
-- `daomaiui/core/context.tg` — `end_layer(self)`
-- `daomaiui/core/context.tg` — `end_menu(self)`
-- `daomaiui/core/context.tg` — `end_modal(self)`
-- `daomaiui/core/context.tg` — `end_overlay(self)`
-- `daomaiui/core/context.tg` — `end_popup(self)`
-- `daomaiui/core/context.tg` — `end_row(self)`
-- `daomaiui/core/context.tg` — `end_scroll(self)`
-- `daomaiui/core/context.tg` — `end_window(self)`
-- `daomaiui/core/context.tg` — `fade_exempt(self, start: int, end: int)`
-- `daomaiui/core/context.tg` — `focus_ring(self)`
-- `daomaiui/core/context.tg` — `font_of(self, size_pt: int, bold: bool)`
-- `daomaiui/core/context.tg` — `grid_begin(self, label: str, item_w: int, item_h: int, gap: int, count: int)`
-- `daomaiui/core/context.tg` — `grid_end(self)`
-- `daomaiui/core/context.tg` — `grid_item_box(self, i: int)`
-- `daomaiui/core/context.tg` — `grid_item(self, i: int)`
-- `daomaiui/core/context.tg` — `grid_select_range(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/context.tg` — `image(self, image: int, w_pt: int, h_pt: int)`
-- `daomaiui/core/context.tg` — `indent_by(self, pt: int)`
-- `daomaiui/core/context.tg` — `indent(self)`
-- `daomaiui/core/context.tg` — `interact(self, wid: int, x: int, y: int, w: int, h: int, sense: int)`
-- `daomaiui/core/context.tg` — `is_enabled(self)`
-- `daomaiui/core/context.tg` — `keep_tab(self, wid: int)`
-- `daomaiui/core/context.tg` — `key_count(self, key: int)`
-- `daomaiui/core/context.tg` — `label_fit(self, text: str, align: int)`
-- `daomaiui/core/context.tg` — `label_wrap(self, text: str, align: int)`
-- `daomaiui/core/context.tg` — `label(self, text: str)`
-- `daomaiui/core/context.tg` — `list_begin(self, label: str, item_h: int, gap: int, count: int)`
-- `daomaiui/core/context.tg` — `make_id(self, label: str)`
-- `daomaiui/core/context.tg` — `mem_get(self, wid: int, key: int, default: int)`
-- `daomaiui/core/context.tg` — `mem_set(self, wid: int, key: int, value: int)`
-- `daomaiui/core/context.tg` — `mem_str_get(self, wid: int, key: int, default: str)`
-- `daomaiui/core/context.tg` — `mem_str_set(self, wid: int, key: int, value: str)`
-- `daomaiui/core/context.tg` — `menu_item_enabled(self, label: str, enabled: bool)`
-- `daomaiui/core/context.tg` — `menu_item(self, label: str)`
-- `daomaiui/core/context.tg` — `menu_separator(self)`
-- `daomaiui/core/context.tg` — `mod_alt(self)`
-- `daomaiui/core/context.tg` — `mod_ctrl(self)`
-- `daomaiui/core/context.tg` — `mod_shift(self)`
-- `daomaiui/core/context.tg` — `modal_is_open(self, name: str)`
-- `daomaiui/core/context.tg` — `open_modal(self, name: str)`
-- `daomaiui/core/context.tg` — `open_popup_at(self, name: str, x: int, y: int)`
-- `daomaiui/core/context.tg` — `open_popup(self, name: str)`
-- `daomaiui/core/context.tg` — `paint_arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_check(self, x: int, y: int, size: int, state: int, hover: bool)`
-- `daomaiui/core/context.tg` — `paint_circle_stroke(self, cx: int, cy: int, r: int, width: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_circle(self, cx: int, cy: int, r: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_ellipse(self, cx: int, cy: int, rx: int, ry: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_gradient_in(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, gx: int, gy: int, gw: int, gh: int, deg: int, c0: int, c1: int, opacity: int)`
-- `daomaiui/core/context.tg` — `paint_gradient(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, deg: int, c0: int, c1: int)`
-- `daomaiui/core/context.tg` — `paint_image_ex(self, image: int, x: int, y: int, w: int, h: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int)`
-- `daomaiui/core/context.tg` — `paint_image(self, image: int, x: int, y: int, w: int, h: int, r: int, tint: int, sampling: int)`
-- `daomaiui/core/context.tg` — `paint_line(self, x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_polygon(self, xs: list[int], ys: list[int], color: int)`
-- `daomaiui/core/context.tg` — `paint_polyline(self, xs: list[int], ys: list[int], width: int, closed: bool, color: int)`
-- `daomaiui/core/context.tg` — `paint_radio(self, x: int, y: int, size: int, selected: bool, hover: bool)`
-- `daomaiui/core/context.tg` — `paint_rrect(self, x: int, y: int, w: int, h: int, r: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_rrect4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_shadow_preset(self, x: int, y: int, w: int, h: int, r: int, which: int, occluded: bool)`
-- `daomaiui/core/context.tg` — `paint_shadow(self, x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool)`
-- `daomaiui/core/context.tg` — `paint_shadow1(self, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
-- `daomaiui/core/context.tg` — `paint_stroke(self, x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_stroke4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
-- `daomaiui/core/context.tg` — `paint_text(self, x: int, y: int, s: str, font: int, color: int)`
-- `daomaiui/core/context.tg` — `pop_clip(self)`
-- `daomaiui/core/context.tg` — `pop_id(self)`
-- `daomaiui/core/context.tg` — `pop_layout_measure(self)`
-- `daomaiui/core/context.tg` — `popup_is_open(self, name: str)`
-- `daomaiui/core/context.tg` — `progress(self, value: int, total: int)`
-- `daomaiui/core/context.tg` — `push_clip(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/context.tg` — `push_id_int(self, n: int)`
-- `daomaiui/core/context.tg` — `push_id_str(self, s: str)`
-- `daomaiui/core/context.tg` — `push_layout_at(self, direction: int, x: int, y: int, bound_r: int)`
-- `daomaiui/core/context.tg` — `px(self, pt: int)`
-- `daomaiui/core/context.tg` — `radio(self, label: str, current: int, value: int)`
-- `daomaiui/core/context.tg` — `raw_key_downs(self, key: int)`
-- `daomaiui/core/context.tg` — `raw_key_ups(self, key: int)`
-- `daomaiui/core/context.tg` — `request_focus(self, wid: int)`
-- `daomaiui/core/context.tg` — `request_repaint(self, after_ms: int)`
-- `daomaiui/core/context.tg` — `scroll_offset_y(self, label: str)`
-- `daomaiui/core/context.tg` — `scrollbar_paint(self, horizontal: bool, tx: int, ty: int, tw: int, th: int, pos: int, thumb: int, state: int)`
-- `daomaiui/core/context.tg` — `scrollbar(self, bid: int, horizontal: bool, tx: int, ty: int, tw: int, th: int, content: int, view: int, offset: int)`
-- `daomaiui/core/context.tg` — `selectable(self, label: str, selected: bool)`
-- `daomaiui/core/context.tg` — `separator(self)`
-- `daomaiui/core/context.tg` — `set_cursor(self, cursor: int)`
-- `daomaiui/core/context.tg` — `set_next_width_fill(self)`
-- `daomaiui/core/context.tg` — `set_next_width(self, pt: int)`
-- `daomaiui/core/context.tg` — `set_scroll_y(self, label: str, offset_px: int)`
-- `daomaiui/core/context.tg` — `shadow_layers(self, which: int)`
-- `daomaiui/core/context.tg` — `slider(self, label: str, value: int, lo: int, hi: int)`
-- `daomaiui/core/context.tg` — `small_button(self, label: str)`
-- `daomaiui/core/context.tg` — `spacing(self)`
-- `daomaiui/core/context.tg` — `take_cancel(self)`
-- `daomaiui/core/context.tg` — `take_local_escape(self, wid: int)`
-- `daomaiui/core/context.tg` — `take_wheel_x(self)`
-- `daomaiui/core/context.tg` — `take_wheel_y(self)`
-- `daomaiui/core/context.tg` — `take_width(self, default_px: int)`
-- `daomaiui/core/context.tg` — `text_button(self, label: str)`
-- `daomaiui/core/context.tg` — `text_edit_ex(self, label: str, text: str, hint: str, lead_pt: int)`
-- `daomaiui/core/context.tg` — `text_edit(self, label: str, text: str)`
-- `daomaiui/core/context.tg` — `tooltip_after(self, text: str, delay_ms: int)`
-- `daomaiui/core/context.tg` — `tooltip(self, text: str)`
-- `daomaiui/core/context.tg` — `unindent(self)`
-- `daomaiui/core/context.tg` — `wrap_fit(self, w: int)`
-- `daomaiui/core/context.tg` — `xform_pop(self)`
-- `daomaiui/core/context.tg` — `xform_push(self, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int)`
+- `daomaiui/core/ui_scroll.tg` — `begin_scroll(self, label: str, w_pt: int, h_pt: int, thin_vertical: bool = False, pan_axis: int = 0)`
+- `daomaiui/core/ui_windows.tg` — `begin_window_closable(self, title: str, is_open: bool, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
+- `daomaiui/core/ui_windows.tg` — `begin_window(self, title: str, x_pt: int, y_pt: int, w_pt: int, h_pt: int)`
+- `daomaiui/core/ui_buttons.tg` — `button(self, label: str)`
+- `daomaiui/core/ui_buttons.tg` — `checkbox(self, label: str, checked: bool)`
+- `daomaiui/core/ui_interact.tg` — `clear_focus(self)`
+- `daomaiui/core/ui_modals.tg` — `close_modal(self)`
+- `daomaiui/core/ui_popups.tg` — `close_popup(self)`
+- `daomaiui/core/ui_buttons.tg` — `collapsing(self, label: str)`
+- `daomaiui/core/ui_menus.tg` — `combo(self, label: str, current: int, items: list[str])`
+- `daomaiui/core/ui_fields.tg` — `drag_select(self, label: str, x: int, y: int, w: int, h: int)`
+- `daomaiui/core/ui_constants.tg` — `dui_rects_overlap(ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int)`
+- `daomaiui/core/ui_layout.tg` — `end_at(self)`
+- `daomaiui/core/ui_layout.tg` — `end_column(self)`
+- `daomaiui/core/ui_popups.tg` — `end_context_menu(self)`
+- `daomaiui/core/ui_disabled.tg` — `end_disabled(self)`
+- `daomaiui/core/ui_frame.tg` — `end_frame(self)`
+- `daomaiui/core/ui_layout.tg` — `end_group(self)`
+- `daomaiui/core/ui_layout.tg` — `end_layer(self)`
+- `daomaiui/core/ui_menus.tg` — `end_menu(self)`
+- `daomaiui/core/ui_modals.tg` — `end_modal(self)`
+- `daomaiui/core/ui_layout.tg` — `end_overlay(self)`
+- `daomaiui/core/ui_popups.tg` — `end_popup(self)`
+- `daomaiui/core/ui_layout.tg` — `end_row(self)`
+- `daomaiui/core/ui_scroll.tg` — `end_scroll(self)`
+- `daomaiui/core/ui_windows.tg` — `end_window(self)`
+- `daomaiui/core/ui_disabled.tg` — `fade_exempt(self, start: int, end: int)`
+- `daomaiui/core/ui_interact.tg` — `focus_ring(self)`
+- `daomaiui/core/ui_paint.tg` — `font_of(self, size_pt: int, bold: bool)`
+- `daomaiui/core/ui_grid.tg` — `grid_begin(self, label: str, item_w: int, item_h: int, gap: int, count: int)`
+- `daomaiui/core/ui_grid.tg` — `grid_end(self)`
+- `daomaiui/core/ui_grid.tg` — `grid_item_box(self, i: int)`
+- `daomaiui/core/ui_grid.tg` — `grid_item(self, i: int)`
+- `daomaiui/core/ui_grid.tg` — `grid_select_range(self, x: int, y: int, w: int, h: int)`
+- `daomaiui/core/ui_surfaces.tg` — `image(self, image: int, w_pt: int, h_pt: int)`
+- `daomaiui/core/ui_layout.tg` — `indent_by(self, pt: int)`
+- `daomaiui/core/ui_layout.tg` — `indent(self)`
+- `daomaiui/core/ui_interact.tg` — `interact(self, wid: int, x: int, y: int, w: int, h: int, sense: int)`
+- `daomaiui/core/ui_disabled.tg` — `is_enabled(self)`
+- `daomaiui/core/ui_interact.tg` — `keep_tab(self, wid: int)`
+- `daomaiui/core/ui_interact.tg` — `key_count(self, key: int)`
+- `daomaiui/core/ui_text.tg` — `label_fit(self, text: str, align: int)`
+- `daomaiui/core/ui_text.tg` — `label_wrap(self, text: str, align: int)`
+- `daomaiui/core/ui_text.tg` — `label(self, text: str)`
+- `daomaiui/core/ui_grid.tg` — `list_begin(self, label: str, item_h: int, gap: int, count: int)`
+- `daomaiui/core/ui_ids.tg` — `make_id(self, label: str)`
+- `daomaiui/core/ui_ids.tg` — `mem_get(self, wid: int, key: int, default: int)`
+- `daomaiui/core/ui_ids.tg` — `mem_set(self, wid: int, key: int, value: int)`
+- `daomaiui/core/ui_ids.tg` — `mem_str_get(self, wid: int, key: int, default: str)`
+- `daomaiui/core/ui_ids.tg` — `mem_str_set(self, wid: int, key: int, value: str)`
+- `daomaiui/core/ui_menus.tg` — `menu_item_enabled(self, label: str, enabled: bool)`
+- `daomaiui/core/ui_menus.tg` — `menu_item(self, label: str)`
+- `daomaiui/core/ui_menus.tg` — `menu_separator(self)`
+- `daomaiui/core/ui_interact.tg` — `mod_alt(self)`
+- `daomaiui/core/ui_interact.tg` — `mod_ctrl(self)`
+- `daomaiui/core/ui_interact.tg` — `mod_shift(self)`
+- `daomaiui/core/ui_modals.tg` — `modal_is_open(self, name: str)`
+- `daomaiui/core/ui_modals.tg` — `open_modal(self, name: str)`
+- `daomaiui/core/ui_popups.tg` — `open_popup_at(self, name: str, x: int, y: int)`
+- `daomaiui/core/ui_popups.tg` — `open_popup(self, name: str)`
+- `daomaiui/core/ui_paint.tg` — `paint_arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_check(self, x: int, y: int, size: int, state: int, hover: bool)`
+- `daomaiui/core/ui_paint.tg` — `paint_circle_stroke(self, cx: int, cy: int, r: int, width: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_circle(self, cx: int, cy: int, r: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_ellipse(self, cx: int, cy: int, rx: int, ry: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_gradient_in(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, gx: int, gy: int, gw: int, gh: int, deg: int, c0: int, c1: int, opacity: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_gradient(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, deg: int, c0: int, c1: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_image_ex(self, image: int, x: int, y: int, w: int, h: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_image(self, image: int, x: int, y: int, w: int, h: int, r: int, tint: int, sampling: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_line(self, x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_polygon(self, xs: list[int], ys: list[int], color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_polyline(self, xs: list[int], ys: list[int], width: int, closed: bool, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_radio(self, x: int, y: int, size: int, selected: bool, hover: bool)`
+- `daomaiui/core/ui_paint.tg` — `paint_rrect(self, x: int, y: int, w: int, h: int, r: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_rrect4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_shadow_preset(self, x: int, y: int, w: int, h: int, r: int, which: int, occluded: bool)`
+- `daomaiui/core/ui_paint.tg` — `paint_shadow(self, x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool)`
+- `daomaiui/core/ui_paint.tg` — `paint_shadow1(self, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
+- `daomaiui/core/ui_paint.tg` — `paint_stroke(self, x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_stroke4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
+- `daomaiui/core/ui_paint.tg` — `paint_text(self, x: int, y: int, s: str, font: int, color: int)`
+- `daomaiui/core/ui_transform.tg` — `pop_clip(self)`
+- `daomaiui/core/ui_ids.tg` — `pop_id(self)`
+- `daomaiui/core/ui_layout.tg` — `pop_layout_measure(self)`
+- `daomaiui/core/ui_popups.tg` — `popup_is_open(self, name: str)`
+- `daomaiui/core/ui_fields.tg` — `progress(self, value: int, total: int)`
+- `daomaiui/core/ui_transform.tg` — `push_clip(self, x: int, y: int, w: int, h: int)`
+- `daomaiui/core/ui_ids.tg` — `push_id_int(self, n: int)`
+- `daomaiui/core/ui_ids.tg` — `push_id_str(self, s: str)`
+- `daomaiui/core/ui_layout.tg` — `push_layout_at(self, direction: int, x: int, y: int, bound_r: int)`
+- `daomaiui/core/ui_state.tg` — `px(self, pt: int)`
+- `daomaiui/core/ui_buttons.tg` — `radio(self, label: str, current: int, value: int)`
+- `daomaiui/core/ui_interact.tg` — `raw_key_downs(self, key: int)`
+- `daomaiui/core/ui_interact.tg` — `raw_key_ups(self, key: int)`
+- `daomaiui/core/ui_interact.tg` — `request_focus(self, wid: int)`
+- `daomaiui/core/ui_paint.tg` — `request_repaint(self, after_ms: int)`
+- `daomaiui/core/ui_scroll.tg` — `scroll_offset_y(self, label: str)`
+- `daomaiui/core/ui_scroll.tg` — `scrollbar_paint(self, horizontal: bool, tx: int, ty: int, tw: int, th: int, pos: int, thumb: int, state: int)`
+- `daomaiui/core/ui_scroll.tg` — `scrollbar(self, bid: int, horizontal: bool, tx: int, ty: int, tw: int, th: int, content: int, view: int, offset: int)`
+- `daomaiui/core/ui_buttons.tg` — `selectable(self, label: str, selected: bool)`
+- `daomaiui/core/ui_buttons.tg` — `separator(self)`
+- `daomaiui/core/ui_paint.tg` — `set_cursor(self, cursor: int)`
+- `daomaiui/core/ui_layout.tg` — `set_next_width_fill(self)`
+- `daomaiui/core/ui_layout.tg` — `set_next_width(self, pt: int)`
+- `daomaiui/core/ui_scroll.tg` — `set_scroll_y(self, label: str, offset_px: int)`
+- `daomaiui/core/ui_paint.tg` — `shadow_layers(self, which: int)`
+- `daomaiui/core/ui_fields.tg` — `slider(self, label: str, value: int, lo: int, hi: int)`
+- `daomaiui/core/ui_buttons.tg` — `small_button(self, label: str)`
+- `daomaiui/core/ui_layout.tg` — `spacing(self)`
+- `daomaiui/core/ui_interact.tg` — `take_cancel(self)`
+- `daomaiui/core/ui_interact.tg` — `take_local_escape(self, wid: int)`
+- `daomaiui/core/ui_interact.tg` — `take_wheel_x(self)`
+- `daomaiui/core/ui_interact.tg` — `take_wheel_y(self)`
+- `daomaiui/core/ui_layout.tg` — `take_width(self, default_px: int)`
+- `daomaiui/core/ui_buttons.tg` — `text_button(self, label: str)`
+- `daomaiui/core/ui_fields.tg` — `text_edit_ex(self, label: str, text: str, hint: str, lead_pt: int)`
+- `daomaiui/core/ui_fields.tg` — `text_edit(self, label: str, text: str)`
+- `daomaiui/core/ui_popups.tg` — `tooltip_after(self, text: str, delay_ms: int)`
+- `daomaiui/core/ui_popups.tg` — `tooltip(self, text: str)`
+- `daomaiui/core/ui_layout.tg` — `unindent(self)`
+- `daomaiui/core/ui_layout.tg` — `wrap_fit(self, w: int)`
+- `daomaiui/core/ui_transform.tg` — `xform_pop(self)`
+- `daomaiui/core/ui_transform.tg` — `xform_push(self, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int)`
 - `daomaiui/core/types.tg` — `arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
 - `daomaiui/core/types.tg` — `clear(self)`
 - `daomaiui/core/types.tg` — `clip(self, x: int, y: int, w: int, h: int)`
@@ -771,34 +875,34 @@ display is available.
 - `daomaiui/dialogs/error_log.tg` — `ddl_error_log_hidden(st: DdlErrorLog, message: str)`
 - `daomaiui/dialogs/error_log.tg` — `ddl_error_log_post(ui: Ui, id: str, st: DdlErrorLog, message: str)`
 - `daomaiui/dialogs/error_log.tg` — `ddl_error_log(ui: Ui, id: str, st: DdlErrorLog, title: str, cls: str = "")`
-- `daomaiui/dialogs/files.tg` — `ddl_fakefs_add(fs: DdlFakeFs, parent: str, name: str, is_dir: bool, size: int, modified: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_fakefs_demo()`
-- `daomaiui/dialogs/files.tg` — `ddl_fakefs_has_folder(fs: DdlFakeFs, path: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_fakefs_populate(fs: DdlFakeFs, st: DdlFiles, path: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_fakefs_serve(fs: DdlFakeFs, st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_file_open(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
-- `daomaiui/dialogs/files.tg` — `ddl_file_save(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
-- `daomaiui/dialogs/files.tg` — `ddl_files_add_filter(st: DdlFiles, label: str, exts: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_add_place(st: DdlFiles, label: str, path: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_add(st: DdlFiles, name: str, is_dir: bool, size: int, modified: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_begin_entries(st: DdlFiles, path: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_count(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_demo_setup(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_end_entries(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_ext_match(name: str, exts: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_first_ext(exts: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_is_root(path: str, sep: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_join(path: str, sep: str, name: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_open(ui: Ui, id: str, st: DdlFiles, mode: int, folder: str, name: str, multi: bool)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_parent(path: str, sep: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_parts(path: str, sep: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_segment_path(path: str, sep: str, i: int)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_segments(path: str, sep: str)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_selected_names(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_size_text(n: int)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_take_request(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_files_update_order(st: DdlFiles)`
-- `daomaiui/dialogs/files.tg` — `ddl_folder(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
+- `daomaiui/dialogs/files_api.tg` — `ddl_fakefs_add(fs: DdlFakeFs, parent: str, name: str, is_dir: bool, size: int, modified: str)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_fakefs_demo()`
+- `daomaiui/dialogs/files_api.tg` — `ddl_fakefs_has_folder(fs: DdlFakeFs, path: str)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_fakefs_populate(fs: DdlFakeFs, st: DdlFiles, path: str)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_fakefs_serve(fs: DdlFakeFs, st: DdlFiles)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_file_open(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
+- `daomaiui/dialogs/files_api.tg` — `ddl_file_save(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_add_filter(st: DdlFiles, label: str, exts: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_add_place(st: DdlFiles, label: str, path: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_add(st: DdlFiles, name: str, is_dir: bool, size: int, modified: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_begin_entries(st: DdlFiles, path: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_count(st: DdlFiles)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_files_demo_setup(st: DdlFiles)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_end_entries(st: DdlFiles)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_ext_match(name: str, exts: str)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_first_ext(exts: str)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_is_root(path: str, sep: str)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_join(path: str, sep: str, name: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_open(ui: Ui, id: str, st: DdlFiles, mode: int, folder: str, name: str, multi: bool)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_parent(path: str, sep: str)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_parts(path: str, sep: str)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_segment_path(path: str, sep: str, i: int)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_segments(path: str, sep: str)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_selected_names(st: DdlFiles)`
+- `daomaiui/dialogs/files_paths.tg` — `ddl_files_size_text(n: int)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_take_request(st: DdlFiles)`
+- `daomaiui/dialogs/files_entries.tg` — `ddl_files_update_order(st: DdlFiles)`
+- `daomaiui/dialogs/files_api.tg` — `ddl_folder(ui: Ui, id: str, st: DdlFiles, title: str, cls: str = "")`
 - `daomaiui/dialogs/font.tg` — `ddl_font_add_family(st: DdlFont, name: str, regular_id: int, bold_id: int, italic_id: int)`
 - `daomaiui/dialogs/font.tg` — `ddl_font_clear(st: DdlFont)`
 - `daomaiui/dialogs/font.tg` — `ddl_font_face(st: DdlFont)`
@@ -907,30 +1011,30 @@ display is available.
 - `daomaiui/inputs/key_sequence.tg` — `din_key_parse(s: str)`
 - `daomaiui/inputs/key_sequence.tg` — `din_key_sequence(ui: Ui, label: str, seq: str, cls: str = "")`
 - `daomaiui/inputs/key_sequence.tg` — `din_key_text(key: int, mods: int)`
-- `daomaiui/inputs/line_edit.tg` — `back(self, text: str, pos: int)`
-- `daomaiui/inputs/line_edit.tg` — `blank_text(self)`
-- `daomaiui/inputs/line_edit.tg` — `compile(self, p: str)`
-- `daomaiui/inputs/line_edit.tg` — `complete(self, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `din_icon(ui: Ui, kind: int, cx: int, cy: int, size: int, color: int, bg: int)`
-- `daomaiui/inputs/line_edit.tg` — `din_line_edit(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str = "")`
-- `daomaiui/inputs/line_edit.tg` — `din_line_validate(o: DinLineOpts, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `din_mask_complete(mask: str, value: str)`
-- `daomaiui/inputs/line_edit.tg` — `din_mask_normalize(mask: str, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `din_mask_text(mask: str, value: str)`
-- `daomaiui/inputs/line_edit.tg` — `din_pattern_state(pattern: str, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `erase(self, text: str, a: int, b: int)`
-- `daomaiui/inputs/line_edit.tg` — `fits(self, i: int, cp: int)`
-- `daomaiui/inputs/line_edit.tg` — `forward(self, text: str, pos: int)`
-- `daomaiui/inputs/line_edit.tg` — `is_shaped(self, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `matches(self, t: int, cp: int)`
-- `daomaiui/inputs/line_edit.tg` — `normalize(self, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `parse(self, mask: str, blank: str)`
-- `daomaiui/inputs/line_edit.tg` — `required(self, i: int)`
-- `daomaiui/inputs/line_edit.tg` — `size(self)`
-- `daomaiui/inputs/line_edit.tg` — `state_of(self, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `stripped(self, text: str)`
-- `daomaiui/inputs/line_edit.tg` — `type_char(self, text: str, pos: int, cp: int)`
-- `daomaiui/inputs/line_edit.tg` — `type_text(self, text: str, pos: int, s: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `back(self, text: str, pos: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `blank_text(self)`
+- `daomaiui/inputs/line_edit_pattern.tg` — `compile(self, p: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `complete(self, text: str)`
+- `daomaiui/inputs/line_edit_paint.tg` — `din_icon(ui: Ui, kind: int, cx: int, cy: int, size: int, color: int, bg: int)`
+- `daomaiui/inputs/line_edit_widget.tg` — `din_line_edit(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str = "")`
+- `daomaiui/inputs/line_edit_validation.tg` — `din_line_validate(o: DinLineOpts, text: str)`
+- `daomaiui/inputs/line_edit_validation.tg` — `din_mask_complete(mask: str, value: str)`
+- `daomaiui/inputs/line_edit_validation.tg` — `din_mask_normalize(mask: str, text: str)`
+- `daomaiui/inputs/line_edit_validation.tg` — `din_mask_text(mask: str, value: str)`
+- `daomaiui/inputs/line_edit_validation.tg` — `din_pattern_state(pattern: str, text: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `erase(self, text: str, a: int, b: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `fits(self, i: int, cp: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `forward(self, text: str, pos: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `is_shaped(self, text: str)`
+- `daomaiui/inputs/line_edit_pattern.tg` — `matches(self, t: int, cp: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `normalize(self, text: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `parse(self, mask: str, blank: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `required(self, i: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `size(self)`
+- `daomaiui/inputs/line_edit_pattern.tg` — `state_of(self, text: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `stripped(self, text: str)`
+- `daomaiui/inputs/line_edit_mask.tg` — `type_char(self, text: str, pos: int, cp: int)`
+- `daomaiui/inputs/line_edit_mask.tg` — `type_text(self, text: str, pos: int, s: str)`
 - `daomaiui/inputs/numbers.tg` — `din_fixed_to_float(scaled: int, decimals: int)`
 - `daomaiui/inputs/numbers.tg` — `din_float_to_fixed(x: float, decimals: int)`
 - `daomaiui/inputs/numbers.tg` — `din_format_fixed(scaled: int, decimals: int, thousands: bool)`
@@ -947,34 +1051,34 @@ display is available.
 - `daomaiui/inputs/spin.tg` — `din_spin_float(ui: Ui, label: str, value: float, o: DinSpinOpts, cls: str = "")`
 - `daomaiui/inputs/spin.tg` — `din_spin_int(ui: Ui, label: str, value: int, o: DinSpinOpts, cls: str = "")`
 - `daomaiui/inputs/tag_input.tg` — `din_tag_input(ui: Ui, label: str, tags: list[str], o: DinTagOpts, cls: str = "")`
-- `daomaiui/inputs/text_area.tg` — `append_line(self, s: str)`
-- `daomaiui/inputs/text_area.tg` — `backspace(self, word: bool)`
-- `daomaiui/inputs/text_area.tg` — `begin_batch(self)`
-- `daomaiui/inputs/text_area.tg` — `can_redo(self)`
-- `daomaiui/inputs/text_area.tg` — `can_undo(self)`
-- `daomaiui/inputs/text_area.tg` — `delete_forward(self, word: bool)`
-- `daomaiui/inputs/text_area.tg` — `delete_selection(self)`
-- `daomaiui/inputs/text_area.tg` — `din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str = "")`
-- `daomaiui/inputs/text_area.tg` — `din_wrap_starts(s: str, font: int, w: int)`
-- `daomaiui/inputs/text_area.tg` — `has_selection(self)`
-- `daomaiui/inputs/text_area.tg` — `indent(self, back: bool)`
-- `daomaiui/inputs/text_area.tg` — `insert_text(self, s: str, typing: bool)`
-- `daomaiui/inputs/text_area.tg` — `line_count(self)`
-- `daomaiui/inputs/text_area.tg` — `line(self, i: int)`
-- `daomaiui/inputs/text_area.tg` — `move_to(self, l: int, c: int, extend: bool)`
-- `daomaiui/inputs/text_area.tg` — `range_text(self, l0: int, c0: int, l1: int, c1: int)`
-- `daomaiui/inputs/text_area.tg` — `redo(self)`
-- `daomaiui/inputs/text_area.tg` — `sel_c0(self)`
-- `daomaiui/inputs/text_area.tg` — `sel_c1(self)`
-- `daomaiui/inputs/text_area.tg` — `sel_l0(self)`
-- `daomaiui/inputs/text_area.tg` — `sel_l1(self)`
-- `daomaiui/inputs/text_area.tg` — `select_all(self)`
-- `daomaiui/inputs/text_area.tg` — `select_line(self, l: int)`
-- `daomaiui/inputs/text_area.tg` — `select_word(self, l: int, c: int)`
-- `daomaiui/inputs/text_area.tg` — `selected_text(self)`
-- `daomaiui/inputs/text_area.tg` — `set_text(self, s: str)`
-- `daomaiui/inputs/text_area.tg` — `text(self)`
-- `daomaiui/inputs/text_area.tg` — `undo(self)`
+- `daomaiui/inputs/text_doc_lines.tg` — `append_line(self, s: str)`
+- `daomaiui/inputs/text_doc_edit.tg` — `backspace(self, word: bool)`
+- `daomaiui/inputs/text_doc_lines.tg` — `begin_batch(self)`
+- `daomaiui/inputs/text_doc_edit.tg` — `can_redo(self)`
+- `daomaiui/inputs/text_doc_edit.tg` — `can_undo(self)`
+- `daomaiui/inputs/text_doc_edit.tg` — `delete_forward(self, word: bool)`
+- `daomaiui/inputs/text_doc_edit.tg` — `delete_selection(self)`
+- `daomaiui/inputs/text_area_widget.tg` — `din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str = "")`
+- `daomaiui/inputs/text_area_navigation.tg` — `din_wrap_starts(s: str, font: int, w: int)`
+- `daomaiui/inputs/text_doc_selection.tg` — `has_selection(self)`
+- `daomaiui/inputs/text_doc_edit.tg` — `indent(self, back: bool)`
+- `daomaiui/inputs/text_doc_edit.tg` — `insert_text(self, s: str, typing: bool)`
+- `daomaiui/inputs/text_doc_lines.tg` — `line_count(self)`
+- `daomaiui/inputs/text_doc_lines.tg` — `line(self, i: int)`
+- `daomaiui/inputs/text_doc_selection.tg` — `move_to(self, l: int, c: int, extend: bool)`
+- `daomaiui/inputs/text_doc_selection.tg` — `range_text(self, l0: int, c0: int, l1: int, c1: int)`
+- `daomaiui/inputs/text_doc_edit.tg` — `redo(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `sel_c0(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `sel_c1(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `sel_l0(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `sel_l1(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `select_all(self)`
+- `daomaiui/inputs/text_doc_selection.tg` — `select_line(self, l: int)`
+- `daomaiui/inputs/text_doc_selection.tg` — `select_word(self, l: int, c: int)`
+- `daomaiui/inputs/text_doc_selection.tg` — `selected_text(self)`
+- `daomaiui/inputs/text_doc_lines.tg` — `set_text(self, s: str)`
+- `daomaiui/inputs/text_doc_lines.tg` — `text(self)`
+- `daomaiui/inputs/text_doc_edit.tg` — `undo(self)`
 - `daomaiui/kit/badge.tg` — `dk_badge(ui: Ui, text: str, color: int, cls: str = "")`
 - `daomaiui/kit/button.tg` — `dk_button_at(ui: Ui, wid: int, x: int, y: int, w: int, h: int, text: str, kind: int, icon: int, cls: str = "")`
 - `daomaiui/kit/button.tg` — `dk_button_icon(ui: Ui, label: str, kind: int, icon: int, cls: str = "")`
@@ -1019,147 +1123,147 @@ display is available.
 - `daomaiui/kit/tile.tg` — `dk_tile(ui: Ui, label: str, w: int, h: int, state: int, number: str, name: str, selected: bool, cls: str = "")`
 - `daomaiui/kit/toast.tg` — `dk_toast_overlay(ui: Ui, label: str, text: str, color: int, icon: int, shown_at_ms: int, duration_ms: int, cls: str = "")`
 - `daomaiui/kit/toast.tg` — `dk_toast(ui: Ui, label: str, text: str, color: int, icon: int, cls: str = "")`
-- `daomaiui/layout/scroll.tg` — `dui_scroll_clamp(offset: int, content: int, view: int)`
-- `daomaiui/layout/scroll.tg` — `dui_scroll_max(content: int, view: int)`
-- `daomaiui/layout/scroll.tg` — `dui_scroll_offset_from_thumb(track: int, thumb: int, max_offset: int, pos: int)`
-- `daomaiui/layout/scroll.tg` — `dui_scroll_thumb_len(track: int, content: int, view: int, min_len: int)`
-- `daomaiui/layout/scroll.tg` — `dui_scroll_thumb_pos(track: int, thumb: int, max_offset: int, offset: int)`
-- `daomaiui/platform/win32.tg` — `AdjustWindowRectExForDpi(rc: list[i32], style: u32, menu: i32, ex: u32, dpi: u32)`
-- `daomaiui/platform/win32.tg` — `apply(self, out: UiOutput)`
-- `daomaiui/platform/win32.tg` — `BeginPaint(hwnd: int, ps: list[int])`
-- `daomaiui/platform/win32.tg` — `BitBlt(dst: int, x: i32, y: i32, w: i32, h: i32, src: int, sx: i32, sy: i32, rop: u32)`
-- `daomaiui/platform/win32.tg` — `capture(self)`
-- `daomaiui/platform/win32.tg` — `client_h(self)`
-- `daomaiui/platform/win32.tg` — `client_w(self)`
-- `daomaiui/platform/win32.tg` — `ClientToScreen(hwnd: int, pt: list[i32])`
-- `daomaiui/platform/win32.tg` — `clipboard_get(self)`
-- `daomaiui/platform/win32.tg` — `clipboard_set(self, s: str)`
-- `daomaiui/platform/win32.tg` — `close(self)`
-- `daomaiui/platform/win32.tg` — `CloseClipboard()`
-- `daomaiui/platform/win32.tg` — `CloseHandle(h: int)`
-- `daomaiui/platform/win32.tg` — `CreateCompatibleBitmap(dc: int, w: i32, h: i32)`
-- `daomaiui/platform/win32.tg` — `CreateCompatibleDC(dc: int)`
-- `daomaiui/platform/win32.tg` — `CreateFileW(name: list[u16], access: u32, share: u32, sec: int, disp: u32, flags: u32, templ: int)`
-- `daomaiui/platform/win32.tg` — `CreateSolidBrush(color: u32)`
-- `daomaiui/platform/win32.tg` — `CreateWindowExW(ex: u32, cls: list[u16], title: list[u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: int, menu: int, inst: int, param: int)`
-- `daomaiui/platform/win32.tg` — `cursor_handle(self)`
-- `daomaiui/platform/win32.tg` — `DefWindowProcW(hwnd: int, msg: u32, wparam: int, lparam: int)`
-- `daomaiui/platform/win32.tg` — `DeleteDC(dc: int)`
-- `daomaiui/platform/win32.tg` — `DeleteObject(obj: int)`
-- `daomaiui/platform/win32.tg` — `DestroyWindow(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `direct_ok(self, w: int)`
-- `daomaiui/platform/win32.tg` — `dirty_bad_frames(self)`
-- `daomaiui/platform/win32.tg` — `dirty_checked(self)`
-- `daomaiui/platform/win32.tg` — `dirty_mismatch_px(self)`
-- `daomaiui/platform/win32.tg` — `DispatchMessageW(msg: list[int])`
-- `daomaiui/platform/win32.tg` — `dui_win32_command_line()`
-- `daomaiui/platform/win32.tg` — `dui_win32_cpu_ms()`
-- `daomaiui/platform/win32.tg` — `dui_win32_cursor_res(kind: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_file_exists(path: str)`
-- `daomaiui/platform/win32.tg` — `dui_win32_getenv(name: str)`
-- `daomaiui/platform/win32.tg` — `dui_win32_hi16(v: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_key(vk: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_lo16(v: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_load_font(path: str)`
-- `daomaiui/platform/win32.tg` — `dui_win32_mouse_mods(wp: int, mods: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_pack_xy(x: int, y: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_save_ppm(path: str, pix: list[int], w: int, h: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_scale(dpi: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_ticks_per_second()`
-- `daomaiui/platform/win32.tg` — `dui_win32_ticks()`
-- `daomaiui/platform/win32.tg` — `dui_win32_timerproc(hwnd: int, msg: u32, timer_id: int, time: u32)`
-- `daomaiui/platform/win32.tg` — `dui_win32_translate(inp: UiInput, st: DuiWin32State, msg: int, wp: int, lp: int, mods: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_wheel_px(delta: int, scale_permille: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_wide_buffer(n: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_wndproc(hwnd: int, msg: u32, wparam: int, lparam: int)`
-- `daomaiui/platform/win32.tg` — `dui_win32_write_file(path: str, data: list[u8])`
-- `daomaiui/platform/win32.tg` — `EmptyClipboard()`
-- `daomaiui/platform/win32.tg` — `EndPaint(hwnd: int, ps: list[int])`
-- `daomaiui/platform/win32.tg` — `focused(self)`
-- `daomaiui/platform/win32.tg` — `GdiFlush()`
-- `daomaiui/platform/win32.tg` — `GetClientRect(hwnd: int, rc: list[i32])`
-- `daomaiui/platform/win32.tg` — `GetClipboardData(fmt: u32)`
-- `daomaiui/platform/win32.tg` — `GetCommandLineW()`
-- `daomaiui/platform/win32.tg` — `GetCurrentProcess()`
-- `daomaiui/platform/win32.tg` — `GetDC(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `GetDIBits(dc: int, bmp: int, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32)`
-- `daomaiui/platform/win32.tg` — `GetDpiForSystem()`
-- `daomaiui/platform/win32.tg` — `GetDpiForWindow(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `GetEnvironmentVariableW(name: list[u16], buf: list[u16], size: u32)`
-- `daomaiui/platform/win32.tg` — `GetFileAttributesW(name: list[u16])`
-- `daomaiui/platform/win32.tg` — `GetKeyState(vk: i32)`
-- `daomaiui/platform/win32.tg` — `GetModuleHandleW(name: int)`
-- `daomaiui/platform/win32.tg` — `GetProcessTimes(h: int, created: list[int], exited: list[int], kernel: list[int], user: list[int])`
-- `daomaiui/platform/win32.tg` — `GlobalAlloc(flags: u32, n: int)`
-- `daomaiui/platform/win32.tg` — `GlobalFree(h: int)`
-- `daomaiui/platform/win32.tg` — `GlobalLock(h: int)`
-- `daomaiui/platform/win32.tg` — `GlobalUnlock(h: int)`
-- `daomaiui/platform/win32.tg` — `hwnd(self)`
-- `daomaiui/platform/win32.tg` — `ime_set(self, enabled: bool, x: int, y: int, w: int, h: int)`
-- `daomaiui/platform/win32.tg` — `ImmGetContext(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `ImmReleaseContext(hwnd: int, himc: int)`
-- `daomaiui/platform/win32.tg` — `ImmSetCandidateWindow(himc: int, form: list[i32])`
-- `daomaiui/platform/win32.tg` — `ImmSetCompositionWindow(himc: int, form: list[i32])`
-- `daomaiui/platform/win32.tg` — `invalidate(self)`
-- `daomaiui/platform/win32.tg` — `IsClipboardFormatAvailable(fmt: u32)`
-- `daomaiui/platform/win32.tg` — `KillTimer(hwnd: int, id: int)`
-- `daomaiui/platform/win32.tg` — `LoadCursorW(inst: int, name: int)`
-- `daomaiui/platform/win32.tg` — `lstrcpynW(dst: list[u16], src: int, n: i32)`
-- `daomaiui/platform/win32.tg` — `lstrcpyW(dst: list[u16], src: list[u16])`
-- `daomaiui/platform/win32.tg` — `lstrlenW(s: int)`
-- `daomaiui/platform/win32.tg` — `memcpy(dst: list[i32], src: int, n: int)`
-- `daomaiui/platform/win32.tg` — `MsgWaitForMultipleObjectsEx(count: u32, handles: int, ms: u32, wake: u32, flags: u32)`
-- `daomaiui/platform/win32.tg` — `open(self, title: str, width_pt: int, height_pt: int)`
-- `daomaiui/platform/win32.tg` — `OpenClipboard(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `paint_count(self)`
-- `daomaiui/platform/win32.tg` — `PeekMessageW(msg: list[int], hwnd: int, lo: u32, hi: u32, remove: u32)`
-- `daomaiui/platform/win32.tg` — `poll(self, inp: UiInput, wait_ms: int)`
-- `daomaiui/platform/win32.tg` — `post_after(self, ms: int, msg: int, wp: int, lp: int)`
-- `daomaiui/platform/win32.tg` — `post_mouse(self, msg: int, x: int, y: int, mk: int)`
-- `daomaiui/platform/win32.tg` — `post_wheel(self, x: int, y: int, delta: int)`
-- `daomaiui/platform/win32.tg` — `post(self, msg: int, wp: int, lp: int)`
-- `daomaiui/platform/win32.tg` — `PostMessageW(hwnd: int, msg: u32, wparam: int, lparam: int)`
-- `daomaiui/platform/win32.tg` — `present_rects(self, fb: UiFramebuffer, rects: list[int])`
-- `daomaiui/platform/win32.tg` — `present(self, fb: UiFramebuffer)`
+- `daomaiui/widgets/scroll_math.tg` — `dui_scroll_clamp(offset: int, content: int, view: int)`
+- `daomaiui/widgets/scroll_math.tg` — `dui_scroll_max(content: int, view: int)`
+- `daomaiui/widgets/scroll_math.tg` — `dui_scroll_offset_from_thumb(track: int, thumb: int, max_offset: int, pos: int)`
+- `daomaiui/widgets/scroll_math.tg` — `dui_scroll_thumb_len(track: int, content: int, view: int, min_len: int)`
+- `daomaiui/widgets/scroll_math.tg` — `dui_scroll_thumb_pos(track: int, thumb: int, max_offset: int, offset: int)`
+- `daomaiui/platform/win32_api.tg` — `AdjustWindowRectExForDpi(rc: list[i32], style: u32, menu: i32, ex: u32, dpi: u32)`
+- `daomaiui/platform/win32_window.tg` — `apply(self, out: UiOutput)`
+- `daomaiui/platform/win32_api.tg` — `BeginPaint(hwnd: int, ps: list[int])`
+- `daomaiui/platform/win32_api.tg` — `BitBlt(dst: int, x: i32, y: i32, w: i32, h: i32, src: int, sx: i32, sy: i32, rop: u32)`
+- `daomaiui/platform/win32_window.tg` — `capture(self)`
+- `daomaiui/platform/win32_window.tg` — `client_h(self)`
+- `daomaiui/platform/win32_window.tg` — `client_w(self)`
+- `daomaiui/platform/win32_api.tg` — `ClientToScreen(hwnd: int, pt: list[i32])`
+- `daomaiui/platform/win32_window.tg` — `clipboard_get(self)`
+- `daomaiui/platform/win32_window.tg` — `clipboard_set(self, s: str)`
+- `daomaiui/platform/win32_window.tg` — `close(self)`
+- `daomaiui/platform/win32_api.tg` — `CloseClipboard()`
+- `daomaiui/platform/win32_api.tg` — `CloseHandle(h: int)`
+- `daomaiui/platform/win32_api.tg` — `CreateCompatibleBitmap(dc: int, w: i32, h: i32)`
+- `daomaiui/platform/win32_api.tg` — `CreateCompatibleDC(dc: int)`
+- `daomaiui/platform/win32_api.tg` — `CreateFileW(name: list[u16], access: u32, share: u32, sec: int, disp: u32, flags: u32, templ: int)`
+- `daomaiui/platform/win32_api.tg` — `CreateSolidBrush(color: u32)`
+- `daomaiui/platform/win32_api.tg` — `CreateWindowExW(ex: u32, cls: list[u16], title: list[u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: int, menu: int, inst: int, param: int)`
+- `daomaiui/platform/win32_window.tg` — `cursor_handle(self)`
+- `daomaiui/platform/win32_api.tg` — `DefWindowProcW(hwnd: int, msg: u32, wparam: int, lparam: int)`
+- `daomaiui/platform/win32_api.tg` — `DeleteDC(dc: int)`
+- `daomaiui/platform/win32_api.tg` — `DeleteObject(obj: int)`
+- `daomaiui/platform/win32_api.tg` — `DestroyWindow(hwnd: int)`
+- `daomaiui/platform/win32_window.tg` — `direct_ok(self, w: int)`
+- `daomaiui/platform/win32_window.tg` — `dirty_bad_frames(self)`
+- `daomaiui/platform/win32_window.tg` — `dirty_checked(self)`
+- `daomaiui/platform/win32_window.tg` — `dirty_mismatch_px(self)`
+- `daomaiui/platform/win32_api.tg` — `DispatchMessageW(msg: list[int])`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_command_line()`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_cpu_ms()`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_cursor_res(kind: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_file_exists(path: str)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_getenv(name: str)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_hi16(v: int)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_key(vk: int)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_lo16(v: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_load_font(path: str)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_mouse_mods(wp: int, mods: int)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_pack_xy(x: int, y: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_save_ppm(path: str, pix: list[int], w: int, h: int)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_scale(dpi: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_ticks_per_second()`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_ticks()`
+- `daomaiui/platform/win32_proc.tg` — `dui_win32_timerproc(hwnd: int, msg: u32, timer_id: int, time: u32)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_translate(inp: UiInput, st: DuiWin32State, msg: int, wp: int, lp: int, mods: int)`
+- `daomaiui/platform/win32_input.tg` — `dui_win32_wheel_px(delta: int, scale_permille: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_wide_buffer(n: int)`
+- `daomaiui/platform/win32_proc.tg` — `dui_win32_wndproc(hwnd: int, msg: u32, wparam: int, lparam: int)`
+- `daomaiui/platform/win32_system.tg` — `dui_win32_write_file(path: str, data: list[u8])`
+- `daomaiui/platform/win32_api.tg` — `EmptyClipboard()`
+- `daomaiui/platform/win32_api.tg` — `EndPaint(hwnd: int, ps: list[int])`
+- `daomaiui/platform/win32_window.tg` — `focused(self)`
+- `daomaiui/platform/win32_api.tg` — `GdiFlush()`
+- `daomaiui/platform/win32_api.tg` — `GetClientRect(hwnd: int, rc: list[i32])`
+- `daomaiui/platform/win32_api.tg` — `GetClipboardData(fmt: u32)`
+- `daomaiui/platform/win32_api.tg` — `GetCommandLineW()`
+- `daomaiui/platform/win32_api.tg` — `GetCurrentProcess()`
+- `daomaiui/platform/win32_api.tg` — `GetDC(hwnd: int)`
+- `daomaiui/platform/win32_api.tg` — `GetDIBits(dc: int, bmp: int, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32)`
+- `daomaiui/platform/win32_api.tg` — `GetDpiForSystem()`
+- `daomaiui/platform/win32_api.tg` — `GetDpiForWindow(hwnd: int)`
+- `daomaiui/platform/win32_api.tg` — `GetEnvironmentVariableW(name: list[u16], buf: list[u16], size: u32)`
+- `daomaiui/platform/win32_api.tg` — `GetFileAttributesW(name: list[u16])`
+- `daomaiui/platform/win32_api.tg` — `GetKeyState(vk: i32)`
+- `daomaiui/platform/win32_api.tg` — `GetModuleHandleW(name: int)`
+- `daomaiui/platform/win32_api.tg` — `GetProcessTimes(h: int, created: list[int], exited: list[int], kernel: list[int], user: list[int])`
+- `daomaiui/platform/win32_api.tg` — `GlobalAlloc(flags: u32, n: int)`
+- `daomaiui/platform/win32_api.tg` — `GlobalFree(h: int)`
+- `daomaiui/platform/win32_api.tg` — `GlobalLock(h: int)`
+- `daomaiui/platform/win32_api.tg` — `GlobalUnlock(h: int)`
+- `daomaiui/platform/win32_window.tg` — `hwnd(self)`
+- `daomaiui/platform/win32_window.tg` — `ime_set(self, enabled: bool, x: int, y: int, w: int, h: int)`
+- `daomaiui/platform/win32_api.tg` — `ImmGetContext(hwnd: int)`
+- `daomaiui/platform/win32_api.tg` — `ImmReleaseContext(hwnd: int, himc: int)`
+- `daomaiui/platform/win32_api.tg` — `ImmSetCandidateWindow(himc: int, form: list[i32])`
+- `daomaiui/platform/win32_api.tg` — `ImmSetCompositionWindow(himc: int, form: list[i32])`
+- `daomaiui/platform/win32_window.tg` — `invalidate(self)`
+- `daomaiui/platform/win32_api.tg` — `IsClipboardFormatAvailable(fmt: u32)`
+- `daomaiui/platform/win32_api.tg` — `KillTimer(hwnd: int, id: int)`
+- `daomaiui/platform/win32_api.tg` — `LoadCursorW(inst: int, name: int)`
+- `daomaiui/platform/win32_api.tg` — `lstrcpynW(dst: list[u16], src: int, n: i32)`
+- `daomaiui/platform/win32_api.tg` — `lstrcpyW(dst: list[u16], src: list[u16])`
+- `daomaiui/platform/win32_api.tg` — `lstrlenW(s: int)`
+- `daomaiui/platform/win32_api.tg` — `memcpy(dst: list[i32], src: int, n: int)`
+- `daomaiui/platform/win32_api.tg` — `MsgWaitForMultipleObjectsEx(count: u32, handles: int, ms: u32, wake: u32, flags: u32)`
+- `daomaiui/platform/win32_window.tg` — `open(self, title: str, width_pt: int, height_pt: int)`
+- `daomaiui/platform/win32_api.tg` — `OpenClipboard(hwnd: int)`
+- `daomaiui/platform/win32_window.tg` — `paint_count(self)`
+- `daomaiui/platform/win32_api.tg` — `PeekMessageW(msg: list[int], hwnd: int, lo: u32, hi: u32, remove: u32)`
+- `daomaiui/platform/win32_window.tg` — `poll(self, inp: UiInput, wait_ms: int)`
+- `daomaiui/platform/win32_window.tg` — `post_after(self, ms: int, msg: int, wp: int, lp: int)`
+- `daomaiui/platform/win32_window.tg` — `post_mouse(self, msg: int, x: int, y: int, mk: int)`
+- `daomaiui/platform/win32_window.tg` — `post_wheel(self, x: int, y: int, delta: int)`
+- `daomaiui/platform/win32_window.tg` — `post(self, msg: int, wp: int, lp: int)`
+- `daomaiui/platform/win32_api.tg` — `PostMessageW(hwnd: int, msg: u32, wparam: int, lparam: int)`
+- `daomaiui/platform/win32_window.tg` — `present_rects(self, fb: UiFramebuffer, rects: list[int])`
+- `daomaiui/platform/win32_window.tg` — `present(self, fb: UiFramebuffer)`
 - `daomaiui/platform/win32.tg` — `QueryPerformanceCounter(out: list[int])`
 - `daomaiui/platform/win32.tg` — `QueryPerformanceFrequency(out: list[int])`
-- `daomaiui/platform/win32.tg` — `rects_ok(self, direct: bool)`
-- `daomaiui/platform/win32.tg` — `RegisterClassExW(wndclass: list[int])`
-- `daomaiui/platform/win32.tg` — `ReleaseCapture()`
-- `daomaiui/platform/win32.tg` — `ReleaseDC(hwnd: int, dc: int)`
-- `daomaiui/platform/win32.tg` — `render_and_present(self, fb: UiFramebuffer, draw: UiDrawList)`
-- `daomaiui/platform/win32.tg` — `render_images_and_present(self, fb: UiFramebuffer, draw: UiDrawList, images: UiImages)`
-- `daomaiui/platform/win32.tg` — `RtlMoveMemory(dst: int, src: list[u16], n: int)`
-- `daomaiui/platform/win32.tg` — `scale_permille(self)`
-- `daomaiui/platform/win32.tg` — `ScreenToClient(hwnd: int, pt: list[i32])`
-- `daomaiui/platform/win32.tg` — `SelectObject(dc: int, obj: int)`
-- `daomaiui/platform/win32.tg` — `set_client_size(self, w_px: int, h_px: int)`
-- `daomaiui/platform/win32.tg` — `set_cursor(self, kind: int)`
-- `daomaiui/platform/win32.tg` — `set_dirty_check(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `set_dirty_rects(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `set_no_activate(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `set_present_mode(self, mode: int)`
-- `daomaiui/platform/win32.tg` — `set_skip_same(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `set_synthetic_only(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `set_title(self, title: str)`
-- `daomaiui/platform/win32.tg` — `set_track_leave(self, on: bool)`
-- `daomaiui/platform/win32.tg` — `SetCapture(hwnd: int)`
-- `daomaiui/platform/win32.tg` — `SetClipboardData(fmt: u32, h: int)`
-- `daomaiui/platform/win32.tg` — `SetCursor(cursor: int)`
-- `daomaiui/platform/win32.tg` — `SetDIBitsToDevice(dc: int, xd: i32, yd: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32)`
-- `daomaiui/platform/win32.tg` — `SetProcessDpiAwarenessContext(ctx: int)`
-- `daomaiui/platform/win32.tg` — `SetStretchBltMode(dc: int, mode: i32)`
-- `daomaiui/platform/win32.tg` — `SetTimer(hwnd: int, id: int, ms: u32, proc: int)`
-- `daomaiui/platform/win32.tg` — `SetWindowPos(hwnd: int, after: int, x: i32, y: i32, w: i32, h: i32, flags: u32)`
-- `daomaiui/platform/win32.tg` — `SetWindowTextW(hwnd: int, text: list[u16])`
-- `daomaiui/platform/win32.tg` — `ShowWindow(hwnd: int, cmd: i32)`
-- `daomaiui/platform/win32.tg` — `stock_cursor(self, kind: int)`
-- `daomaiui/platform/win32.tg` — `StretchDIBits(dc: int, xd: i32, yd: i32, wd: i32, hd: i32, xs: i32, ys: i32, ws: i32, hs: i32, bits: list[int], bmi: list[i32], use: u32, rop: u32)`
-- `daomaiui/platform/win32.tg` — `time_ms(self)`
-- `daomaiui/platform/win32.tg` — `time_us(self)`
-- `daomaiui/platform/win32.tg` — `TrackMouseEvent(tme: list[int])`
-- `daomaiui/platform/win32.tg` — `TranslateMessage(msg: list[int])`
-- `daomaiui/platform/win32.tg` — `WriteFile(h: int, buf: list[u8], n: u32, written: list[u32], ov: int)`
+- `daomaiui/platform/win32_window.tg` — `rects_ok(self, direct: bool)`
+- `daomaiui/platform/win32_api.tg` — `RegisterClassExW(wndclass: list[int])`
+- `daomaiui/platform/win32_api.tg` — `ReleaseCapture()`
+- `daomaiui/platform/win32_api.tg` — `ReleaseDC(hwnd: int, dc: int)`
+- `daomaiui/platform/win32_window.tg` — `render_and_present(self, fb: UiFramebuffer, draw: UiDrawList)`
+- `daomaiui/platform/win32_window.tg` — `render_images_and_present(self, fb: UiFramebuffer, draw: UiDrawList, images: UiImages)`
+- `daomaiui/platform/win32_api.tg` — `RtlMoveMemory(dst: int, src: list[u16], n: int)`
+- `daomaiui/platform/win32_window.tg` — `scale_permille(self)`
+- `daomaiui/platform/win32_api.tg` — `ScreenToClient(hwnd: int, pt: list[i32])`
+- `daomaiui/platform/win32_api.tg` — `SelectObject(dc: int, obj: int)`
+- `daomaiui/platform/win32_window.tg` — `set_client_size(self, w_px: int, h_px: int)`
+- `daomaiui/platform/win32_window.tg` — `set_cursor(self, kind: int)`
+- `daomaiui/platform/win32_window.tg` — `set_dirty_check(self, on: bool)`
+- `daomaiui/platform/win32_window.tg` — `set_dirty_rects(self, on: bool)`
+- `daomaiui/platform/win32_window.tg` — `set_no_activate(self, on: bool)`
+- `daomaiui/platform/win32_window.tg` — `set_present_mode(self, mode: int)`
+- `daomaiui/platform/win32_window.tg` — `set_skip_same(self, on: bool)`
+- `daomaiui/platform/win32_window.tg` — `set_synthetic_only(self, on: bool)`
+- `daomaiui/platform/win32_window.tg` — `set_title(self, title: str)`
+- `daomaiui/platform/win32_window.tg` — `set_track_leave(self, on: bool)`
+- `daomaiui/platform/win32_api.tg` — `SetCapture(hwnd: int)`
+- `daomaiui/platform/win32_api.tg` — `SetClipboardData(fmt: u32, h: int)`
+- `daomaiui/platform/win32_api.tg` — `SetCursor(cursor: int)`
+- `daomaiui/platform/win32_api.tg` — `SetDIBitsToDevice(dc: int, xd: i32, yd: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32)`
+- `daomaiui/platform/win32_api.tg` — `SetProcessDpiAwarenessContext(ctx: int)`
+- `daomaiui/platform/win32_api.tg` — `SetStretchBltMode(dc: int, mode: i32)`
+- `daomaiui/platform/win32_api.tg` — `SetTimer(hwnd: int, id: int, ms: u32, proc: int)`
+- `daomaiui/platform/win32_api.tg` — `SetWindowPos(hwnd: int, after: int, x: i32, y: i32, w: i32, h: i32, flags: u32)`
+- `daomaiui/platform/win32_api.tg` — `SetWindowTextW(hwnd: int, text: list[u16])`
+- `daomaiui/platform/win32_api.tg` — `ShowWindow(hwnd: int, cmd: i32)`
+- `daomaiui/platform/win32_window.tg` — `stock_cursor(self, kind: int)`
+- `daomaiui/platform/win32_api.tg` — `StretchDIBits(dc: int, xd: i32, yd: i32, wd: i32, hd: i32, xs: i32, ys: i32, ws: i32, hs: i32, bits: list[int], bmi: list[i32], use: u32, rop: u32)`
+- `daomaiui/platform/win32_window.tg` — `time_ms(self)`
+- `daomaiui/platform/win32_window.tg` — `time_us(self)`
+- `daomaiui/platform/win32_api.tg` — `TrackMouseEvent(tme: list[int])`
+- `daomaiui/platform/win32_api.tg` — `TranslateMessage(msg: list[int])`
+- `daomaiui/platform/win32_api.tg` — `WriteFile(h: int, buf: list[u8], n: u32, written: list[u32], ov: int)`
 - `daomaiui/render/animation.tg` — `dui_clamp(v: int, lo: int, hi: int)`
 - `daomaiui/render/animation.tg` — `dui_color_alpha(c: int, alpha_permille: int)`
 - `daomaiui/render/animation.tg` — `dui_ease(kind: int, t: int)`
@@ -1183,102 +1287,102 @@ display is available.
 - `daomaiui/render/damage.tg` — `set_check(self, on: bool)`
 - `daomaiui/render/damage.tg` — `set_enabled(self, on: bool)`
 - `daomaiui/render/damage.tg` — `set_limit(self, n: int)`
-- `daomaiui/render/effects.tg` — `add(self, rid: int, a: int, b: int, c: int, t0: int, dur: int, ease: int)`
-- `daomaiui/render/effects.tg` — `build(self, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
-- `daomaiui/render/effects.tg` — `clock(self, now: int, rid: int, restart: bool, armed: bool)`
-- `daomaiui/render/effects.tg` — `dfx_anim_progress(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int)`
-- `daomaiui/render/effects.tg` — `dfx_anim_running(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int)`
-- `daomaiui/render/effects.tg` — `dfx_animate(ui: Ui, cid: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int)`
-- `daomaiui/render/effects.tg` — `dfx_bezier(x1: int, y1: int, x2: int, y2: int)`
-- `daomaiui/render/effects.tg` — `dfx_bounce_begin(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_bounce_offset(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_clipped_circle(ui: Ui, cx: int, cy: int, rad: int, x: int, y: int, w: int, h: int, r: int, color: int)`
-- `daomaiui/render/effects.tg` — `dfx_clock(ui: Ui, cid: int, restart: bool)`
-- `daomaiui/render/effects.tg` — `dfx_colorize_begin(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_colorize_end(ui: Ui, tint: int, amount: int)`
-- `daomaiui/render/effects.tg` — `dfx_cos(turn: int)`
-- `daomaiui/render/effects.tg` — `dfx_deg_to_turn(deg: int)`
-- `daomaiui/render/effects.tg` — `dfx_drop_shadow(ui: Ui, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, color: int)`
-- `daomaiui/render/effects.tg` — `dfx_ease_css(which: int)`
-- `daomaiui/render/effects.tg` — `dfx_ease_kind(family: int, mode: int)`
-- `daomaiui/render/effects.tg` — `dfx_ease(kind: int, t: int)`
-- `daomaiui/render/effects.tg` — `dfx_enter_begin(ui: Ui, pid: int, shown: bool, how: int, x: int, y: int, w: int, h: int, dist: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_enter_end(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_glow(ui: Ui, x: int, y: int, w: int, h: int, r: int, size: int, color: int)`
-- `daomaiui/render/effects.tg` — `dfx_keyframes_color(offs: list[int], vals: list[int], easing: int, p: int)`
-- `daomaiui/render/effects.tg` — `dfx_keyframes(offs: list[int], vals: list[int], easing: int, p: int)`
-- `daomaiui/render/effects.tg` — `dfx_lerp_color(c0: int, c1: int, e: int)`
-- `daomaiui/render/effects.tg` — `dfx_lerp(a: int, b: int, e: int)`
-- `daomaiui/render/effects.tg` — `dfx_lift_begin(ui: Ui, lid: int, raised: bool, lift: int)`
-- `daomaiui/render/effects.tg` — `dfx_lift_end(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_map_x(x: int, y: int)`
-- `daomaiui/render/effects.tg` — `dfx_map_y(x: int, y: int)`
-- `daomaiui/render/effects.tg` — `dfx_matrix_begin(ui: Ui, a: int, b: int, c: int, d: int, e: int, f: int)`
-- `daomaiui/render/effects.tg` — `dfx_matrix(ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
-- `daomaiui/render/effects.tg` — `dfx_moving()`
-- `daomaiui/render/effects.tg` — `dfx_opacity_begin(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_opacity_end(ui: Ui, alpha: int)`
-- `daomaiui/render/effects.tg` — `dfx_pointer_over(ui: Ui, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/effects.tg` — `dfx_presence(ui: Ui, pid: int, shown: bool, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_press_begin(ui: Ui, wid: int, x: int, y: int, w: int, h: int, scale: int)`
-- `daomaiui/render/effects.tg` — `dfx_press_end(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_progress(elapsed_ms: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_pulse_begin(ui: Ui, cx: int, cy: int, period_ms: int, amount: int)`
-- `daomaiui/render/effects.tg` — `dfx_pulse_end(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_reset()`
-- `daomaiui/render/effects.tg` — `dfx_ripple(ui: Ui, wid: int, x: int, y: int, w: int, h: int, r: int, color: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_rotate_begin(ui: Ui, ox: int, oy: int, deg: int)`
-- `daomaiui/render/effects.tg` — `dfx_scale_begin(ui: Ui, ox: int, oy: int, s: int)`
-- `daomaiui/render/effects.tg` — `dfx_shake_begin(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_shake_offset(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_shimmer(ui: Ui, x: int, y: int, w: int, h: int, r: int, base: int, shine: int, period_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_sin(turn: int)`
-- `daomaiui/render/effects.tg` — `dfx_since(ui: Ui, cid: int, trigger: bool)`
-- `daomaiui/render/effects.tg` — `dfx_spring(ui: Ui, sid: int, target: int, stiffness: int, damping: int)`
-- `daomaiui/render/effects.tg` — `dfx_steps(n: int, jump_start: bool)`
-- `daomaiui/render/effects.tg` — `dfx_tint_range(draw: UiDrawList, start: int, end: int, tint: int, amount: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_begin()`
-- `daomaiui/render/effects.tg` — `dfx_tl_color(tl: int, track: int, t_ms: int, default: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_duration(tl: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_end()`
-- `daomaiui/render/effects.tg` — `dfx_tl_group_end()`
-- `daomaiui/render/effects.tg` — `dfx_tl_parallel()`
-- `daomaiui/render/effects.tg` — `dfx_tl_play(ui: Ui, tl: int, cid: int, loop: bool)`
-- `daomaiui/render/effects.tg` — `dfx_tl_restart(ui: Ui, cid: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_sequence()`
-- `daomaiui/render/effects.tg` — `dfx_tl_tween(track: int, frm: int, to: int, dur_ms: int, easing: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_value(tl: int, track: int, t_ms: int, default: int)`
-- `daomaiui/render/effects.tg` — `dfx_tl_wait(ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_to_device_x(ui: Ui, x: int, y: int)`
-- `daomaiui/render/effects.tg` — `dfx_to_device_y(ui: Ui, x: int, y: int)`
-- `daomaiui/render/effects.tg` — `dfx_transform_begin(ui: Ui, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
-- `daomaiui/render/effects.tg` — `dfx_transform_end(ui: Ui)`
-- `daomaiui/render/effects.tg` — `dfx_transition_color(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_transition_from(ui: Ui, tid: int, first: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_transition(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
-- `daomaiui/render/effects.tg` — `dfx_translate_begin(ui: Ui, tx: int, ty: int)`
-- `daomaiui/render/effects.tg` — `dfx_unmap_x(x: int, y: int)`
-- `daomaiui/render/effects.tg` — `dfx_unmap_y(x: int, y: int)`
-- `daomaiui/render/effects.tg` — `find(self, rid: int)`
-- `daomaiui/render/effects.tg` — `fx_pop(self)`
-- `daomaiui/render/effects.tg` — `fx_push(self, v: int)`
-- `daomaiui/render/effects.tg` — `reset(self)`
-- `daomaiui/render/effects.tg` — `row_b(self, rid: int)`
-- `daomaiui/render/effects.tg` — `row_c(self, rid: int)`
-- `daomaiui/render/effects.tg` — `set_ab(self, i: int, a: int, b: int)`
-- `daomaiui/render/effects.tg` — `set_matrix(self, a: int, b: int, c: int, d: int, e: int, f: int)`
-- `daomaiui/render/effects.tg` — `spring(self, now: int, rid: int, target: int, stiffness: int, damping: int)`
-- `daomaiui/render/effects.tg` — `sweep(self)`
-- `daomaiui/render/effects.tg` — `tick(self, frame: int)`
-- `daomaiui/render/effects.tg` — `tl_add(self, track: int, frm: int, to: int, dur: int, ease: int)`
-- `daomaiui/render/effects.tg` — `tl_begin(self)`
-- `daomaiui/render/effects.tg` — `tl_end(self)`
-- `daomaiui/render/effects.tg` — `tl_group_end(self)`
-- `daomaiui/render/effects.tg` — `tl_group(self, mode: int)`
-- `daomaiui/render/effects.tg` — `tl_total(self, tl: int)`
-- `daomaiui/render/effects.tg` — `tl_value(self, tl: int, track: int, t: int, default: int, color: bool)`
-- `daomaiui/render/effects.tg` — `tl_wait(self, ms: int)`
-- `daomaiui/render/effects.tg` — `trans(self, now: int, rid: int, target: int, dur: int, ease: int, delay: int, color: bool, first: int, use_first: bool)`
+- `daomaiui/render/effects_state.tg` — `add(self, rid: int, a: int, b: int, c: int, t0: int, dur: int, ease: int)`
+- `daomaiui/render/effects_state.tg` — `build(self, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
+- `daomaiui/render/effects_state.tg` — `clock(self, now: int, rid: int, restart: bool, armed: bool)`
+- `daomaiui/render/effects_motion.tg` — `dfx_anim_progress(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_anim_running(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_animate(ui: Ui, cid: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_bezier(x1: int, y1: int, x2: int, y2: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_bounce_begin(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_bounce_offset(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_clipped_circle(ui: Ui, cx: int, cy: int, rad: int, x: int, y: int, w: int, h: int, r: int, color: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_clock(ui: Ui, cid: int, restart: bool)`
+- `daomaiui/render/effects_color.tg` — `dfx_colorize_begin(ui: Ui)`
+- `daomaiui/render/effects_color.tg` — `dfx_colorize_end(ui: Ui, tint: int, amount: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_cos(turn: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_deg_to_turn(deg: int)`
+- `daomaiui/render/effects_color.tg` — `dfx_drop_shadow(ui: Ui, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, color: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_ease_css(which: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_ease_kind(family: int, mode: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_ease(kind: int, t: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_enter_begin(ui: Ui, pid: int, shown: bool, how: int, x: int, y: int, w: int, h: int, dist: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_enter_end(ui: Ui)`
+- `daomaiui/render/effects_color.tg` — `dfx_glow(ui: Ui, x: int, y: int, w: int, h: int, r: int, size: int, color: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_keyframes_color(offs: list[int], vals: list[int], easing: int, p: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_keyframes(offs: list[int], vals: list[int], easing: int, p: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_lerp_color(c0: int, c1: int, e: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_lerp(a: int, b: int, e: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_lift_begin(ui: Ui, lid: int, raised: bool, lift: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_lift_end(ui: Ui)`
+- `daomaiui/render/effects_transform.tg` — `dfx_map_x(x: int, y: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_map_y(x: int, y: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_matrix_begin(ui: Ui, a: int, b: int, c: int, d: int, e: int, f: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_matrix(ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_moving()`
+- `daomaiui/render/effects_color.tg` — `dfx_opacity_begin(ui: Ui)`
+- `daomaiui/render/effects_color.tg` — `dfx_opacity_end(ui: Ui, alpha: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_pointer_over(ui: Ui, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_presence(ui: Ui, pid: int, shown: bool, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_press_begin(ui: Ui, wid: int, x: int, y: int, w: int, h: int, scale: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_press_end(ui: Ui)`
+- `daomaiui/render/effects_ease.tg` — `dfx_progress(elapsed_ms: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_pulse_begin(ui: Ui, cx: int, cy: int, period_ms: int, amount: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_pulse_end(ui: Ui)`
+- `daomaiui/render/effects_motion.tg` — `dfx_reset()`
+- `daomaiui/render/effects_feedback.tg` — `dfx_ripple(ui: Ui, wid: int, x: int, y: int, w: int, h: int, r: int, color: int, dur_ms: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_rotate_begin(ui: Ui, ox: int, oy: int, deg: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_scale_begin(ui: Ui, ox: int, oy: int, s: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_shake_begin(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_shake_offset(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int)`
+- `daomaiui/render/effects_feedback.tg` — `dfx_shimmer(ui: Ui, x: int, y: int, w: int, h: int, r: int, base: int, shine: int, period_ms: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_sin(turn: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_since(ui: Ui, cid: int, trigger: bool)`
+- `daomaiui/render/effects_motion.tg` — `dfx_spring(ui: Ui, sid: int, target: int, stiffness: int, damping: int)`
+- `daomaiui/render/effects_ease.tg` — `dfx_steps(n: int, jump_start: bool)`
+- `daomaiui/render/effects_color.tg` — `dfx_tint_range(draw: UiDrawList, start: int, end: int, tint: int, amount: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_begin()`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_color(tl: int, track: int, t_ms: int, default: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_duration(tl: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_end()`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_group_end()`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_parallel()`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_play(ui: Ui, tl: int, cid: int, loop: bool)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_restart(ui: Ui, cid: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_sequence()`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_tween(track: int, frm: int, to: int, dur_ms: int, easing: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_value(tl: int, track: int, t_ms: int, default: int)`
+- `daomaiui/render/effects_timeline.tg` — `dfx_tl_wait(ms: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_to_device_x(ui: Ui, x: int, y: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_to_device_y(ui: Ui, x: int, y: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_transform_begin(ui: Ui, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_transform_end(ui: Ui)`
+- `daomaiui/render/effects_motion.tg` — `dfx_transition_color(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_transition_from(ui: Ui, tid: int, first: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
+- `daomaiui/render/effects_motion.tg` — `dfx_transition(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_translate_begin(ui: Ui, tx: int, ty: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_unmap_x(x: int, y: int)`
+- `daomaiui/render/effects_transform.tg` — `dfx_unmap_y(x: int, y: int)`
+- `daomaiui/render/effects_state.tg` — `find(self, rid: int)`
+- `daomaiui/render/effects_state.tg` — `fx_pop(self)`
+- `daomaiui/render/effects_state.tg` — `fx_push(self, v: int)`
+- `daomaiui/render/effects_state.tg` — `reset(self)`
+- `daomaiui/render/effects_state.tg` — `row_b(self, rid: int)`
+- `daomaiui/render/effects_state.tg` — `row_c(self, rid: int)`
+- `daomaiui/render/effects_state.tg` — `set_ab(self, i: int, a: int, b: int)`
+- `daomaiui/render/effects_state.tg` — `set_matrix(self, a: int, b: int, c: int, d: int, e: int, f: int)`
+- `daomaiui/render/effects_state.tg` — `spring(self, now: int, rid: int, target: int, stiffness: int, damping: int)`
+- `daomaiui/render/effects_state.tg` — `sweep(self)`
+- `daomaiui/render/effects_state.tg` — `tick(self, frame: int)`
+- `daomaiui/render/effects_state.tg` — `tl_add(self, track: int, frm: int, to: int, dur: int, ease: int)`
+- `daomaiui/render/effects_state.tg` — `tl_begin(self)`
+- `daomaiui/render/effects_state.tg` — `tl_end(self)`
+- `daomaiui/render/effects_state.tg` — `tl_group_end(self)`
+- `daomaiui/render/effects_state.tg` — `tl_group(self, mode: int)`
+- `daomaiui/render/effects_state.tg` — `tl_total(self, tl: int)`
+- `daomaiui/render/effects_state.tg` — `tl_value(self, tl: int, track: int, t: int, default: int, color: bool)`
+- `daomaiui/render/effects_state.tg` — `tl_wait(self, ms: int)`
+- `daomaiui/render/effects_state.tg` — `trans(self, now: int, rid: int, target: int, dur: int, ease: int, delay: int, color: bool, first: int, use_first: bool)`
 - `daomaiui/render/images.tg` — `compact(self)`
 - `daomaiui/render/images.tg` — `count(self)`
 - `daomaiui/render/images.tg` — `dui_image_pixels(w: int, h: int, color: int)`
@@ -1299,73 +1403,73 @@ display is available.
 - `daomaiui/render/images.tg` — `update(self, image: int, w: int, h: int, pixels: list[int])`
 - `daomaiui/render/images.tg` — `version(self, image: int)`
 - `daomaiui/render/images.tg` — `width(self, image: int)`
-- `daomaiui/render/paint.tg` — `dui_color_fade(color: int, permille: int)`
-- `daomaiui/render/paint.tg` — `dui_color_mix(c0: int, c1: int, t: int)`
-- `daomaiui/render/paint.tg` — `dui_color_over(dst: int, src: int)`
-- `daomaiui/render/paint.tg` — `dui_color_tint(color: int, permille: int)`
-- `daomaiui/render/paint.tg` — `dui_color_with_alpha(color: int, a: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_arc(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_circle_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_circle(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_clear(pt: DuiPainter, pix: list[int], color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_clip_reset(pt: DuiPainter)`
-- `daomaiui/render/paint.tg` — `dui_paint_clip(pt: DuiPainter, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_cos(pt: DuiPainter, a: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_ellipse_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, width: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_ellipse(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_gradient_radial(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, pos: list[int], cols: list[int])`
-- `daomaiui/render/paint.tg` — `dui_paint_gradient(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int])`
-- `daomaiui/render/paint.tg` — `dui_paint_gradient2(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_isqrt(n: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_line(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_pixels(w: int, h: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_polygon(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_polyline(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], width: int, closed: bool, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rrect_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rrect_sweep(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rrect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rrect4_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_rrect4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_shadow_layers(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool)`
-- `daomaiui/render/paint.tg` — `dui_paint_shadow(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
-- `daomaiui/render/paint.tg` — `dui_paint_shadow4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
-- `daomaiui/render/paint.tg` — `dui_paint_sin(pt: DuiPainter, a: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_solid(pt: DuiPainter)`
-- `daomaiui/render/paint.tg` — `dui_paint_target(pt: DuiPainter, w: int, h: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_triangle(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, x2: int, y2: int, color: int)`
-- `daomaiui/render/paint.tg` — `dui_paint_xform_enable(pt: DuiPainter, on: bool)`
-- `daomaiui/render/paint.tg` — `dui_paint_xform_reset(pt: DuiPainter)`
-- `daomaiui/render/paint.tg` — `dui_paint_xform(pt: DuiPainter, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int)`
-- `daomaiui/render/paint.tg` — `dui_rgb(r: int, g: int, b: int)`
-- `daomaiui/render/paint.tg` — `dui_rgba(r: int, g: int, b: int, a: int)`
-- `daomaiui/render/raster.tg` — `aa_line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
-- `daomaiui/render/raster.tg` — `aa_round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int)`
-- `daomaiui/render/raster.tg` — `add_skipped(self)`
-- `daomaiui/render/raster.tg` — `dui_cmd_bounds(draw: UiDrawList, i: int, b: DuiBox)`
-- `daomaiui/render/raster.tg` — `dui_fb_to_ppm(fb: UiFramebuffer)`
-- `daomaiui/render/raster.tg` — `dui_fb_to_ppm_region(fb: UiFramebuffer, x: int, y: int, w: int, h: int, max_pixels: int = 307200)`
-- `daomaiui/render/raster.tg` — `dui_render_images(fb: UiFramebuffer, draw: UiDrawList, images: UiImages)`
-- `daomaiui/render/raster.tg` — `dui_render_region(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/raster.tg` — `dui_render(fb: UiFramebuffer, draw: UiDrawList)`
-- `daomaiui/render/raster.tg` — `dui_xform_bounds(draw: UiDrawList, at: int, b: DuiBox)`
-- `daomaiui/render/raster.tg` — `fill_rect(self, x: int, y: int, w: int, h: int, color: int)`
-- `daomaiui/render/raster.tg` — `image_cmd(self, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int, tint: int, p1: int)`
-- `daomaiui/render/raster.tg` — `line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
-- `daomaiui/render/raster.tg` — `paint_cmd(self, draw: UiDrawList, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
-- `daomaiui/render/raster.tg` — `pixel(self, x: int, y: int)`
-- `daomaiui/render/raster.tg` — `resize(self, w: int, h: int)`
-- `daomaiui/render/raster.tg` — `round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int)`
-- `daomaiui/render/raster.tg` — `set_clip(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/raster.tg` — `set_xform(self, draw: UiDrawList, at: int, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/raster.tg` — `set(self, x0: int, y0: int, x1: int, y1: int)`
-- `daomaiui/render/raster.tg` — `span(self, y: int, x0: int, x1: int, color: int)`
-- `daomaiui/render/raster.tg` — `text(self, x: int, y: int, s: str, color: int, font: int)`
-- `daomaiui/render/raster.tg` — `xf_clip(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/render/raster.tg` — `xf_cmd(self, draw: UiDrawList, images: UiImages, with_images: bool, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
-- `daomaiui/render/raster.tg` — `xf_image(self, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int, tint: int, p1: int)`
-- `daomaiui/render/raster.tg` — `xf_shadow(self, draw: UiDrawList, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
-- `daomaiui/render/raster.tg` — `xf_text(self, x: int, y: int, s: str, color: int, font: int)`
+- `daomaiui/render/paint_color.tg` — `dui_color_fade(color: int, permille: int)`
+- `daomaiui/render/paint_color.tg` — `dui_color_mix(c0: int, c1: int, t: int)`
+- `daomaiui/render/paint_color.tg` — `dui_color_over(dst: int, src: int)`
+- `daomaiui/render/paint_color.tg` — `dui_color_tint(color: int, permille: int)`
+- `daomaiui/render/paint_color.tg` — `dui_color_with_alpha(color: int, a: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_arc(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_circle_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_circle(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, color: int)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_clear(pt: DuiPainter, pix: list[int], color: int)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_clip_reset(pt: DuiPainter)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_clip(pt: DuiPainter, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/paint_math.tg` — `dui_paint_cos(pt: DuiPainter, a: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_ellipse_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, width: int, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_ellipse(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, color: int)`
+- `daomaiui/render/paint_gradient.tg` — `dui_paint_gradient_radial(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, pos: list[int], cols: list[int])`
+- `daomaiui/render/paint_gradient.tg` — `dui_paint_gradient(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int])`
+- `daomaiui/render/paint_gradient.tg` — `dui_paint_gradient2(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int)`
+- `daomaiui/render/paint_math.tg` — `dui_paint_isqrt(n: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_line(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_pixels(w: int, h: int, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_polygon(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], color: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_polyline(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], width: int, closed: bool, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_rect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, color: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_rrect_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_rrect_sweep(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_rrect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, color: int)`
+- `daomaiui/render/paint_strokes.tg` — `dui_paint_rrect4_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_rrect4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int)`
+- `daomaiui/render/paint_shadow.tg` — `dui_paint_shadow_layers(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool)`
+- `daomaiui/render/paint_shadow.tg` — `dui_paint_shadow(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
+- `daomaiui/render/paint_shadow.tg` — `dui_paint_shadow4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool)`
+- `daomaiui/render/paint_math.tg` — `dui_paint_sin(pt: DuiPainter, a: int)`
+- `daomaiui/render/paint_gradient.tg` — `dui_paint_solid(pt: DuiPainter)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_target(pt: DuiPainter, w: int, h: int)`
+- `daomaiui/render/paint_fills.tg` — `dui_paint_triangle(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, x2: int, y2: int, color: int)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_xform_enable(pt: DuiPainter, on: bool)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_xform_reset(pt: DuiPainter)`
+- `daomaiui/render/paint_target.tg` — `dui_paint_xform(pt: DuiPainter, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int)`
+- `daomaiui/render/paint_color.tg` — `dui_rgb(r: int, g: int, b: int)`
+- `daomaiui/render/paint_color.tg` — `dui_rgba(r: int, g: int, b: int, a: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `aa_line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `aa_round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `add_skipped(self)`
+- `daomaiui/render/raster_bounds.tg` — `dui_cmd_bounds(draw: UiDrawList, i: int, b: DuiBox)`
+- `daomaiui/render/raster_ppm.tg` — `dui_fb_to_ppm(fb: UiFramebuffer)`
+- `daomaiui/render/raster_ppm.tg` — `dui_fb_to_ppm_region(fb: UiFramebuffer, x: int, y: int, w: int, h: int, max_pixels: int = 307200)`
+- `daomaiui/render/raster_render.tg` — `dui_render_images(fb: UiFramebuffer, draw: UiDrawList, images: UiImages)`
+- `daomaiui/render/raster_render.tg` — `dui_render_region(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/raster_render.tg` — `dui_render(fb: UiFramebuffer, draw: UiDrawList)`
+- `daomaiui/render/raster_bounds.tg` — `dui_xform_bounds(draw: UiDrawList, at: int, b: DuiBox)`
+- `daomaiui/render/raster_fb_primitives.tg` — `fill_rect(self, x: int, y: int, w: int, h: int, color: int)`
+- `daomaiui/render/raster_fb_commands.tg` — `image_cmd(self, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int, tint: int, p1: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
+- `daomaiui/render/raster_fb_commands.tg` — `paint_cmd(self, draw: UiDrawList, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `pixel(self, x: int, y: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `resize(self, w: int, h: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `set_clip(self, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `set_xform(self, draw: UiDrawList, at: int, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/raster_box.tg` — `set(self, x0: int, y0: int, x1: int, y1: int)`
+- `daomaiui/render/raster_fb_primitives.tg` — `span(self, y: int, x0: int, x1: int, color: int)`
+- `daomaiui/render/raster_fb_commands.tg` — `text(self, x: int, y: int, s: str, color: int, font: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `xf_clip(self, x: int, y: int, w: int, h: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `xf_cmd(self, draw: UiDrawList, images: UiImages, with_images: bool, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `xf_image(self, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int, tint: int, p1: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `xf_shadow(self, draw: UiDrawList, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
+- `daomaiui/render/raster_fb_transform.tg` — `xf_text(self, x: int, y: int, s: str, color: int, font: int)`
 - `daomaiui/text/edit_buffer.tg` — `backspace(self, word: bool)`
 - `daomaiui/text/edit_buffer.tg` — `begin_batch(self)`
 - `daomaiui/text/edit_buffer.tg` — `blur(self)`
@@ -1464,78 +1568,78 @@ display is available.
 - `daomaiui/text/true_type.tg` — `dui_ttf_outline(f: TtfFont, gid: int, out: TtfOutline)`
 - `daomaiui/text/true_type.tg` — `dui_ttf_point_count(out: TtfOutline)`
 - `daomaiui/text/true_type.tg` — `dui_ttf_text_advance(f: TtfFont, s: str)`
-- `daomaiui/theme/style_sheet.tg` — `box_pop(self)`
-- `daomaiui/theme/style_sheet.tg` — `box_push(self, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int)`
-- `daomaiui/theme/style_sheet.tg` — `clear(self)`
-- `daomaiui/theme/style_sheet.tg` — `compute(self, th: int, cls: str, idh: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_begin(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_bg_or(fallback: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_box_begin(ui: Ui, x: int, y: int, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_box_end(ui: Ui)`
-- `daomaiui/theme/style_sheet.tg` — `dss_box_fx(ui: Ui, x: int, y: int, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_button(ui: Ui, label: str, cls: str)`
-- `daomaiui/theme/style_sheet.tg` — `dss_card_begin(ui: Ui, label: str, cls: str, w_pt: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_card_end(ui: Ui)`
-- `daomaiui/theme/style_sheet.tg` — `dss_clear()`
-- `daomaiui/theme/style_sheet.tg` — `dss_color_or(fallback: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_color(ui: Ui)`
-- `daomaiui/theme/style_sheet.tg` — `dss_computed_count()`
-- `daomaiui/theme/style_sheet.tg` — `dss_computed(type_name: str, cls: str, id_name: str, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_content_h()`
-- `daomaiui/theme/style_sheet.tg` — `dss_content_text(ui: Ui, s: str, font: int, color: int, align: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_content_w()`
-- `daomaiui/theme/style_sheet.tg` — `dss_content_x()`
-- `daomaiui/theme/style_sheet.tg` — `dss_content_y()`
-- `daomaiui/theme/style_sheet.tg` — `dss_error_count()`
-- `daomaiui/theme/style_sheet.tg` — `dss_error(i: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_fit_h(ui: Ui, content_h: int, default_h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_fit_w(ui: Ui, content_w: int, default_w: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_font_or(ui: Ui, fallback: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_font(ui: Ui)`
-- `daomaiui/theme/style_sheet.tg` — `dss_get(field: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_is_set(field: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_label(ui: Ui, text: str, cls: str)`
-- `daomaiui/theme/style_sheet.tg` — `dss_len(ui: Ui, field: int, ref: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_load(text: str)`
-- `daomaiui/theme/style_sheet.tg` — `dss_moving()`
-- `daomaiui/theme/style_sheet.tg` — `dss_outer_h(ui: Ui, content_h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_outer_w(ui: Ui, content_w: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_part_fx(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_part(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_pool_size()`
-- `daomaiui/theme/style_sheet.tg` — `dss_px(ui: Ui, field: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_radius_px(ui: Ui, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_record_clear()`
-- `daomaiui/theme/style_sheet.tg` — `dss_record_types(on: bool)`
-- `daomaiui/theme/style_sheet.tg` — `dss_recorded_types()`
-- `daomaiui/theme/style_sheet.tg` — `dss_recording()`
-- `daomaiui/theme/style_sheet.tg` — `dss_rule_count()`
-- `daomaiui/theme/style_sheet.tg` — `dss_scope_begin(type_name: str, cls: str, label: str, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_scope_end()`
-- `daomaiui/theme/style_sheet.tg` — `dss_size_or(ui: Ui, field: int, default_px: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_state(ui: Ui, wid: int, checked: bool)`
-- `daomaiui/theme/style_sheet.tg` — `dss_style_from_sheet(ui: Ui)`
-- `daomaiui/theme/style_sheet.tg` — `dss_styled()`
-- `daomaiui/theme/style_sheet.tg` — `dss_text_in(ui: Ui, x: int, y: int, w: int, h: int, s: str, font: int, color: int, align: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_toggle(ui: Ui, label: str, cls: str, on: bool)`
-- `daomaiui/theme/style_sheet.tg` — `dss_use(cs: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_value(cs: int, field: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_var_or(name: str, fallback: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_var(name: str)`
-- `daomaiui/theme/style_sheet.tg` — `dss_warning_count()`
-- `daomaiui/theme/style_sheet.tg` — `dss_warning(i: int)`
-- `daomaiui/theme/style_sheet.tg` — `dss_widget(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `flush(self)`
-- `daomaiui/theme/style_sheet.tg` — `load(self, text: str)`
-- `daomaiui/theme/style_sheet.tg` — `lookup(self, th: int, cls: str, clsh: int, idh: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `memo(self, s: str)`
-- `daomaiui/theme/style_sheet.tg` — `scope_pop(self)`
-- `daomaiui/theme/style_sheet.tg` — `scope_push(self, th: int, cls: str, idh: int, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `select(self, now: int, wid: int, th: int, cls: str, clsh: int, label: str, state: int)`
-- `daomaiui/theme/style_sheet.tg` — `set_content(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/theme/style_sheet.tg` — `sweep(self)`
-- `daomaiui/theme/style_sheet.tg` — `tick(self, frame: int)`
-- `daomaiui/theme/style_sheet.tg` — `var_color(self, vh: int)`
+- `daomaiui/theme/style_sheet_motion.tg` — `box_pop(self)`
+- `daomaiui/theme/style_sheet_motion.tg` — `box_push(self, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int)`
+- `daomaiui/theme/style_sheet_cache.tg` — `clear(self)`
+- `daomaiui/theme/style_sheet_matching.tg` — `compute(self, th: int, cls: str, idh: int, state: int)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_begin(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_bg_or(fallback: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_box_begin(ui: Ui, x: int, y: int, w: int, h: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_box_end(ui: Ui)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_box_fx(ui: Ui, x: int, y: int, w: int, h: int)`
+- `daomaiui/theme/style_sheet_widgets.tg` — `dss_button(ui: Ui, label: str, cls: str)`
+- `daomaiui/theme/style_sheet_widgets.tg` — `dss_card_begin(ui: Ui, label: str, cls: str, w_pt: int)`
+- `daomaiui/theme/style_sheet_widgets.tg` — `dss_card_end(ui: Ui)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_clear()`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_color_or(fallback: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_color(ui: Ui)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_computed_count()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_computed(type_name: str, cls: str, id_name: str, state: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_content_h()`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_content_text(ui: Ui, s: str, font: int, color: int, align: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_content_w()`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_content_x()`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_content_y()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_error_count()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_error(i: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_fit_h(ui: Ui, content_h: int, default_h: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_fit_w(ui: Ui, content_w: int, default_w: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_font_or(ui: Ui, fallback: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_font(ui: Ui)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_get(field: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_is_set(field: int)`
+- `daomaiui/theme/style_sheet_widgets.tg` — `dss_label(ui: Ui, text: str, cls: str)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_len(ui: Ui, field: int, ref: int)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_load(text: str)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_moving()`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_outer_h(ui: Ui, content_h: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_outer_w(ui: Ui, content_w: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_part_fx(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_part(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_pool_size()`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_px(ui: Ui, field: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_radius_px(ui: Ui, w: int, h: int)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_record_clear()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_record_types(on: bool)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_recorded_types()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_recording()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_rule_count()`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_scope_begin(type_name: str, cls: str, label: str, state: int)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_scope_end()`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_size_or(ui: Ui, field: int, default_px: int)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_state(ui: Ui, wid: int, checked: bool)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_style_from_sheet(ui: Ui)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_styled()`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_text_in(ui: Ui, x: int, y: int, w: int, h: int, s: str, font: int, color: int, align: int)`
+- `daomaiui/theme/style_sheet_widgets.tg` — `dss_toggle(ui: Ui, label: str, cls: str, on: bool)`
+- `daomaiui/theme/style_sheet_cascade.tg` — `dss_use(cs: int, state: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_value(cs: int, field: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_var_or(name: str, fallback: int)`
+- `daomaiui/theme/style_sheet_values.tg` — `dss_var(name: str)`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_warning_count()`
+- `daomaiui/theme/style_sheet_session.tg` — `dss_warning(i: int)`
+- `daomaiui/theme/style_sheet_boxes.tg` — `dss_widget(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int)`
+- `daomaiui/theme/style_sheet_cache.tg` — `flush(self)`
+- `daomaiui/theme/style_sheet_parse_rules.tg` — `load(self, text: str)`
+- `daomaiui/theme/style_sheet_matching.tg` — `lookup(self, th: int, cls: str, clsh: int, idh: int, state: int)`
+- `daomaiui/theme/style_sheet_cache.tg` — `memo(self, s: str)`
+- `daomaiui/theme/style_sheet_matching.tg` — `scope_pop(self)`
+- `daomaiui/theme/style_sheet_matching.tg` — `scope_push(self, th: int, cls: str, idh: int, state: int)`
+- `daomaiui/theme/style_sheet_motion.tg` — `select(self, now: int, wid: int, th: int, cls: str, clsh: int, label: str, state: int)`
+- `daomaiui/theme/style_sheet_motion.tg` — `set_content(self, x: int, y: int, w: int, h: int)`
+- `daomaiui/theme/style_sheet_motion.tg` — `sweep(self)`
+- `daomaiui/theme/style_sheet_motion.tg` — `tick(self, frame: int)`
+- `daomaiui/theme/style_sheet_parse_values.tg` — `var_color(self, vh: int)`
 - `daomaiui/theme/style.tg` — `set_dark(self)`
 - `daomaiui/theme/style.tg` — `set_font(self, font_id: int, font_pt: int)`
 - `daomaiui/theme/style.tg` — `set_fonts_px(self, font_id: int, bold_id: int, body_pt: int)`
