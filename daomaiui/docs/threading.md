@@ -40,7 +40,7 @@ dui_post_repaint(q, hwnd)                                # just run a frame
 A command is four integers `(kind, a, b, c)`:
 
 * `kind` below `DUI_CMDQ_USER` (1000): a contract event (`DUI_EV_*`, see
-  `core/types.tg`) or `DUI_CMDQ_TEXT_CP` / `DUI_CMDQ_REPAINT`. `poll` moves it
+  `core/types_input.tg`) or `DUI_CMDQ_TEXT_CP` / `DUI_CMDQ_REPAINT`. `poll` moves it
   into the `UiInput` of the frame, in order, and returns so a frame runs.
 * `kind` `DUI_CMDQ_USER` and above: yours. `poll` returns as soon as one is
   at the head of the queue and delivers nothing behind it until the UI thread

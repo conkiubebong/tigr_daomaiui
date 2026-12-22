@@ -111,11 +111,18 @@ display is available.
 - `daomaiui/containers/status_bar.tg`
 - `daomaiui/containers/stretch.tg`
 - `daomaiui/containers/tabs.tg`
+- `daomaiui/containers/tabs_helpers.tg`
+- `daomaiui/containers/tabs_pages.tg`
+- `daomaiui/containers/tabs_paint.tg`
+- `daomaiui/containers/tabs_strip.tg`
 - `daomaiui/containers/tool_bar.tg`
 - `daomaiui/containers/tool_box.tg`
 - `daomaiui/containers/track_stretch.tg`
 - `daomaiui/core/context.tg`
 - `daomaiui/core/types.tg`
+- `daomaiui/core/types_draw_list.tg`
+- `daomaiui/core/types_input.tg`
+- `daomaiui/core/types_output.tg`
 - `daomaiui/core/ui_animation.tg`
 - `daomaiui/core/ui_buttons.tg`
 - `daomaiui/core/ui_constants.tg`
@@ -299,9 +306,9 @@ display is available.
 - `daomaiui/kit/text_field.tg`
 - `daomaiui/kit/tile.tg`
 - `daomaiui/kit/toast.tg`
+- `daomaiui/platform/cmd_queue.tg`
 - `daomaiui/platform/linux_x11.tg`
 - `daomaiui/platform/macos.tg`
-- `daomaiui/platform/cmd_queue.tg`
 - `daomaiui/platform/win32.tg`
 - `daomaiui/platform/win32_api.tg`
 - `daomaiui/platform/win32_constants.tg`
@@ -324,7 +331,12 @@ display is available.
 - `daomaiui/render/effects_timeline.tg`
 - `daomaiui/render/effects_transform.tg`
 - `daomaiui/render/images.tg`
+- `daomaiui/render/images_draw.tg`
 - `daomaiui/render/images_png.tg`
+- `daomaiui/render/images_pool.tg`
+- `daomaiui/render/images_sampler.tg`
+- `daomaiui/render/images_span.tg`
+- `daomaiui/render/images_store.tg`
 - `daomaiui/render/paint.tg`
 - `daomaiui/render/paint_color.tg`
 - `daomaiui/render/paint_constants.tg`
@@ -350,11 +362,28 @@ display is available.
 - `daomaiui/text/edit_buffer.tg`
 - `daomaiui/text/font_bitmap.tg`
 - `daomaiui/text/font_registry.tg`
+- `daomaiui/text/font_registry_constants.tg`
+- `daomaiui/text/font_registry_face_ops.tg`
+- `daomaiui/text/font_registry_faces.tg`
+- `daomaiui/text/font_registry_family.tg`
+- `daomaiui/text/font_registry_family_text.tg`
+- `daomaiui/text/font_registry_state.tg`
+- `daomaiui/text/font_registry_text.tg`
 - `daomaiui/text/font_size.tg`
 - `daomaiui/text/glyph_cache.tg`
+- `daomaiui/text/glyph_cache_entries.tg`
+- `daomaiui/text/glyph_cache_face.tg`
+- `daomaiui/text/glyph_cache_metrics.tg`
+- `daomaiui/text/glyph_cache_raster.tg`
+- `daomaiui/text/glyph_cache_text.tg`
 - `daomaiui/text/labels.tg`
 - `daomaiui/text/layout.tg`
 - `daomaiui/text/true_type.tg`
+- `daomaiui/text/true_type_constants.tg`
+- `daomaiui/text/true_type_font.tg`
+- `daomaiui/text/true_type_load.tg`
+- `daomaiui/text/true_type_lookup.tg`
+- `daomaiui/text/true_type_outline.tg`
 - `daomaiui/theme/style.tg`
 - `daomaiui/theme/style_sheet.tg`
 - `daomaiui/theme/style_sheet_boxes.tg`
@@ -379,6 +408,10 @@ display is available.
 - `daomaiui/theme/style_sheet_widgets.tg`
 - `daomaiui/theme/viewphone.tg`
 - `daomaiui/theme/widgets.tg`
+- `daomaiui/theme/widgets_controls.tg`
+- `daomaiui/theme/widgets_overlays.tg`
+- `daomaiui/theme/widgets_sheet.tg`
+- `daomaiui/theme/widgets_text_edit.tg`
 - `daomaiui/view.tg`
 - `daomaiui/views/_shared/abs.tg`
 - `daomaiui/views/_shared/anchor_row.tg`
@@ -475,6 +508,16 @@ display is available.
 - `daomaiui/web/enhance.tg`
 - `daomaiui/web/router.tg`
 - `daomaiui/web/server.tg`
+- `daomaiui/web/server_assets.tg`
+- `daomaiui/web/server_content.tg`
+- `daomaiui/web/server_data.tg`
+- `daomaiui/web/server_fields.tg`
+- `daomaiui/web/server_forms.tg`
+- `daomaiui/web/server_markup.tg`
+- `daomaiui/web/server_overlays.tg`
+- `daomaiui/web/server_runtime.tg`
+- `daomaiui/web/server_settings.tg`
+- `daomaiui/web/server_styling.tg`
 - `daomaiui/web/state.tg`
 - `daomaiui/widgets/_shared/abs.tg`
 - `daomaiui/widgets/_shared/arrow_glyph.tg`
@@ -621,15 +664,15 @@ display is available.
 - `daomaiui/containers/status_bar.tg` — `dct_status_section(ui: Ui, text: str, min_w_pt: int)`
 - `daomaiui/containers/status_bar.tg` — `dct_status_show(ui: Ui, label: str, message: str, ms: int)`
 - `daomaiui/containers/stretch.tg` — `dct_stretch(ui: Ui, weight: int)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_added(ui: Ui)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_bar(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, cls: str)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_closed(ui: Ui)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_moved_from(ui: Ui)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_moved_to(ui: Ui)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_page_begin(ui: Ui, label: str, h_pt: int, cls: str)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_page_end(ui: Ui)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_widget_begin(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, position: int, w_pt: int, h_pt: int, cls: str)`
-- `daomaiui/containers/tabs.tg` — `dct_tab_widget_end(ui: Ui)`
+- `d` — `dct_tab_added(ui: Ui)`
+- `d` — `dct_tab_bar(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, cls: str)`
+- `d` — `dct_tab_closed(ui: Ui)`
+- `d` — `dct_tab_moved_from(ui: Ui)`
+- `d` — `dct_tab_moved_to(ui: Ui)`
+- `d` — `dct_tab_page_begin(ui: Ui, label: str, h_pt: int, cls: str)`
+- `d` — `dct_tab_page_end(ui: Ui)`
+- `d` — `dct_tab_widget_begin(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, position: int, w_pt: int, h_pt: int, cls: str)`
+- `d` — `dct_tab_widget_end(ui: Ui)`
 - `daomaiui/containers/tool_bar.tg` — `dct_tool_bar_begin(ui: Ui, label: str, cls: str)`
 - `daomaiui/containers/tool_bar.tg` — `dct_tool_bar_end(ui: Ui)`
 - `daomaiui/containers/tool_bar.tg` — `dct_tool_bar_overflows(ui: Ui, label: str)`
@@ -792,70 +835,70 @@ display is available.
 - `daomaiui/core/ui_layout.tg` — `wrap_fit(self, w: int)`
 - `daomaiui/core/ui_transform.tg` — `xform_pop(self)`
 - `daomaiui/core/ui_transform.tg` — `xform_push(self, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int)`
-- `daomaiui/core/types.tg` — `arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
-- `daomaiui/core/types.tg` — `clear(self)`
-- `daomaiui/core/types.tg` — `clip(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/types.tg` — `color(self, i: int)`
-- `daomaiui/core/types.tg` — `count(self)`
-- `daomaiui/core/types.tg` — `ellipse(self, x: int, y: int, w: int, h: int, width: int, color: int, grad: int)`
-- `daomaiui/core/types.tg` — `ext_at(self)`
-- `daomaiui/core/types.tg` — `ext_push(self, v: int)`
-- `daomaiui/core/types.tg` — `fade_range(self, start: int, end: int, alpha_permille: int)`
-- `daomaiui/core/types.tg` — `frame_done(self)`
-- `daomaiui/core/types.tg` — `gradient_stops(self, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int])`
-- `daomaiui/core/types.tg` — `gradient(self, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int)`
-- `daomaiui/core/types.tg` — `h(self, i: int)`
-- `daomaiui/core/types.tg` — `image_ex(self, x: int, y: int, w: int, h: int, image: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int)`
-- `daomaiui/core/types.tg` — `image(self, x: int, y: int, w: int, h: int, tint: int, image: int)`
-- `daomaiui/core/types.tg` — `ime_commit(self, s: str)`
-- `daomaiui/core/types.tg` — `ime_preedit(self, s: str, sel_start: int, sel_end: int)`
-- `daomaiui/core/types.tg` — `key(self, key: int, down: bool)`
-- `daomaiui/core/types.tg` — `kind(self, i: int)`
-- `daomaiui/core/types.tg` — `line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
-- `daomaiui/core/types.tg` — `p1(self, i: int)`
-- `daomaiui/core/types.tg` — `p2(self, i: int)`
-- `daomaiui/core/types.tg` — `path(self, xs: list[int], ys: list[int], width: int, flags: int, color: int)`
-- `daomaiui/core/types.tg` — `pointer_button(self, button: int, down: bool)`
-- `daomaiui/core/types.tg` — `pointer_leave(self)`
-- `daomaiui/core/types.tg` — `pointer_move(self, x: int, y: int)`
-- `daomaiui/core/types.tg` — `push_event(self, kind: int, a: int, b: int, c: int)`
-- `daomaiui/core/types.tg` — `push(self, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
-- `daomaiui/core/types.tg` — `rect_stroke(self, x: int, y: int, w: int, h: int, color: int, radius: int, width: int)`
-- `daomaiui/core/types.tg` — `rect(self, x: int, y: int, w: int, h: int, color: int, radius: int)`
-- `daomaiui/core/types.tg` — `request_copy(self, text: str)`
-- `daomaiui/core/types.tg` — `request_paste(self)`
-- `daomaiui/core/types.tg` — `request_repaint(self, after_ms: int)`
-- `daomaiui/core/types.tg` — `reset(self, wid: int, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/types.tg` — `reset(self)`
-- `daomaiui/core/types.tg` — `rrect_stroke(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int, grad: int)`
-- `daomaiui/core/types.tg` — `rrect(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int, grad: int)`
-- `daomaiui/core/types.tg` — `same_as(self, cmds: list[int], strs: list[str], ext: list[int])`
-- `daomaiui/core/types.tg` — `set_buttons(self, secondary_clicked: bool, middle_clicked: bool, press_began: bool, released: bool)`
-- `daomaiui/core/types.tg` — `set_changed(self, changed: bool)`
-- `daomaiui/core/types.tg` — `set_cursor(self, cursor: int)`
-- `daomaiui/core/types.tg` — `set_drag(self, started: bool, released: bool, dx: int, dy: int, total_x: int, total_y: int)`
-- `daomaiui/core/types.tg` — `set_enabled(self, enabled: bool)`
-- `daomaiui/core/types.tg` — `set_focus_change(self, gained: bool, lost: bool)`
-- `daomaiui/core/types.tg` — `set_gesture(self, double_clicked: bool, dragged: bool)`
-- `daomaiui/core/types.tg` — `set_ime(self, x: int, y: int, w: int, h: int)`
-- `daomaiui/core/types.tg` — `set_pointer(self, contains_pointer: bool, rel_x: int, rel_y: int)`
-- `daomaiui/core/types.tg` — `set_state(self, hovered: bool, pressed: bool, clicked: bool, focused: bool)`
-- `daomaiui/core/types.tg` — `set_submitted(self, submitted: bool)`
-- `daomaiui/core/types.tg` — `set_wants(self, pointer: bool, keyboard: bool)`
-- `daomaiui/core/types.tg` — `shadow(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, flags: int)`
-- `daomaiui/core/types.tg` — `size(self)`
-- `daomaiui/core/types.tg` — `sort_segments(self, segs: list[int])`
-- `daomaiui/core/types.tg` — `sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
-- `daomaiui/core/types.tg` — `text_of(self, i: int)`
-- `daomaiui/core/types.tg` — `text(self, s: str)`
-- `daomaiui/core/types.tg` — `text(self, x: int, y: int, w: int, h: int, color: int, s: str, font: int)`
-- `daomaiui/core/types.tg` — `touch_down(self, touch_id: int, x: int, y: int)`
-- `daomaiui/core/types.tg` — `touch_move(self, touch_id: int, x: int, y: int)`
-- `daomaiui/core/types.tg` — `touch_up(self, touch_id: int, x: int, y: int)`
-- `daomaiui/core/types.tg` — `w(self, i: int)`
-- `daomaiui/core/types.tg` — `wheel(self, dx: int, dy: int)`
-- `daomaiui/core/types.tg` — `x(self, i: int)`
-- `daomaiui/core/types.tg` — `y(self, i: int)`
+- `d` — `arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int)`
+- `d` — `clear(self)`
+- `d` — `clip(self, x: int, y: int, w: int, h: int)`
+- `d` — `color(self, i: int)`
+- `d` — `count(self)`
+- `d` — `ellipse(self, x: int, y: int, w: int, h: int, width: int, color: int, grad: int)`
+- `d` — `ext_at(self)`
+- `d` — `ext_push(self, v: int)`
+- `d` — `fade_range(self, start: int, end: int, alpha_permille: int)`
+- `d` — `frame_done(self)`
+- `d` — `gradient_stops(self, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int])`
+- `d` — `gradient(self, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int)`
+- `d` — `h(self, i: int)`
+- `d` — `image_ex(self, x: int, y: int, w: int, h: int, image: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int)`
+- `d` — `image(self, x: int, y: int, w: int, h: int, tint: int, image: int)`
+- `d` — `ime_commit(self, s: str)`
+- `d` — `ime_preedit(self, s: str, sel_start: int, sel_end: int)`
+- `d` — `key(self, key: int, down: bool)`
+- `d` — `kind(self, i: int)`
+- `d` — `line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int)`
+- `d` — `p1(self, i: int)`
+- `d` — `p2(self, i: int)`
+- `d` — `path(self, xs: list[int], ys: list[int], width: int, flags: int, color: int)`
+- `d` — `pointer_button(self, button: int, down: bool)`
+- `d` — `pointer_leave(self)`
+- `d` — `pointer_move(self, x: int, y: int)`
+- `d` — `push_event(self, kind: int, a: int, b: int, c: int)`
+- `d` — `push(self, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int)`
+- `d` — `rect_stroke(self, x: int, y: int, w: int, h: int, color: int, radius: int, width: int)`
+- `d` — `rect(self, x: int, y: int, w: int, h: int, color: int, radius: int)`
+- `d` — `request_copy(self, text: str)`
+- `d` — `request_paste(self)`
+- `d` — `request_repaint(self, after_ms: int)`
+- `d` — `reset(self, wid: int, x: int, y: int, w: int, h: int)`
+- `d` — `reset(self)`
+- `d` — `rrect_stroke(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int, grad: int)`
+- `d` — `rrect(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int, grad: int)`
+- `d` — `same_as(self, cmds: list[int], strs: list[str], ext: list[int])`
+- `d` — `set_buttons(self, secondary_clicked: bool, middle_clicked: bool, press_began: bool, released: bool)`
+- `d` — `set_changed(self, changed: bool)`
+- `d` — `set_cursor(self, cursor: int)`
+- `d` — `set_drag(self, started: bool, released: bool, dx: int, dy: int, total_x: int, total_y: int)`
+- `d` — `set_enabled(self, enabled: bool)`
+- `d` — `set_focus_change(self, gained: bool, lost: bool)`
+- `d` — `set_gesture(self, double_clicked: bool, dragged: bool)`
+- `d` — `set_ime(self, x: int, y: int, w: int, h: int)`
+- `d` — `set_pointer(self, contains_pointer: bool, rel_x: int, rel_y: int)`
+- `d` — `set_state(self, hovered: bool, pressed: bool, clicked: bool, focused: bool)`
+- `d` — `set_submitted(self, submitted: bool)`
+- `d` — `set_wants(self, pointer: bool, keyboard: bool)`
+- `d` — `shadow(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, flags: int)`
+- `d` — `size(self)`
+- `d` — `sort_segments(self, segs: list[int])`
+- `d` — `sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int)`
+- `d` — `text_of(self, i: int)`
+- `daomaiui/core/types_draw_list.tg` — `text(self, s: str)`
+- `daomaiui/core/types_draw_list.tg` — `text(self, x: int, y: int, w: int, h: int, color: int, s: str, font: int)`
+- `d` — `touch_down(self, touch_id: int, x: int, y: int)`
+- `d` — `touch_move(self, touch_id: int, x: int, y: int)`
+- `d` — `touch_up(self, touch_id: int, x: int, y: int)`
+- `d` — `w(self, i: int)`
+- `d` — `wheel(self, dx: int, dy: int)`
+- `d` — `x(self, i: int)`
+- `d` — `y(self, i: int)`
 - `daomaiui/dialogs/about.tg` — `ddl_about_open(ui: Ui, id: str)`
 - `daomaiui/dialogs/about.tg` — `ddl_about(ui: Ui, id: str, name: str, version: str, text: str, links: list[str], icon_image: int, cls: str = "")`
 - `daomaiui/dialogs/color.tg` — `ddl_color_basic(i: int)`
@@ -1386,26 +1429,26 @@ display is available.
 - `daomaiui/render/effects_state.tg` — `tl_value(self, tl: int, track: int, t: int, default: int, color: bool)`
 - `daomaiui/render/effects_state.tg` — `tl_wait(self, ms: int)`
 - `daomaiui/render/effects_state.tg` — `trans(self, now: int, rid: int, target: int, dur: int, ease: int, delay: int, color: bool, first: int, use_first: bool)`
-- `daomaiui/render/images.tg` — `compact(self)`
-- `daomaiui/render/images.tg` — `count(self)`
-- `daomaiui/render/images.tg` — `dui_image_pixels(w: int, h: int, color: int)`
-- `daomaiui/render/images.tg` — `dui_img_draw(pt: DuiPainter, pix: list[int], src: list[int], m: DuiImgMap, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int)`
-- `daomaiui/render/images.tg` — `dui_img_map_setup(m: DuiImgMap, images: UiImages, slot: int, dx: int, dy: int, dw: int, dh: int, sx: int, sy: int, sw: int, sh: int, tint: int, mode: int)`
-- `daomaiui/render/images.tg` — `dui_img_span(pix: list[int], w: int, src: list[int], m: DuiImgMap, y: int, x0: int, x1: int, cov: int)`
-- `daomaiui/render/images.tg` — `free(self, image: int)`
-- `daomaiui/render/images.tg` — `height(self, image: int)`
-- `daomaiui/render/images.tg` — `is_opaque(self, image: int)`
-- `daomaiui/render/images.tg` — `offset(self, image: int)`
-- `daomaiui/render/images.tg` — `pixel(self, image: int, x: int, y: int)`
-- `daomaiui/render/images.tg` — `register(self, w: int, h: int, pixels: list[int])`
-- `daomaiui/render/images.tg` — `slot_of(self, image: int)`
-- `daomaiui/render/images.tg` — `stamp(self, draw: UiDrawList)`
-- `daomaiui/render/images.tg` — `touch(self, image: int, opaque: bool)`
-- `daomaiui/render/images.tg` — `update_bgra(self, image: int, w: int, h: int, data: list[u8], stride: int)`
-- `daomaiui/render/images.tg` — `update_opaque(self, image: int, w: int, h: int, pixels: list[int])`
-- `daomaiui/render/images.tg` — `update(self, image: int, w: int, h: int, pixels: list[int])`
-- `daomaiui/render/images.tg` — `version(self, image: int)`
-- `daomaiui/render/images.tg` — `width(self, image: int)`
+- `d` — `compact(self)`
+- `d` — `count(self)`
+- `d` — `dui_image_pixels(w: int, h: int, color: int)`
+- `d` — `dui_img_draw(pt: DuiPainter, pix: list[int], src: list[int], m: DuiImgMap, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int)`
+- `d` — `dui_img_map_setup(m: DuiImgMap, images: UiImages, slot: int, dx: int, dy: int, dw: int, dh: int, sx: int, sy: int, sw: int, sh: int, tint: int, mode: int)`
+- `d` — `dui_img_span(pix: list[int], w: int, src: list[int], m: DuiImgMap, y: int, x0: int, x1: int, cov: int)`
+- `d` — `free(self, image: int)`
+- `d` — `height(self, image: int)`
+- `d` — `is_opaque(self, image: int)`
+- `d` — `offset(self, image: int)`
+- `d` — `pixel(self, image: int, x: int, y: int)`
+- `d` — `register(self, w: int, h: int, pixels: list[int])`
+- `d` — `slot_of(self, image: int)`
+- `d` — `stamp(self, draw: UiDrawList)`
+- `d` — `touch(self, image: int, opaque: bool)`
+- `d` — `update_bgra(self, image: int, w: int, h: int, data: list[u8], stride: int)`
+- `d` — `update_opaque(self, image: int, w: int, h: int, pixels: list[int])`
+- `d` — `update(self, image: int, w: int, h: int, pixels: list[int])`
+- `d` — `version(self, image: int)`
+- `d` — `width(self, image: int)`
 - `daomaiui/render/paint_color.tg` — `dui_color_fade(color: int, permille: int)`
 - `daomaiui/render/paint_color.tg` — `dui_color_mix(c0: int, c1: int, t: int)`
 - `daomaiui/render/paint_color.tg` — `dui_color_over(dst: int, src: int)`
@@ -1505,40 +1548,40 @@ display is available.
 - `daomaiui/text/edit_buffer.tg` — `text_input(self, s: str)`
 - `daomaiui/text/edit_buffer.tg` — `undo(self)`
 - `daomaiui/text/font_bitmap.tg` — `dui_font5x7_columns()`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_ascent(font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_count()`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_descent(font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_draw_text(pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, y: int, s: str, font: int, color: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_handle(font_id: int, font_pt: int, scale_permille: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_has(font_id: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_line_height(font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_load_bytes(data: list[int])`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_load_file(path: str)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_size_px(font_pt: int, scale_permille: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_text_advance(s: str, font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_text_advance_64(s: str, font: int)`
+- `d` — `dui_fonts_ascent(font: int)`
+- `d` — `dui_fonts_count()`
+- `d` — `dui_fonts_descent(font: int)`
+- `d` — `dui_fonts_draw_text(pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, y: int, s: str, font: int, color: int)`
+- `d` — `dui_fonts_handle(font_id: int, font_pt: int, scale_permille: int)`
+- `d` — `dui_fonts_has(font_id: int)`
+- `d` — `dui_fonts_line_height(font: int)`
+- `d` — `dui_fonts_load_bytes(data: list[int])`
+- `d` — `dui_fonts_load_file(path: str)`
+- `d` — `dui_fonts_size_px(font_pt: int, scale_permille: int)`
+- `d` — `dui_fonts_text_advance(s: str, font: int)`
+- `d` — `dui_fonts_text_advance_64(s: str, font: int)`
 - `daomaiui/text/font_size.tg` — `dui_font_resize_64(font: int, size_64: int)`
 - `daomaiui/text/font_size.tg` — `dui_font_size_64(font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_text_fit(s: str, font: int, max_w: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_text_height(font: int)`
-- `daomaiui/text/font_registry.tg` — `dui_fonts_text_index_at(s: str, font: int, x: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_ascent(fc: DuiFace, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_descent(fc: DuiFace, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_line_height(fc: DuiFace, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_load_file(path: str)`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_load(data: list[int])`
-- `daomaiui/text/glyph_cache.tg` — `dui_face_ok(fc: DuiFace)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_advance_fx(fc: DuiFace, e: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_coverage_sum(fc: DuiFace, e: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_coverage(fc: DuiFace, e: int, x: int, y: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_draw_text(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, baseline: int, s: str, px: int, color: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_get(fc: DuiFace, gid: int, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_height(fc: DuiFace, e: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_left(fc: DuiFace, e: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_measure_text_fx(fc: DuiFace, s: str, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_measure_text(fc: DuiFace, s: str, px: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_top(fc: DuiFace, e: int)`
-- `daomaiui/text/glyph_cache.tg` — `dui_glyph_width(fc: DuiFace, e: int)`
+- `d` — `dui_fonts_text_fit(s: str, font: int, max_w: int)`
+- `d` — `dui_fonts_text_height(font: int)`
+- `d` — `dui_fonts_text_index_at(s: str, font: int, x: int)`
+- `d` — `dui_face_ascent(fc: DuiFace, px: int)`
+- `d` — `dui_face_descent(fc: DuiFace, px: int)`
+- `d` — `dui_face_line_height(fc: DuiFace, px: int)`
+- `d` — `dui_face_load_file(path: str)`
+- `d` — `dui_face_load(data: list[int])`
+- `d` — `dui_face_ok(fc: DuiFace)`
+- `d` — `dui_glyph_advance_fx(fc: DuiFace, e: int)`
+- `d` — `dui_glyph_coverage_sum(fc: DuiFace, e: int)`
+- `d` — `dui_glyph_coverage(fc: DuiFace, e: int, x: int, y: int)`
+- `d` — `dui_glyph_draw_text(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, baseline: int, s: str, px: int, color: int)`
+- `d` — `dui_glyph_get(fc: DuiFace, gid: int, px: int)`
+- `d` — `dui_glyph_height(fc: DuiFace, e: int)`
+- `d` — `dui_glyph_left(fc: DuiFace, e: int)`
+- `d` — `dui_glyph_measure_text_fx(fc: DuiFace, s: str, px: int)`
+- `d` — `dui_glyph_measure_text(fc: DuiFace, s: str, px: int)`
+- `d` — `dui_glyph_top(fc: DuiFace, e: int)`
+- `d` — `dui_glyph_width(fc: DuiFace, e: int)`
 - `daomaiui/text/labels.tg` — `dui_builtin_font(font_pt: int, scale_permille: int)`
 - `daomaiui/text/labels.tg` — `dui_builtin_scale(font: int)`
 - `daomaiui/text/labels.tg` — `dui_font_handle(font_id: int, size_px: int)`
@@ -1560,17 +1603,17 @@ display is available.
 - `daomaiui/text/layout.tg` — `dui_text_ellipsis(s: str, font: int, max_w: int)`
 - `daomaiui/text/layout.tg` — `dui_text_split_lines(s: str)`
 - `daomaiui/text/layout.tg` — `dui_text_wrap(s: str, font: int, max_w: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_advance(f: TtfFont, gid: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_contour_count(out: TtfOutline)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_error_text(err: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_glyph_index(f: TtfFont, cp: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_kern(f: TtfFont, left: int, right: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_left_bearing(f: TtfFont, gid: int)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_load_file(path: str)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_load(data: list[int])`
-- `daomaiui/text/true_type.tg` — `dui_ttf_outline(f: TtfFont, gid: int, out: TtfOutline)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_point_count(out: TtfOutline)`
-- `daomaiui/text/true_type.tg` — `dui_ttf_text_advance(f: TtfFont, s: str)`
+- `d` — `dui_ttf_advance(f: TtfFont, gid: int)`
+- `d` — `dui_ttf_contour_count(out: TtfOutline)`
+- `d` — `dui_ttf_error_text(err: int)`
+- `d` — `dui_ttf_glyph_index(f: TtfFont, cp: int)`
+- `d` — `dui_ttf_kern(f: TtfFont, left: int, right: int)`
+- `d` — `dui_ttf_left_bearing(f: TtfFont, gid: int)`
+- `d` — `dui_ttf_load_file(path: str)`
+- `d` — `dui_ttf_load(data: list[int])`
+- `d` — `dui_ttf_outline(f: TtfFont, gid: int, out: TtfOutline)`
+- `d` — `dui_ttf_point_count(out: TtfOutline)`
+- `d` — `dui_ttf_text_advance(f: TtfFont, s: str)`
 - `daomaiui/theme/style_sheet_motion.tg` — `box_pop(self)`
 - `daomaiui/theme/style_sheet_motion.tg` — `box_push(self, a: int, b: int, c: int, d: int, e: int, f: int, g: int, h: int, i: int, j: int, k: int, l: int)`
 - `daomaiui/theme/style_sheet_cache.tg` — `clear(self)`
@@ -1653,28 +1696,28 @@ display is available.
 - `daomaiui/theme/viewphone.tg` — `dui_viewphone_palette_dark()`
 - `daomaiui/theme/viewphone.tg` — `dui_viewphone_palette_light()`
 - `daomaiui/theme/viewphone.tg` — `dui_viewphone_style(p: ViewphonePalette)`
-- `daomaiui/theme/widgets.tg` — `dsh_begin_popup(ui: Ui, name: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_begin_scroll(ui: Ui, label: str, w_pt: int, h_pt: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_button(ui: Ui, label: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_checkbox(ui: Ui, label: str, checked: bool, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_collapsing(ui: Ui, label: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_combo(ui: Ui, label: str, current: int, items: list[str], cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_end_popup(ui: Ui)`
-- `daomaiui/theme/widgets.tg` — `dsh_end_scroll(ui: Ui, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_label(ui: Ui, text: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_progress(ui: Ui, value: int, total: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_radio(ui: Ui, label: str, current: int, value: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_selectable(ui: Ui, label: str, selected: bool, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_separator(ui: Ui, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_slider(ui: Ui, label: str, value: int, lo: int, hi: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_small_button(ui: Ui, label: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_text_button(ui: Ui, label: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_text_edit_ex(ui: Ui, label: str, text: str, hint: str, lead_pt: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_text_edit(ui: Ui, label: str, text: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_tooltip_after(ui: Ui, text: str, delay_ms: int, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dsh_tooltip(ui: Ui, text: str, cls: str = "")`
-- `daomaiui/theme/widgets.tg` — `dui_all_sheets(dark: bool = False)`
-- `daomaiui/theme/widgets.tg` — `dui_sheet(dark: bool = False)`
+- `d` — `dsh_begin_popup(ui: Ui, name: str, cls: str = "")`
+- `d` — `dsh_begin_scroll(ui: Ui, label: str, w_pt: int, h_pt: int, cls: str = "")`
+- `d` — `dsh_button(ui: Ui, label: str, cls: str = "")`
+- `d` — `dsh_checkbox(ui: Ui, label: str, checked: bool, cls: str = "")`
+- `d` — `dsh_collapsing(ui: Ui, label: str, cls: str = "")`
+- `d` — `dsh_combo(ui: Ui, label: str, current: int, items: list[str], cls: str = "")`
+- `d` — `dsh_end_popup(ui: Ui)`
+- `d` — `dsh_end_scroll(ui: Ui, cls: str = "")`
+- `d` — `dsh_label(ui: Ui, text: str, cls: str = "")`
+- `d` — `dsh_progress(ui: Ui, value: int, total: int, cls: str = "")`
+- `d` — `dsh_radio(ui: Ui, label: str, current: int, value: int, cls: str = "")`
+- `d` — `dsh_selectable(ui: Ui, label: str, selected: bool, cls: str = "")`
+- `d` — `dsh_separator(ui: Ui, cls: str = "")`
+- `d` — `dsh_slider(ui: Ui, label: str, value: int, lo: int, hi: int, cls: str = "")`
+- `d` — `dsh_small_button(ui: Ui, label: str, cls: str = "")`
+- `d` — `dsh_text_button(ui: Ui, label: str, cls: str = "")`
+- `d` — `dsh_text_edit_ex(ui: Ui, label: str, text: str, hint: str, lead_pt: int, cls: str = "")`
+- `d` — `dsh_text_edit(ui: Ui, label: str, text: str, cls: str = "")`
+- `d` — `dsh_tooltip_after(ui: Ui, text: str, delay_ms: int, cls: str = "")`
+- `d` — `dsh_tooltip(ui: Ui, text: str, cls: str = "")`
+- `d` — `dui_all_sheets(dark: bool = False)`
+- `d` — `dui_sheet(dark: bool = False)`
 - `daomaiui/views/cells.tg` — `dvw_cell_check(ui: Ui, v: DvwView, on: bool)`
 - `daomaiui/views/cells.tg` — `dvw_cell_icon(ui: Ui, v: DvwView, text: str, color: int, image: int)`
 - `daomaiui/views/cells.tg` — `dvw_cell_number(ui: Ui, v: DvwView, s: str)`
@@ -1910,6 +1953,7 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/_shared/key.tg` → `daomaiui.core.context`
 - `daomaiui/containers/_shared/key.tg` → `daomaiui.core.types`
 - `daomaiui/containers/_shared/lay.tg` → `daomaiui.core.context`
+- `daomaiui/containers/_shared/line.tg` → `daomaiui.core.context`
 - `daomaiui/containers/_shared/line_begin.tg` → `daomaiui.containers._shared.bottom`
 - `daomaiui/containers/_shared/line_begin.tg` → `daomaiui.containers._shared.lay`
 - `daomaiui/containers/_shared/line_begin.tg` → `daomaiui.containers._shared.push`
@@ -1929,7 +1973,6 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/_shared/line_share.tg` → `daomaiui.containers._shared.s`
 - `daomaiui/containers/_shared/line_share.tg` → `daomaiui.containers.shared_state`
 - `daomaiui/containers/_shared/line_share.tg` → `daomaiui.core.context`
-- `daomaiui/containers/_shared/line.tg` → `daomaiui.core.context`
 - `daomaiui/containers/_shared/mem_store.tg` → `daomaiui.core.context`
 - `daomaiui/containers/_shared/menu_close.tg` → `daomaiui.containers.shared_state`
 - `daomaiui/containers/_shared/menu_close.tg` → `daomaiui.core.context`
@@ -2158,32 +2201,6 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/lines.tg` → `daomaiui.containers._shared.style`
 - `daomaiui/containers/lines.tg` → `daomaiui.core.context`
 - `daomaiui/containers/lines.tg` → `daomaiui.theme.style_sheet`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.base`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.drop`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.g`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.key`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.lay`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.line`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mem_store`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.menu_close`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.menu_open`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mpanel_id`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.msub_close`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.msub_open`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mtitle_id`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.push`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.rect`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.row_h`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.scope_begin`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.scope_end`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.st`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.style`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.upper`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers.shared_state`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.core.context`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.core.types`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.text.labels`
-- `daomaiui/containers/menu_bar.tg` → `daomaiui.theme.style_sheet`
 - `daomaiui/containers/menu.tg` → `daomaiui.containers._shared.arrow`
 - `daomaiui/containers/menu.tg` → `daomaiui.containers._shared.base`
 - `daomaiui/containers/menu.tg` → `daomaiui.containers._shared.drop`
@@ -2218,6 +2235,32 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/menu.tg` → `daomaiui.render.paint`
 - `daomaiui/containers/menu.tg` → `daomaiui.text.labels`
 - `daomaiui/containers/menu.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.base`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.drop`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.g`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.key`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.lay`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.line`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mem_store`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.menu_close`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.menu_open`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mpanel_id`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.msub_close`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.msub_open`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.mtitle_id`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.push`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.rect`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.row_h`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.scope_begin`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.scope_end`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.st`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.style`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers._shared.upper`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.containers.shared_state`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.core.context`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.core.types`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.text.labels`
+- `daomaiui/containers/menu_bar.tg` → `daomaiui.theme.style_sheet`
 - `daomaiui/containers/nav_rail.tg` → `daomaiui.containers._shared.height`
 - `daomaiui/containers/nav_rail.tg` → `daomaiui.containers._shared.hover`
 - `daomaiui/containers/nav_rail.tg` → `daomaiui.containers._shared.key`
@@ -2338,6 +2381,10 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/tabs.tg` → `daomaiui.containers._shared.width`
 - `daomaiui/containers/tabs.tg` → `daomaiui.containers.constants`
 - `daomaiui/containers/tabs.tg` → `daomaiui.containers.shared_state`
+- `daomaiui/containers/tabs.tg` → `daomaiui.containers.tabs_helpers`
+- `daomaiui/containers/tabs.tg` → `daomaiui.containers.tabs_pages`
+- `daomaiui/containers/tabs.tg` → `daomaiui.containers.tabs_paint`
+- `daomaiui/containers/tabs.tg` → `daomaiui.containers.tabs_strip`
 - `daomaiui/containers/tabs.tg` → `daomaiui.core.context`
 - `daomaiui/containers/tabs.tg` → `daomaiui.core.types`
 - `daomaiui/containers/tabs.tg` → `daomaiui.kit.constants`
@@ -2346,6 +2393,72 @@ face lives in the core kit or an add-on.
 - `daomaiui/containers/tabs.tg` → `daomaiui.text.labels`
 - `daomaiui/containers/tabs.tg` → `daomaiui.text.layout`
 - `daomaiui/containers/tabs.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.containers._shared.row_h`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.containers._shared.st`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.containers._shared.style`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.containers.constants`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.containers.shared_state`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.core.context`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.core.types`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.kit.constants`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.text.labels`
+- `daomaiui/containers/tabs_helpers.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.base`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.cls`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.drop`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.g`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.height`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.lay`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.line`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.push`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.region_close`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.region_open`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.scope_begin`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.scope_end`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.style`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers._shared.width`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers.constants`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers.shared_state`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers.tabs_helpers`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.containers.tabs_strip`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.core.context`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.render.paint`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.text.labels`
+- `daomaiui/containers/tabs_pages.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.arrow`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.hover`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.rect`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.rrect`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.st`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.style`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers._shared.text`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.containers.constants`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.core.context`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.kit.constants`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.kit.icon`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.text.layout`
+- `daomaiui/containers/tabs_paint.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.cls`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.hover`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.line`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.mem_store`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.rect`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.row_h`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.rrect`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.scope_begin`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.scope_end`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.st`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers._shared.style`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers.constants`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers.shared_state`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers.tabs_helpers`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.containers.tabs_paint`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.core.context`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.core.types`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.kit.constants`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.kit.icon`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.text.labels`
+- `daomaiui/containers/tabs_strip.tg` → `daomaiui.theme.style_sheet`
 - `daomaiui/containers/tool_bar.tg` → `daomaiui.containers._shared.arrow`
 - `daomaiui/containers/tool_bar.tg` → `daomaiui.containers._shared.base`
 - `daomaiui/containers/tool_bar.tg` → `daomaiui.containers._shared.drop`
@@ -2401,16 +2514,19 @@ face lives in the core kit or an add-on.
 - `daomaiui/core/context.tg` → `daomaiui.text.labels`
 - `daomaiui/core/context.tg` → `daomaiui.text.layout`
 - `daomaiui/core/context.tg` → `daomaiui.theme.style`
+- `daomaiui/core/types.tg` → `daomaiui.core.types_draw_list`
+- `daomaiui/core/types.tg` → `daomaiui.core.types_input`
+- `daomaiui/core/types.tg` → `daomaiui.core.types_output`
+- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.core.context`
+- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs._shared.begin_chrome`
+- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs._shared.key`
+- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs.shared_state`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.dialogs._shared.cls`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.dialogs._shared.modal_styled`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.dialogs.shared_state`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.kit.modal`
 - `daomaiui/dialogs/_shared/begin_chrome.tg` → `daomaiui.theme.style_sheet`
-- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.core.context`
-- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs._shared.begin_chrome`
-- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs._shared.key`
-- `daomaiui/dialogs/_shared/begin.tg` → `daomaiui.dialogs.shared_state`
 - `daomaiui/dialogs/_shared/btn_id.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/button_label.tg` → `daomaiui.dialogs.constants`
 - `daomaiui/dialogs/_shared/caption.tg` → `daomaiui.core.context`
@@ -2435,6 +2551,8 @@ face lives in the core kit or an add-on.
 - `daomaiui/dialogs/_shared/focus_done.tg` → `daomaiui.dialogs.shared_state`
 - `daomaiui/dialogs/_shared/focus_widget.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/focus_widget.tg` → `daomaiui.dialogs._shared.take_fresh`
+- `daomaiui/dialogs/_shared/footer.tg` → `daomaiui.core.context`
+- `daomaiui/dialogs/_shared/footer.tg` → `daomaiui.dialogs._shared.footer_ex`
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.core.types`
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.dialogs._shared.btn_id`
@@ -2449,8 +2567,6 @@ face lives in the core kit or an add-on.
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.kit.constants`
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.kit.footer`
 - `daomaiui/dialogs/_shared/footer_ex.tg` → `daomaiui.text.labels`
-- `daomaiui/dialogs/_shared/footer.tg` → `daomaiui.core.context`
-- `daomaiui/dialogs/_shared/footer.tg` → `daomaiui.dialogs._shared.footer_ex`
 - `daomaiui/dialogs/_shared/header.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/header.tg` → `daomaiui.kit.constants`
 - `daomaiui/dialogs/_shared/header.tg` → `daomaiui.kit.icon`
@@ -2462,13 +2578,13 @@ face lives in the core kit or an add-on.
 - `daomaiui/dialogs/_shared/key.tg` → `daomaiui.text.labels`
 - `daomaiui/dialogs/_shared/label_of.tg` → `daomaiui.dialogs._shared.button_label`
 - `daomaiui/dialogs/_shared/label_of.tg` → `daomaiui.dialogs.constants`
-- `daomaiui/dialogs/_shared/listbox_activated.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.core.types`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.dialogs._shared.deco`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.dialogs._shared.ring`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.render.paint`
 - `daomaiui/dialogs/_shared/listbox.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/dialogs/_shared/listbox_activated.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/modal_styled.tg` → `daomaiui.core.context`
 - `daomaiui/dialogs/_shared/modal_styled.tg` → `daomaiui.dialogs._shared.header`
 - `daomaiui/dialogs/_shared/modal_styled.tg` → `daomaiui.text.labels`
@@ -3098,7 +3214,20 @@ face lives in the core kit or an add-on.
 - `daomaiui/render/effects.tg` → `daomaiui.render.paint`
 - `daomaiui/render/effects.tg` → `daomaiui.text.labels`
 - `daomaiui/render/images.tg` → `daomaiui.core.types`
+- `daomaiui/render/images.tg` → `daomaiui.render.images_draw`
+- `daomaiui/render/images.tg` → `daomaiui.render.images_pool`
+- `daomaiui/render/images.tg` → `daomaiui.render.images_sampler`
+- `daomaiui/render/images.tg` → `daomaiui.render.images_span`
+- `daomaiui/render/images.tg` → `daomaiui.render.images_store`
 - `daomaiui/render/images.tg` → `daomaiui.render.paint`
+- `daomaiui/render/images_draw.tg` → `daomaiui.render.images_sampler`
+- `daomaiui/render/images_draw.tg` → `daomaiui.render.images_span`
+- `daomaiui/render/images_draw.tg` → `daomaiui.render.paint`
+- `daomaiui/render/images_sampler.tg` → `daomaiui.render.images_store`
+- `daomaiui/render/images_span.tg` → `daomaiui.render.images_pool`
+- `daomaiui/render/images_span.tg` → `daomaiui.render.images_sampler`
+- `daomaiui/render/images_store.tg` → `daomaiui.core.types`
+- `daomaiui/render/images_store.tg` → `daomaiui.render.images_pool`
 - `daomaiui/render/raster.tg` → `daomaiui.core.types`
 - `daomaiui/render/raster.tg` → `daomaiui.render.images`
 - `daomaiui/render/raster.tg` → `daomaiui.render.paint`
@@ -3106,12 +3235,78 @@ face lives in the core kit or an add-on.
 - `daomaiui/render/raster.tg` → `daomaiui.text.font_registry`
 - `daomaiui/render/raster.tg` → `daomaiui.text.labels`
 - `daomaiui/text/edit_buffer.tg` → `daomaiui.core.types`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_constants`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_face_ops`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_faces`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_family`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_family_text`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_registry_text`
+- `daomaiui/text/font_registry.tg` → `daomaiui.text.font_size`
 - `daomaiui/text/font_registry.tg` → `daomaiui.text.glyph_cache`
 - `daomaiui/text/font_registry.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/font_registry_face_ops.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry_face_ops.tg` → `daomaiui.text.glyph_cache`
+- `daomaiui/text/font_registry_face_ops.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/font_registry_faces.tg` → `daomaiui.text.font_registry_constants`
+- `daomaiui/text/font_registry_faces.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry_faces.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/font_registry_faces.tg` → `daomaiui.text.glyph_cache`
+- `daomaiui/text/font_registry_family.tg` → `daomaiui.text.font_registry_constants`
+- `daomaiui/text/font_registry_family.tg` → `daomaiui.text.font_registry_face_ops`
+- `daomaiui/text/font_registry_family.tg` → `daomaiui.text.font_registry_faces`
+- `daomaiui/text/font_registry_family.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry_family.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/font_registry_family_text.tg` → `daomaiui.text.font_registry_face_ops`
+- `daomaiui/text/font_registry_family_text.tg` → `daomaiui.text.font_registry_family`
+- `daomaiui/text/font_registry_family_text.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry_state.tg` → `daomaiui.text.glyph_cache`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_registry_constants`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_registry_face_ops`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_registry_family`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_registry_family_text`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_registry_state`
+- `daomaiui/text/font_registry_text.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.glyph_cache_entries`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.glyph_cache_metrics`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.glyph_cache_raster`
+- `daomaiui/text/glyph_cache.tg` → `daomaiui.text.glyph_cache_text`
 - `daomaiui/text/glyph_cache.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_cache_entries.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache_entries.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_entries.tg` → `daomaiui.text.glyph_cache_raster`
+- `daomaiui/text/glyph_cache_entries.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_cache_face.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache_face.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_cache_metrics.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache_metrics.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_metrics.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.glyph_cache_metrics`
+- `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.font_size`
+- `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.glyph_cache_entries`
+- `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.true_type`
 - `daomaiui/text/labels.tg` → `daomaiui.text.font_registry`
 - `daomaiui/text/layout.tg` → `daomaiui.text.labels`
+- `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_constants`
+- `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_font`
+- `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_load`
+- `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_lookup`
+- `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_outline`
 - `daomaiui/text/true_type.tg` → `fs`
+- `daomaiui/text/true_type_load.tg` → `daomaiui.text.true_type_constants`
+- `daomaiui/text/true_type_load.tg` → `daomaiui.text.true_type_font`
+- `daomaiui/text/true_type_load.tg` → `fs`
+- `daomaiui/text/true_type_lookup.tg` → `daomaiui.text.true_type_constants`
+- `daomaiui/text/true_type_lookup.tg` → `daomaiui.text.true_type_font`
+- `daomaiui/text/true_type_lookup.tg` → `daomaiui.text.true_type_load`
+- `daomaiui/text/true_type_outline.tg` → `daomaiui.text.true_type_constants`
+- `daomaiui/text/true_type_outline.tg` → `daomaiui.text.true_type_font`
+- `daomaiui/text/true_type_outline.tg` → `daomaiui.text.true_type_load`
 - `daomaiui/theme/style_sheet.tg` → `daomaiui.core.context`
 - `daomaiui/theme/style_sheet.tg` → `daomaiui.core.types`
 - `daomaiui/theme/style_sheet.tg` → `daomaiui.render.effects`
@@ -3133,8 +3328,38 @@ face lives in the core kit or an add-on.
 - `daomaiui/theme/widgets.tg` → `daomaiui.text.labels`
 - `daomaiui/theme/widgets.tg` → `daomaiui.text.layout`
 - `daomaiui/theme/widgets.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/theme/widgets.tg` → `daomaiui.theme.widgets_controls`
+- `daomaiui/theme/widgets.tg` → `daomaiui.theme.widgets_overlays`
+- `daomaiui/theme/widgets.tg` → `daomaiui.theme.widgets_sheet`
+- `daomaiui/theme/widgets.tg` → `daomaiui.theme.widgets_text_edit`
 - `daomaiui/theme/widgets.tg` → `daomaiui.views.sheet`
 - `daomaiui/theme/widgets.tg` → `daomaiui.widgets.sheet`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.core.context`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.core.types`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.kit.check`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.kit.progress`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.kit.slider`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.render.paint`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.text.labels`
+- `daomaiui/theme/widgets_controls.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.core.context`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.core.types`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.kit.scroll_bars`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.text.labels`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.text.layout`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/theme/widgets_overlays.tg` → `daomaiui.theme.widgets_controls`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.containers.sheet`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.dialogs.sheet`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.inputs.sheet`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.kit.sheet`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.views.sheet`
+- `daomaiui/theme/widgets_sheet.tg` → `daomaiui.widgets.sheet`
+- `daomaiui/theme/widgets_text_edit.tg` → `daomaiui.core.context`
+- `daomaiui/theme/widgets_text_edit.tg` → `daomaiui.core.types`
+- `daomaiui/theme/widgets_text_edit.tg` → `daomaiui.text.labels`
+- `daomaiui/theme/widgets_text_edit.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/theme/widgets_text_edit.tg` → `daomaiui.theme.widgets_overlays`
 - `daomaiui/views/_shared/anchor_row.tg` → `daomaiui.views._shared.is_tree`
 - `daomaiui/views/_shared/anchor_row.tg` → `daomaiui.views.model`
 - `daomaiui/views/_shared/bg_col.tg` → `daomaiui.core.context`
@@ -3543,6 +3768,27 @@ face lives in the core kit or an add-on.
 - `daomaiui/views/tree.tg` → `daomaiui.views.header`
 - `daomaiui/views/tree.tg` → `daomaiui.views.model`
 - `daomaiui/views/tree.tg` → `daomaiui.views.shared_state`
+- `daomaiui/web/server.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server.tg` → `daomaiui.web.server_overlays`
+- `daomaiui/web/server.tg` → `fs`
+- `daomaiui/web/server_assets.tg` → `daomaiui.web.server_fields`
+- `daomaiui/web/server_assets.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_assets.tg` → `fs`
+- `daomaiui/web/server_content.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_content.tg` → `daomaiui.web.server_settings`
+- `daomaiui/web/server_data.tg` → `daomaiui.web.server_forms`
+- `daomaiui/web/server_data.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_fields.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_forms.tg` → `daomaiui.web.server_content`
+- `daomaiui/web/server_forms.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_overlays.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_overlays.tg` → `daomaiui.web.server_runtime`
+- `daomaiui/web/server_runtime.tg` → `daomaiui.web.server_data`
+- `daomaiui/web/server_runtime.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_settings.tg` → `daomaiui.web.server_markup`
+- `daomaiui/web/server_settings.tg` → `daomaiui.web.server_styling`
+- `daomaiui/web/server_styling.tg` → `daomaiui.web.server_assets`
+- `daomaiui/web/server_styling.tg` → `daomaiui.web.server_markup`
 - `daomaiui/widgets/_shared/arrow_glyph.tg` → `daomaiui.core.context`
 - `daomaiui/widgets/_shared/bb_affirmative.tg` → `daomaiui.widgets.constants`
 - `daomaiui/widgets/_shared/bubble.tg` → `daomaiui.core.context`
@@ -3584,10 +3830,10 @@ face lives in the core kit or an add-on.
 - `daomaiui/widgets/_shared/slider_ticks.tg` → `daomaiui.render.paint`
 - `daomaiui/widgets/_shared/slider_ticks.tg` → `daomaiui.text.labels`
 - `daomaiui/widgets/_shared/slider_ticks.tg` → `daomaiui.widgets._shared.pos`
-- `daomaiui/widgets/_shared/star_points.tg` → `daomaiui.widgets._shared.cos`
-- `daomaiui/widgets/_shared/star_points.tg` → `daomaiui.widgets._shared.sin`
 - `daomaiui/widgets/_shared/star.tg` → `daomaiui.core.context`
 - `daomaiui/widgets/_shared/star.tg` → `daomaiui.widgets._shared.star_points`
+- `daomaiui/widgets/_shared/star_points.tg` → `daomaiui.widgets._shared.cos`
+- `daomaiui/widgets/_shared/star_points.tg` → `daomaiui.widgets._shared.sin`
 - `daomaiui/widgets/_shared/text_in.tg` → `daomaiui.core.context`
 - `daomaiui/widgets/_shared/text_in.tg` → `daomaiui.text.labels`
 - `daomaiui/widgets/_shared/val.tg` → `daomaiui.widgets._shared.clamp`
@@ -3668,12 +3914,6 @@ face lives in the core kit or an add-on.
 - `daomaiui/widgets/gauge.tg` → `daomaiui.widgets._shared.clamp`
 - `daomaiui/widgets/gauge.tg` → `daomaiui.widgets._shared.cos`
 - `daomaiui/widgets/gauge.tg` → `daomaiui.widgets._shared.sin`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.core.context`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.render.paint`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.theme.style_sheet`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets._shared.clear`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets._shared.hover_t`
-- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets.icon`
 - `daomaiui/widgets/icon.tg` → `daomaiui.core.context`
 - `daomaiui/widgets/icon.tg` → `daomaiui.kit.icon`
 - `daomaiui/widgets/icon.tg` → `daomaiui.render.paint`
@@ -3681,6 +3921,12 @@ face lives in the core kit or an add-on.
 - `daomaiui/widgets/icon.tg` → `daomaiui.widgets._shared.heart`
 - `daomaiui/widgets/icon.tg` → `daomaiui.widgets._shared.star`
 - `daomaiui/widgets/icon.tg` → `daomaiui.widgets.constants`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.core.context`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.render.paint`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.theme.style_sheet`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets._shared.clear`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets._shared.hover_t`
+- `daomaiui/widgets/icon_toggle.tg` → `daomaiui.widgets.icon`
 - `daomaiui/widgets/key_cap.tg` → `daomaiui.core.context`
 - `daomaiui/widgets/key_cap.tg` → `daomaiui.render.paint`
 - `daomaiui/widgets/key_cap.tg` → `daomaiui.text.labels`
