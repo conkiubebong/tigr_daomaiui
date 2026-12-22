@@ -1,0 +1,176 @@
+# Styled widgets: label, button, toggle and card.
+
+from daomaiui.core.context import Ui, DUI_SENSE_ONLY_CLICK, DUI_SENSE_FOCUS
+from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height
+from daomaiui.render.effects import DFX_ONE, dfx_spring, dfx_pointer_over, dfx_ripple
+from daomaiui.theme.style_sheet_constants import DSS_HOVER, DSS_BORDER_W, DSS_PADDING, DSS_MARGIN, DSS_WIDTH, DSS_HEIGHT, DSS_RIPPLE_C, DSS_RIPPLE_MS, _DSS_MEM_HOVER
+from daomaiui.theme.style_sheet_boxes import dss_outer_w, dss_outer_h, dss_box_fx, dss_box_begin, dss_content_x, dss_content_y, dss_content_w, dss_content_h, dss_box_end
+from daomaiui.theme.style_sheet_cascade import dss_scope_begin, dss_scope_end, dss_state, dss_begin
+from daomaiui.theme.style_sheet_values import dss_get, dss_is_set, dss_px, dss_color, dss_font, dss_radius_px
+
+
+# ---------------------------------------------- widgets drawn by a sheet ---
+
+def dss_label(ui: Ui, text: str, cls: str):
+    """A line of text of type `label`, styled by the sheet (colour, font
+    size and weight, padding, background, margin)."""
+    wid = ui.make_id(text)
+    dss_begin(ui, "label", cls, text, wid, 0)
+    font = dss_font(ui)
+    s = dui_label_text(text)
+    w = dss_outer_w(ui, dui_text_width(s, font))
+    h = dss_outer_h(ui, dui_text_height(font))
+    ml = dss_px(ui, DSS_MARGIN + 3)
+    mt = dss_px(ui, DSS_MARGIN)
+    aw = w + ml + dss_px(ui, DSS_MARGIN + 1)
+    ah = h + mt + dss_px(ui, DSS_MARGIN + 2)
+    ui.allocate(aw, ah)
+    col = dss_color(ui)
+    dss_box_begin(ui, ui.ax + ml, ui.ay + mt, w, h)
+    tx = dss_content_x()
+    ty = dss_content_y()
+    ui.paint_text(tx, ty, s, font, col)
+    dss_box_end(ui)
+
+
+def dss_button(ui: Ui, label: str, cls: str) -> bool:
+    """A push button of type `button` drawn entirely from the style sheet;
+    True in the frame it is clicked. `cls`: its class names. States the
+    sheet can style: `:hover`, `:pressed`, `:focus`, `:disabled`. With
+    `ripple: <colour> [<time>]` in its style a disc spreads from the point
+    of each press."""
+    wid = ui.make_id(label)
+    dss_begin(ui, "button", cls, label, wid, dss_state(ui, wid, False))
+    font = dss_font(ui)
+    s = dui_label_text(label)
+    tw = dui_text_width(s, font)
+    th = dui_text_height(font)
+    w = dss_outer_w(ui, tw)
+    h = dss_outer_h(ui, th)
+    ml = dss_px(ui, DSS_MARGIN + 3)
+    mt = dss_px(ui, DSS_MARGIN)
+    aw = w + ml + dss_px(ui, DSS_MARGIN + 1)
+    ah = h + mt + dss_px(ui, DSS_MARGIN + 2)
+    ui.allocate(aw, ah)
+    x = ui.ax + ml
+    y = ui.ay + mt
+    col = dss_color(ui)
+    rc = dss_get(DSS_RIPPLE_C)
+    rms = dss_get(DSS_RIPPLE_MS)
+    rr = dss_radius_px(ui, w, h)
+    dss_box_begin(ui, x, y, w, h)
+    sense = DUI_SENSE_ONLY_CLICK | DUI_SENSE_FOCUS
+    ui.interact(wid, x, y, w, h, sense, "button")
+    clicked = ui.last.clicked
+    if rc != 0:
+        dfx_ripple(ui, wid, x, y, w, h, rr, rc, rms)
+    tx = dss_content_x() + (dss_content_w() - tw) // 2
+    ty = dss_content_y() + (dss_content_h() - th) // 2
+    ui.paint_text(tx, ty, s, font, col)
+    dss_box_end(ui)
+    return clicked
+
+
+def dss_toggle(ui: Ui, label: str, cls: str, on: bool) -> bool:
+    """A switch drawn from the style sheet: type `toggle` is the track
+    (`width`, `height`, background, `:checked`), `toggle::knob` the knob
+    (its `width` / `height`, default: the track's content height). The knob
+    travels on a spring, so it overshoots a little and settles. Returns the
+    new value (toggled by a click)."""
+    wid = ui.make_id(label)
+    st = dss_state(ui, wid, on)
+    dss_begin(ui, "toggle", cls, label, wid, st)
+    font = dss_font(ui)
+    s = dui_label_text(label)
+    tw = ui.px(44)
+    th = ui.px(24)
+    if dss_is_set(DSS_WIDTH):
+        tw = dss_px(ui, DSS_WIDTH)
+    if dss_is_set(DSS_HEIGHT):
+        th = dss_px(ui, DSS_HEIGHT)
+    lw = dui_text_width(s, font)
+    lh = dui_text_height(font)
+    gap = 0
+    if lw > 0:
+        gap = ui.px(8)
+    h = th
+    if lh > h:
+        h = lh
+    ui.allocate(tw + gap + lw, h)
+    x = ui.ax
+    y = ui.ay + (h - th) // 2
+    ly = ui.ay + (h - lh) // 2
+    col = dss_color(ui)
+    dss_box_begin(ui, x, y, tw, th)
+    sense = DUI_SENSE_ONLY_CLICK | DUI_SENSE_FOCUS
+    ay = ui.ay
+    ui.interact(wid, x, ay, tw + gap + lw, h, sense, "toggle")
+    ui.inspect_bool(wid, "checked", on)
+    if ui.last.clicked:
+        on = not on
+    cx = dss_content_x()
+    cy = dss_content_y()
+    cw = dss_content_w()
+    ch = dss_content_h()
+    tgt = 0
+    if on:
+        tgt = DFX_ONE
+    sid = ui.anim_id(wid, 2)
+    kid = ui.anim_id(wid, 1)
+    p = dfx_spring(ui, sid, tgt, 320, 17)
+    dss_begin(ui, "toggle::knob", cls, label, kid, st)
+    kw = ch
+    kh = ch
+    if dss_is_set(DSS_WIDTH):
+        kw = dss_px(ui, DSS_WIDTH)
+    if dss_is_set(DSS_HEIGHT):
+        kh = dss_px(ui, DSS_HEIGHT)
+    kx = cx * 256 + (((cw - kw) * 256 * p) >> 16)
+    ky = cy * 256 + (ch - kh) * 128
+    dss_box_fx(ui, kx, ky, kw * 256, kh * 256)
+    dss_box_end(ui)
+    dss_box_end(ui)
+    if lw > 0:
+        ui.paint_text(x + tw + gap, ly, s, font, col)
+    return on
+
+
+def dss_card_begin(ui: Ui, label: str, cls: str, w_pt: int):
+    """Start a container of type `card`, `w_pt` points wide (0: the width
+    left in the layout), whose box comes from the style sheet; what follows
+    is laid out inside its padding until `dss_card_end`. `:hover` is true
+    while the pointer is anywhere over the card, so a sheet can lift it
+    (`card:hover { transform: translateY(-4px); box-shadow: ... }`); the
+    content moves with it. Widgets inside can be addressed with descendant
+    selectors (`card .title`). The padding is the same on all four sides:
+    `padding-left` plus the left border width (a layout group takes one
+    number)."""
+    wid = ui.make_id(label)
+    st = 0
+    if ui.mem_get(wid, _DSS_MEM_HOVER, 0) != 0 and ui.is_enabled():
+        st = DSS_HOVER
+    dss_begin(ui, "card", cls, label, wid, st)
+    pad = dss_px(ui, DSS_PADDING + 3) + dss_px(ui, DSS_BORDER_W + 3)
+    w = 0
+    if w_pt > 0:
+        w = ui.px(w_pt)
+    ui.begin_group(label, w, pad)
+    x = ui.cont_x
+    y = ui.cont_y
+    cw = ui.cont_w
+    chh = ui.cont_h
+    over = 0
+    if dfx_pointer_over(ui, x, y, cw, chh):
+        over = 1
+    if (over != 0) != (st != 0):
+        ui.mem_set(wid, _DSS_MEM_HOVER, over)
+        ui.request_repaint(0)
+    dss_box_begin(ui, x, y, cw, chh)
+    dss_scope_begin("card", cls, label, st)
+
+
+def dss_card_end(ui: Ui):
+    """Close `dss_card_begin`."""
+    dss_scope_end()
+    ui.end_group()
+    dss_box_end(ui)

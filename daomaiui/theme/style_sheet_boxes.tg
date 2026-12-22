@@ -1,0 +1,327 @@
+# Box model drawing: effects, content rectangles and outer sizes.
+
+from daomaiui.core.context import Ui
+from daomaiui.text.labels import dui_text_width, dui_text_height
+from daomaiui.render.paint import DUI_GRAD_RADIAL, DUI_STROKE_INSIDE, DUI_STROKE_OUTSIDE
+from daomaiui.render.effects import dfx_transform_begin, dfx_transform_end, dfx_opacity_begin, dfx_opacity_end
+from daomaiui.theme.style_sheet_constants import DSS_HOVER, DSS_DISABLED, DSS_COLOR, DSS_BG, DSS_GRAD_KIND, DSS_GRAD_ANGLE, DSS_GRAD_N, DSS_GRAD_STOPS, DSS_BORDER_W, DSS_BORDER_C, DSS_RADIUS, DSS_PADDING, DSS_MIN_W, DSS_MAX_W, DSS_MIN_H, DSS_MAX_H, DSS_WIDTH, DSS_HEIGHT, DSS_OPACITY, DSS_SHADOW_N, DSS_SHADOWS, DSS_OUTLINE_W, DSS_OUTLINE_C, DSS_OUTLINE_OFF, DSS_CURSOR, DSS_TX, DSS_TY, DSS_SX, DSS_SY, DSS_ROT, DSS_SKX, DSS_SKY, DSS_ORIGIN_X, DSS_ORIGIN_Y, DSS_MATCHED, DSS_UNSET
+from daomaiui.theme.style_sheet_cascade import dss_begin
+from daomaiui.theme.style_sheet_state import _DSS
+from daomaiui.theme.style_sheet_defaults import _dss_id_name
+from daomaiui.theme.style_sheet_hashing import _dss_h
+from daomaiui.theme.style_sheet_values import _dss_to_px, dss_px, _dss_clamp
+
+
+def dss_outer_w(ui: Ui, content_w: int) -> int:
+    """Width in pixels of the box around a content `content_w` pixels wide:
+    plus padding and border, or the style's `width`, kept inside
+    `min-width` / `max-width` (the box model is border-box)."""
+    w = content_w + dss_px(ui, DSS_PADDING + 1) + dss_px(ui, DSS_PADDING + 3) + dss_px(ui, DSS_BORDER_W + 1) + dss_px(ui, DSS_BORDER_W + 3)
+    return _dss_clamp(ui, w, DSS_MIN_W, DSS_MAX_W, DSS_WIDTH)
+
+
+def dss_outer_h(ui: Ui, content_h: int) -> int:
+    """Height in pixels of the box around a content `content_h` pixels high."""
+    h = content_h + dss_px(ui, DSS_PADDING) + dss_px(ui, DSS_PADDING + 2) + dss_px(ui, DSS_BORDER_W) + dss_px(ui, DSS_BORDER_W + 2)
+    return _dss_clamp(ui, h, DSS_MIN_H, DSS_MAX_H, DSS_HEIGHT)
+
+
+# --- ONO-0451: inside a disabled scope a `:disabled` rule decides alone ---
+def _dss_disabled_decides() -> bool:
+    """True when the current widget is disabled and a rule with `:disabled`
+    changed its style: then the core's disabled fade is not laid over it.
+    Worked out once per computed style (a short list), so an idle disabled
+    widget does no matching."""
+    if (_DSS.cur_state & DSS_DISABLED) == 0 or not _DSS.cur_wired:
+        return False
+    if _DSS.pool[_DSS.cur_cs + DSS_MATCHED] == 0:
+        return False
+    cs = _DSS.cur_cs
+    n = len(_DSS.dis_cs)
+    i = 0
+    while i < n:
+        if _DSS.dis_cs[i] == cs:
+            return _DSS.dis_dec[i] != 0
+        i += 1
+    idh = _dss_h(_dss_id_name(_DSS.cur_label))
+    plain = _DSS.lookup(_DSS.cur_th, _DSS.cur_cls, _DSS.cur_clsh, idh, _DSS.cur_state - DSS_DISABLED)
+    dec = 0
+    if _DSS.pool[cs + DSS_MATCHED] > _DSS.pool[plain + DSS_MATCHED]:
+        dec = 1
+    _DSS.dis_cs.append(cs)
+    _DSS.dis_dec.append(dec)
+    return dec != 0
+
+
+# --- end ONO-0451 ---
+
+
+def dss_box_fx(ui: Ui, x: int, y: int, w: int, h: int):
+    """`dss_box_begin` with the box in 24.8 pixels (a part that moves by
+    fractions of a pixel, like a switch's knob)."""
+    st = _DSS.cur
+    box_at = ui.draw.size()          # ONO-0451
+    mn = w
+    if h < mn:
+        mn = h
+    tl = _dss_to_px(ui, _DSS.pool[st + DSS_RADIUS], mn)
+    tr = _dss_to_px(ui, _DSS.pool[st + DSS_RADIUS + 1], mn)
+    br = _dss_to_px(ui, _DSS.pool[st + DSS_RADIUS + 2], mn)
+    bl = _dss_to_px(ui, _DSS.pool[st + DSS_RADIUS + 3], mn)
+    half = mn // 2
+    if tl > half:
+        tl = half
+    if tr > half:
+        tr = half
+    if br > half:
+        br = half
+    if bl > half:
+        bl = half
+    # transform
+    sx = _DSS.pool[st + DSS_SX]
+    sy = _DSS.pool[st + DSS_SY]
+    rot = _DSS.pool[st + DSS_ROT]
+    skx = _DSS.pool[st + DSS_SKX]
+    sky = _DSS.pool[st + DSS_SKY]
+    tx = _dss_to_px(ui, _DSS.pool[st + DSS_TX], w)
+    ty = _dss_to_px(ui, _DSS.pool[st + DSS_TY], h)
+    ox = x + _dss_to_px(ui, _DSS.pool[st + DSS_ORIGIN_X], w)
+    oy = y + _dss_to_px(ui, _DSS.pool[st + DSS_ORIGIN_Y], h)
+    dfx_transform_begin(ui, ox, oy, tx, ty, sx, sy, rot, skx, sky)
+    op = _DSS.pool[st + DSS_OPACITY]
+    dfx_opacity_begin(ui)
+    text = _DSS.pool[st + DSS_COLOR]
+    if text == DSS_UNSET:
+        text = ui.style.col_text
+    bg = _DSS.pool[st + DSS_BG]
+    gk = _DSS.pool[st + DSS_GRAD_KIND]
+    # shadows: the first layer of the list lies on top, so it is painted last
+    ns = _DSS.pool[st + DSS_SHADOW_N]
+    occ = 0
+    if gk == 0 and ((bg >> 24) & 255) == 255:
+        occ = 1
+    k = ns - 1
+    while k >= 0:
+        b = st + DSS_SHADOWS + 6 * k
+        if _DSS.pool[b + 5] == 0:
+            sdx = _dss_to_px(ui, _DSS.pool[b], w)
+            sdy = _dss_to_px(ui, _DSS.pool[b + 1], h)
+            sbl = _dss_to_px(ui, _DSS.pool[b + 2], 0)
+            ssp = _dss_to_px(ui, _DSS.pool[b + 3], 0)
+            sc = _DSS.pool[b + 4]
+            if ((sc >> 24) & 255) != 0:
+                ui.draw.shadow(x, y, w, h, tl, tr, br, bl, sdx, sdy, sbl, ssp, sc, occ)
+        k -= 1
+    # background
+    if gk != 0:
+        deg = _DSS.pool[st + DSS_GRAD_ANGLE]
+        if gk == 2:
+            deg = DUI_GRAD_RADIAL
+        n = _DSS.pool[st + DSS_GRAD_N]
+        g = ui.draw.ext_at()
+        ui.draw.ext_push(x)
+        ui.draw.ext_push(y)
+        ui.draw.ext_push(w)
+        ui.draw.ext_push(h)
+        ui.draw.ext_push(deg)
+        ui.draw.ext_push(n)
+        k = 0
+        while k < n:
+            gp = _DSS.pool[st + DSS_GRAD_STOPS + 2 * k]
+            gc = _DSS.pool[st + DSS_GRAD_STOPS + 2 * k + 1]
+            ui.draw.ext_push(gp)
+            ui.draw.ext_push(gc)
+            k += 1
+        ui.draw.rrect(x, y, w, h, tl, tr, br, bl, 0xFFFFFFFF, g)
+    elif ((bg >> 24) & 255) != 0:
+        ui.draw.rrect(x, y, w, h, tl, tr, br, bl, bg, 0)
+    # border
+    bt = _dss_to_px(ui, _DSS.pool[st + DSS_BORDER_W], 0)
+    brt = _dss_to_px(ui, _DSS.pool[st + DSS_BORDER_W + 1], 0)
+    bb = _dss_to_px(ui, _DSS.pool[st + DSS_BORDER_W + 2], 0)
+    blf = _dss_to_px(ui, _DSS.pool[st + DSS_BORDER_W + 3], 0)
+    c0 = _DSS.pool[st + DSS_BORDER_C]
+    c1 = _DSS.pool[st + DSS_BORDER_C + 1]
+    c2 = _DSS.pool[st + DSS_BORDER_C + 2]
+    c3 = _DSS.pool[st + DSS_BORDER_C + 3]
+    if c0 == DSS_UNSET:
+        c0 = text
+    if c1 == DSS_UNSET:
+        c1 = text
+    if c2 == DSS_UNSET:
+        c2 = text
+    if c3 == DSS_UNSET:
+        c3 = text
+    if bt > 0 and bt == brt and bt == bb and bt == blf and c0 == c1 and c0 == c2 and c0 == c3:
+        ui.draw.rrect_stroke(x, y, w, h, tl, tr, br, bl, bt, DUI_STROKE_INSIDE, c0, 0)
+    else:
+        # sides that differ: straight strips (exact for square corners only)
+        if bt > 0:
+            ui.draw.rrect(x, y, w, bt, 0, 0, 0, 0, c0, 0)
+        if bb > 0:
+            ui.draw.rrect(x, y + h - bb, w, bb, 0, 0, 0, 0, c2, 0)
+        if blf > 0:
+            ui.draw.rrect(x, y + bt, blf, h - bt - bb, 0, 0, 0, 0, c3, 0)
+        if brt > 0:
+            ui.draw.rrect(x + w - brt, y + bt, brt, h - bt - bb, 0, 0, 0, 0, c1, 0)
+    # content box, whole pixels
+    pt = _dss_to_px(ui, _DSS.pool[st + DSS_PADDING], h)
+    pr = _dss_to_px(ui, _DSS.pool[st + DSS_PADDING + 1], w)
+    pb = _dss_to_px(ui, _DSS.pool[st + DSS_PADDING + 2], h)
+    pl = _dss_to_px(ui, _DSS.pool[st + DSS_PADDING + 3], w)
+    cx = (x + blf + pl + 128) >> 8
+    cy = (y + bt + pt + 128) >> 8
+    cw = ((x + w - brt - pr + 128) >> 8) - cx
+    ch = ((y + h - bb - pb + 128) >> 8) - cy
+    _DSS.set_content(cx, cy, cw, ch)
+    # what `dss_box_end` needs
+    ow = _dss_to_px(ui, _DSS.pool[st + DSS_OUTLINE_W], 0)
+    oc = _DSS.pool[st + DSS_OUTLINE_C]
+    if oc == DSS_UNSET:
+        oc = text
+    oo = _dss_to_px(ui, _DSS.pool[st + DSS_OUTLINE_OFF], 0)
+    cur = _DSS.pool[st + DSS_CURSOR]
+    if cur == DSS_UNSET or (_DSS.cur_state & DSS_HOVER) == 0:
+        cur = -1
+    r = tl
+    if tr > r:
+        r = tr
+    if br > r:
+        r = br
+    if bl > r:
+        r = bl
+    _DSS.box_push(x, y, w, h, tl, tr, br, bl, ow, oc, oo, cur)
+    # --- ONO-0451: where the box's commands start, and whether to keep them unfaded ---
+    keep = 0
+    if _dss_disabled_decides():
+        keep = 1
+    _DSS.box_push(op, box_at, keep, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    # --- end ONO-0451 ---
+
+
+def dss_box_begin(ui: Ui, x: int, y: int, w: int, h: int):
+    """Paint the box of the current style at the pixel rectangle: enter its
+    transform (about `transform-origin`) and its opacity group, then the
+    box shadows, the background (colour or gradient, rounded by
+    `border-radius`) and the border. Call it BEFORE `ui.interact`, so the
+    widget is hit-tested where it is drawn. The content box (inside border
+    and padding) is then in `dss_content_x / _y / _w / _h`. Close with
+    `dss_box_end`."""
+    dss_box_fx(ui, x * 256, y * 256, w * 256, h * 256)
+
+
+def dss_content_x() -> int:
+    """Left of the content box of the last `dss_box_begin`, pixels."""
+    return _DSS.bx
+
+
+def dss_content_y() -> int:
+    """Top of the content box of the last `dss_box_begin`, pixels."""
+    return _DSS.by
+
+
+def dss_content_w() -> int:
+    """Width of the content box of the last `dss_box_begin`, pixels."""
+    return _DSS.bw
+
+
+def dss_content_h() -> int:
+    """Height of the content box of the last `dss_box_begin`, pixels."""
+    return _DSS.bh
+
+
+def dss_box_end(ui: Ui):
+    """Close `dss_box_begin`: paint the outline (outside the box, `outline`
+    / `outline-offset`: the focus ring), set the cursor the style asks for
+    while hovered, and leave the opacity group and the transform."""
+    k = 0
+    while k < 9:
+        _DSS.box_pop()
+        k += 1
+    keep = _DSS.box_pop()            # ONO-0451
+    box_at = _DSS.box_pop()          # ONO-0451
+    op = _DSS.box_pop()
+    cur = _DSS.box_pop()
+    oo = _DSS.box_pop()
+    oc = _DSS.box_pop()
+    ow = _DSS.box_pop()
+    bl = _DSS.box_pop()
+    br = _DSS.box_pop()
+    tr = _DSS.box_pop()
+    tl = _DSS.box_pop()
+    h = _DSS.box_pop()
+    w = _DSS.box_pop()
+    y = _DSS.box_pop()
+    x = _DSS.box_pop()
+    if ow > 0 and ((oc >> 24) & 255) != 0:
+        g = oo
+        if tl > 0:
+            tl = tl + g
+        if tr > 0:
+            tr = tr + g
+        if br > 0:
+            br = br + g
+        if bl > 0:
+            bl = bl + g
+        ui.draw.rrect_stroke(x - g, y - g, w + 2 * g, h + 2 * g, tl, tr, br, bl, ow, DUI_STROKE_OUTSIDE, oc, 0)
+    if cur >= 0:
+        ui.set_cursor(cur)
+    dfx_opacity_end(ui, op)
+    dfx_transform_end(ui)
+    if keep != 0:                    # ONO-0451: the `:disabled` rule decides alone
+        box_end = ui.draw.size()
+        ui.fade_exempt(box_at, box_end)
+
+
+# --- ONO-0451: helpers for wiring the stock, kit and control widgets to the sheet ---
+# A wired widget calls `dss_widget` first; with no rule matching it paints as
+# it always did, else the sheet decides (box, text colour and font, padding,
+# sizes, transform, motion). `dss_part` styles a piece of a widget
+# (`slider::handle`). Inside a disabled scope, the `:disabled` rule of a widget
+# begun with `dss_widget` / `dss_part` decides alone: the core's fade is not
+# laid over what it painted.
+
+def dss_widget(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int) -> bool:
+    """`dss_begin` then `dss_styled()`: True when the sheet styles this
+    widget (then paint it with `dss_box_begin` .. `dss_box_end`)."""
+    dss_begin(ui, type_name, cls, label, wid, state)
+    _DSS.cur_wired = True
+    return _DSS.pool[_DSS.cur + DSS_MATCHED] > 0
+
+
+def dss_part(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int) -> bool:
+    """A part of a widget (`type::part`, id `pid`, usually `ui.anim_id(wid,
+    n)`) at a pixel rectangle: when the sheet styles it, its box is painted
+    and True returned (close it with `dss_box_end`); else nothing is painted
+    and the widget paints the part its own way."""
+    if not dss_widget(ui, type_name, cls, label, pid, state):
+        return False
+    dss_box_begin(ui, x, y, w, h)
+    return True
+
+
+def dss_part_fx(ui: Ui, type_name: str, cls: str, label: str, pid: int, state: int, x: int, y: int, w: int, h: int) -> bool:
+    """`dss_part` with the rectangle in 24.8 pixels."""
+    if not dss_widget(ui, type_name, cls, label, pid, state):
+        return False
+    dss_box_fx(ui, x, y, w, h)
+    return True
+
+
+def dss_text_in(ui: Ui, x: int, y: int, w: int, h: int, s: str, font: int, color: int, align: int) -> int:
+    """One line of text in the pixel box, centred vertically; `align` 0
+    left, 1 centre, 2 right. Returns its width."""
+    tw = dui_text_width(s, font)
+    th = dui_text_height(font)
+    tx = x
+    if align == 1:
+        tx = x + (w - tw) // 2
+    elif align == 2:
+        tx = x + w - tw
+    ui.paint_text(tx, y + (h - th) // 2, s, font, color)
+    return tw
+
+
+def dss_content_text(ui: Ui, s: str, font: int, color: int, align: int) -> int:
+    """`dss_text_in` in the content box of the last `dss_box_begin`."""
+    return dss_text_in(ui, _DSS.bx, _DSS.by, _DSS.bw, _DSS.bh, s, font, color, align)

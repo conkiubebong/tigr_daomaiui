@@ -1,0 +1,51 @@
+# Default values per property and the flag and id name helpers.
+
+from daomaiui.render.effects import DFX_ONE, dfx_ease_css
+from daomaiui.theme.style_sheet_constants import DSS_COLOR, DSS_BORDER_C, DSS_RADIUS, DSS_MIN_W, DSS_HEIGHT, DSS_FONT_SIZE, DSS_FONT_WEIGHT, DSS_OPACITY, DSS_OUTLINE_C, DSS_CURSOR, DSS_SX, DSS_SY, DSS_ORIGIN_X, DSS_ORIGIN_Y, DSS_ANIM_EASE, DSS_ANIM_ITER, DSS_RIPPLE_MS, DSS_FIELDS, DSS_UNSET, _DSS_PCT, _DSS_FLAG_LO, _DSS_FLAG_MID
+
+
+def _dss_defaults() -> list[int]:
+    d: list[int] = []
+    f = 0
+    while f < DSS_FIELDS:
+        v = 0
+        if f == DSS_COLOR or f == DSS_OUTLINE_C or f == DSS_CURSOR or f == DSS_FONT_SIZE or f == DSS_FONT_WEIGHT:
+            v = DSS_UNSET
+        elif f >= DSS_MIN_W and f <= DSS_HEIGHT:
+            v = DSS_UNSET
+        elif f >= DSS_BORDER_C and f < DSS_RADIUS:
+            v = DSS_UNSET
+        elif f == DSS_OPACITY or f == DSS_SX or f == DSS_SY:
+            v = DFX_ONE
+        elif f == DSS_ORIGIN_X or f == DSS_ORIGIN_Y:
+            v = _DSS_PCT + 12800
+        elif f == DSS_ANIM_ITER:
+            v = 1000
+        elif f == DSS_ANIM_EASE:
+            v = dfx_ease_css(0)
+        elif f == DSS_RIPPLE_MS:
+            v = 450
+        d.append(v)
+        f += 1
+    return d
+
+
+def _dss_flag(v: int) -> int:
+    """0 = a plain length, 1 = a percentage, 2 = an em count."""
+    if v < _DSS_FLAG_LO:
+        return 0
+    if v < _DSS_FLAG_MID:
+        return 1
+    return 2
+
+
+def _dss_id_name(label: str) -> str:
+    """The id a selector's `#name` is compared with: what follows `###` or
+    `##` in the label, else the whole label."""
+    i = label.find("###")
+    if i >= 0:
+        return label[i + 3:]
+    i = label.find("##")
+    if i >= 0:
+        return label[i + 2:]
+    return label

@@ -1,0 +1,200 @@
+# Reading computed values: variables, lengths, colors, fonts and radii.
+
+from daomaiui.core.context import Ui
+from daomaiui.theme.style_sheet_constants import DSS_COLOR, DSS_BG, DSS_BORDER_W, DSS_RADIUS, DSS_PADDING, DSS_MIN_W, DSS_MAX_W, DSS_MIN_H, DSS_MAX_H, DSS_WIDTH, DSS_HEIGHT, DSS_FONT_SIZE, DSS_FONT_WEIGHT, DSS_UNSET, _DSS_PCT, _DSS_EM
+from daomaiui.theme.style_sheet_state import _DSS
+from daomaiui.theme.style_sheet_defaults import _dss_flag
+from daomaiui.theme.style_sheet_hashing import _dss_h
+
+
+# --- end ONO-0479 ---
+
+
+def dss_value(cs: int, field: int) -> int:
+    """Field `field` (DSS_*) of the computed style `cs`."""
+    return _DSS.pool[cs + field]
+
+
+# --- ONO-0476: the sheet's palette, read from code ---
+def dss_var(name: str) -> int:
+    """The colour (0xAARRGGBB) of the custom property `name` (`"--accent"`
+    or `"accent"`) as the loaded sheets define it, the last definition
+    winning as for `var()`. `DSS_UNSET` when no loaded sheet defines it or
+    its value is not one colour (a length, a list, `currentcolor`)."""
+    n = name
+    if not n.startswith("--"):
+        n = "--" + n
+    return _DSS.var_color(_dss_h(n))
+
+
+def dss_var_or(name: str, fallback: int) -> int:
+    """`dss_var(name)`, or `fallback` when it is `DSS_UNSET`."""
+    v = dss_var(name)
+    if v == DSS_UNSET:
+        return fallback
+    return v
+
+
+def dss_get(field: int) -> int:
+    """Raw value of a field (DSS_*) of the current style."""
+    return _DSS.pool[_DSS.cur + field]
+
+
+def dss_is_set(field: int) -> bool:
+    """False when the sheet gave no value for this field."""
+    return _DSS.pool[_DSS.cur + field] != DSS_UNSET
+
+
+def _dss_font_px(ui: Ui) -> int:
+    """Font size of the current style in 24.8 pixels (the base of `em`)."""
+    base = ui.style.font_pt
+    if ui.style.font_px > 0:
+        base = ui.style.font_px
+    v = _DSS.pool[_DSS.cur + DSS_FONT_SIZE]
+    bp = (base * 256 * ui.scale_permille + 500) // 1000
+    if v == DSS_UNSET:
+        return bp
+    fl = _dss_flag(v)
+    if fl == 2:
+        return ((v - _DSS_EM) * bp) >> 8
+    if fl == 1:
+        return ((v - _DSS_PCT) * bp) // 25600
+    return (v * ui.scale_permille + 500) // 1000
+
+
+def _dss_to_px(ui: Ui, v: int, ref: int) -> int:
+    """An encoded length -> 24.8 pixels; `ref` is what 100 % means."""
+    if v == DSS_UNSET:
+        return 0
+    fl = _dss_flag(v)
+    if fl == 0:
+        return (v * ui.scale_permille + 500) // 1000
+    if fl == 1:
+        return ((v - _DSS_PCT) * ref) // 25600
+    return ((v - _DSS_EM) * _dss_font_px(ui)) >> 8
+
+
+def dss_len(ui: Ui, field: int, ref: int) -> int:
+    """A length field of the current style in 24.8 pixels; a percentage is
+    taken of `ref` (24.8 pixels), an em of the style's font size. 0 when
+    unset."""
+    return _dss_to_px(ui, _DSS.pool[_DSS.cur + field], ref)
+
+
+def dss_px(ui: Ui, field: int) -> int:
+    """A length field of the current style in whole pixels (rounded)."""
+    return (_dss_to_px(ui, _DSS.pool[_DSS.cur + field], 0) + 128) >> 8
+
+
+def dss_color(ui: Ui) -> int:
+    """The text colour of the current style (`color`), or the theme's text
+    colour when the sheet gives none."""
+    c = _DSS.pool[_DSS.cur + DSS_COLOR]
+    if c == DSS_UNSET:
+        return ui.style.col_text
+    return c
+
+
+def dss_font(ui: Ui) -> int:
+    """Font handle for the current style's `font-size` / `font-weight`
+    (the body font when neither is given)."""
+    fs = _DSS.pool[_DSS.cur + DSS_FONT_SIZE]
+    fw = _DSS.pool[_DSS.cur + DSS_FONT_WEIGHT]
+    if fs == DSS_UNSET and fw == DSS_UNSET:
+        return ui.font
+    px = _dss_font_px(ui)
+    pt = (px * 1000 + ui.scale_permille * 128) // (ui.scale_permille * 256)
+    if pt < 1:
+        pt = 1
+    bold = fw != DSS_UNSET and fw >= 600
+    return ui.font_of(pt, bold)
+
+
+def dss_radius_px(ui: Ui, w: int, h: int) -> int:
+    """The largest corner radius of the current style for a `w` x `h` pixel
+    box, in pixels (a percentage is taken of the smaller side): what a
+    widget hands to a clip or to `dfx_ripple`."""
+    mn = w
+    if h < mn:
+        mn = h
+    r = 0
+    k = 0
+    while k < 4:
+        v = _dss_to_px(ui, _DSS.pool[_DSS.cur + DSS_RADIUS + k], mn * 256)
+        if v > r:
+            r = v
+        k += 1
+    r = (r + 128) >> 8
+    if 2 * r > mn:
+        r = mn // 2
+    return r
+
+
+def _dss_clamp(ui: Ui, v: int, fmin: int, fmax: int, fset: int) -> int:
+    """Apply width/height, min and max (whole pixels) to a size."""
+    s = _DSS.pool[_DSS.cur + fset]
+    if s != DSS_UNSET:
+        v = (_dss_to_px(ui, s, 0) + 128) >> 8
+    hi = _DSS.pool[_DSS.cur + fmax]
+    if hi != DSS_UNSET:
+        m = (_dss_to_px(ui, hi, 0) + 128) >> 8
+        if v > m:
+            v = m
+    lo = _DSS.pool[_DSS.cur + fmin]
+    if lo != DSS_UNSET:
+        m = (_dss_to_px(ui, lo, 0) + 128) >> 8
+        if v < m:
+            v = m
+    return v
+
+
+def dss_fit_w(ui: Ui, content_w: int, default_w: int) -> int:
+    """Width of a styled widget: content plus the sheet's padding and
+    border, at least the widget's own `default_w`, then the sheet's
+    `width` / `min-width` / `max-width` (pixels)."""
+    w = content_w + dss_px(ui, DSS_PADDING + 1) + dss_px(ui, DSS_PADDING + 3) + dss_px(ui, DSS_BORDER_W + 1) + dss_px(ui, DSS_BORDER_W + 3)
+    if w < default_w:
+        w = default_w
+    return _dss_clamp(ui, w, DSS_MIN_W, DSS_MAX_W, DSS_WIDTH)
+
+
+def dss_fit_h(ui: Ui, content_h: int, default_h: int) -> int:
+    """Height of a styled widget, as `dss_fit_w`."""
+    h = content_h + dss_px(ui, DSS_PADDING) + dss_px(ui, DSS_PADDING + 2) + dss_px(ui, DSS_BORDER_W) + dss_px(ui, DSS_BORDER_W + 2)
+    if h < default_h:
+        h = default_h
+    return _dss_clamp(ui, h, DSS_MIN_H, DSS_MAX_H, DSS_HEIGHT)
+
+
+def dss_size_or(ui: Ui, field: int, default_px: int) -> int:
+    """A length field (`DSS_WIDTH`, `DSS_HEIGHT` ...) of the current style
+    in pixels, or `default_px` when the sheet does not give it."""
+    if _DSS.pool[_DSS.cur + field] == DSS_UNSET:
+        return default_px
+    return dss_px(ui, field)
+
+
+def dss_color_or(fallback: int) -> int:
+    """`color` of the current style, or `fallback` (the widget's own ink)."""
+    c = _DSS.pool[_DSS.cur + DSS_COLOR]
+    if c == DSS_UNSET:
+        return fallback
+    return c
+
+
+def dss_font_or(ui: Ui, fallback: int) -> int:
+    """The font of the current style's `font-size` / `font-weight`, or the
+    widget's own `fallback` font when the sheet gives neither."""
+    if _DSS.pool[_DSS.cur + DSS_FONT_SIZE] == DSS_UNSET and _DSS.pool[_DSS.cur + DSS_FONT_WEIGHT] == DSS_UNSET:
+        return fallback
+    return dss_font(ui)
+
+
+def dss_bg_or(fallback: int) -> int:
+    """The solid background of the current style (for a widget that paints
+    a fill of its own, such as a progress chunk or a check mark), or
+    `fallback` when the sheet gives none (transparent)."""
+    c = _DSS.pool[_DSS.cur + DSS_BG]
+    if ((c >> 24) & 255) == 0:
+        return fallback
+    return c

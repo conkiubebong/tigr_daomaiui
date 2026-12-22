@@ -1,0 +1,222 @@
+# The cascade: matching rules to a widget and scoping.
+
+from daomaiui.core.context import Ui
+from daomaiui.render.paint import dui_color_tint
+from daomaiui.theme.style_sheet_constants import DSS_HOVER, DSS_PRESSED, DSS_CHECKED, DSS_FOCUS, DSS_DISABLED, DSS_COLOR, DSS_BG, DSS_MATCHED, DSS_UNSET
+from daomaiui.theme.style_sheet_state import _DSS
+from daomaiui.theme.style_sheet_defaults import _dss_id_name
+from daomaiui.theme.style_sheet_hashing import _dss_h
+from daomaiui.theme.style_sheet_session import dss_computed, _dss_record
+from daomaiui.theme.style_sheet_values import dss_var
+
+
+def dss_style_from_sheet(ui: Ui) -> int:
+    """Make `ui.style`'s colours those of the loaded sheets, so that what no
+    rule reaches (widgets and parts not wired to the sheet, the window
+    background `Ui.begin_frame` paints) follows the sheet's palette. Call it
+    between frames, after `dss_load`, and again after loading the sheets of
+    another theme. Reads the palette variables of DESIGN.md 3.13 (`--page
+    --surface --surface-2 --sunken --border --border-strong --ink --muted
+    --accent --accent-strong --on-accent --hover --ok --warn --danger`) and
+    then the `app-window` rule (its `background` and `color` win over
+    `--page` and `--ink`). A field whose variable is missing keeps its value;
+    metrics, fonts and `kit_look` are not touched. With no sheet loaded it
+    changes nothing. Returns how many palette variables were found."""
+    found = 0
+    page = dss_var("--page")
+    surface = dss_var("--surface")
+    surface2 = dss_var("--surface-2")
+    sunken = dss_var("--sunken")
+    border = dss_var("--border")
+    border2 = dss_var("--border-strong")
+    ink = dss_var("--ink")
+    muted = dss_var("--muted")
+    accent = dss_var("--accent")
+    accent2 = dss_var("--accent-strong")
+    on_accent = dss_var("--on-accent")
+    hover = dss_var("--hover")
+    ok = dss_var("--ok")
+    warn = dss_var("--warn")
+    danger = dss_var("--danger")
+    if page != DSS_UNSET:
+        found += 1
+        ui.style.col_window = page
+    if surface != DSS_UNSET:
+        found += 1
+        ui.style.col_panel = surface
+        ui.style.col_field = surface
+        ui.style.col_modal = surface
+        ui.style.col_tooltip = surface
+    if surface2 != DSS_UNSET:
+        found += 1
+        ui.style.col_surface = surface2
+        ui.style.col_title = surface2
+        ui.style.col_tile = surface2
+    if sunken != DSS_UNSET:
+        found += 1
+        ui.style.col_search = sunken
+    if border != DSS_UNSET:
+        found += 1
+        ui.style.col_line = border
+        ui.style.col_menu_line = border
+        ui.style.col_modal_border = border
+    if border2 != DSS_UNSET:
+        found += 1
+        ui.style.col_border = border2
+    if ink != DSS_UNSET:
+        found += 1
+        ui.style.col_text = ink
+        ui.style.col_text2 = ink
+        ui.style.col_label = ink
+    if muted != DSS_UNSET:
+        found += 1
+        ui.style.col_text_dim = muted
+        ui.style.col_hint = muted
+        ui.style.col_icon = muted
+    if accent != DSS_UNSET:
+        found += 1
+        ui.style.col_accent = accent
+        ui.style.col_focus = accent
+        ui.style.col_accent_light = accent
+        ui.style.grad_head_b = accent
+        # the tint ladder of the ViewPhone theme (dui_theme_viewphone)
+        ui.style.col_widget = dui_color_tint(accent, 160)
+        ui.style.col_widget_hover = dui_color_tint(accent, 240)
+        ui.style.col_widget_active = dui_color_tint(accent, 320)
+        ui.style.col_select = dui_color_tint(accent, 280)
+        ui.style.col_ghost_hover = dui_color_tint(accent, 80)
+        ui.style.col_menu_hover = dui_color_tint(accent, 100)
+        ui.style.col_focus_halo = dui_color_tint(accent, 140)
+        ui.style.col_field_border_hover = dui_color_tint(accent, 450)
+    if accent2 != DSS_UNSET:
+        found += 1
+        ui.style.col_accent_strong = accent2
+        ui.style.col_accent_deep = accent2
+        ui.style.grad_head_a = accent2
+    if on_accent != DSS_UNSET:
+        found += 1
+        ui.style.col_on_accent = on_accent
+    if hover != DSS_UNSET:
+        found += 1
+        ui.style.col_hover = hover
+    if ok != DSS_UNSET:
+        found += 1
+        ui.style.col_ok = ok
+    if warn != DSS_UNSET:
+        found += 1
+        ui.style.col_warn = warn
+    if danger != DSS_UNSET:
+        found += 1
+        ui.style.col_danger = danger
+        ui.style.col_danger2 = danger
+        ui.style.col_danger_fill = dui_color_tint(danger, 120)
+        ui.style.col_danger_fill_hover = dui_color_tint(danger, 200)
+    cs = dss_computed("app-window", "", "", 0)
+    if _DSS.pool[cs + DSS_MATCHED] > 0:
+        bg = _DSS.pool[cs + DSS_BG]
+        if bg != DSS_UNSET and ((bg >> 24) & 255) != 0:
+            ui.style.col_window = bg
+        c = _DSS.pool[cs + DSS_COLOR]
+        if c != DSS_UNSET:
+            ui.style.col_text = c
+    return found
+
+
+# --- end ONO-0476 ---
+
+
+def dss_scope_begin(type_name: str, cls: str, label: str, state: int):
+    """Enter a container for descendant selectors (`card .title`,
+    `card:hover button`): the widgets styled until `dss_scope_end` have an
+    ancestor of this type, class, id and state."""
+    th = _DSS.memo(type_name)
+    idh = _dss_h(_dss_id_name(label))
+    _DSS.scope_push(th, cls, idh, state)
+
+
+def dss_scope_end():
+    """Leave the container entered by `dss_scope_begin`."""
+    _DSS.scope_pop()
+
+
+# -------------------------------------------------------- widget's side ---
+
+def dss_state(ui: Ui, wid: int, checked: bool) -> int:
+    """The state bits of widget `wid` as the core knows them before
+    `interact`: DSS_HOVER, DSS_PRESSED, DSS_FOCUS, or DSS_DISABLED inside a
+    disabled scope; plus DSS_CHECKED when `checked`."""
+    s = 0
+    if checked:
+        s = DSS_CHECKED
+    if not ui.is_enabled():
+        return s | DSS_DISABLED
+    if ui.active_id == wid and ui.pointer_down:
+        s = s | DSS_PRESSED | DSS_HOVER
+    elif ui.hot_id == wid and ui.active_id == 0:
+        s = s | DSS_HOVER
+    if ui.focus_id == wid:
+        s = s | DSS_FOCUS
+    return s
+
+
+def dss_begin(ui: Ui, type_name: str, cls: str, label: str, wid: int, state: int):
+    """Make the computed style of a widget current: type `type_name`
+    ("button", "toggle::knob" ...), class names `cls`, the id from `label`
+    (what follows `##`, else the label) and the state bits. A change of
+    style since the last frame starts the transitions the new style
+    declares, from the values showing now; a `@keyframes` animation named
+    by the style runs on the frame clock. The `dss_*` getters and
+    `dss_box_begin` then read the values of this frame. Asks for another
+    frame only while something is moving."""
+    fr = ui.frame_no
+    _DSS.tick(fr)
+    if _DSS.rec_on:
+        _dss_record(type_name)           # ONO-0479
+    th = _DSS.memo(type_name)
+    ch = _DSS.memo(cls)
+    now = ui.time_ms
+    _DSS.select(now, wid, th, cls, ch, label, state)
+    # --- ONO-0451 ---
+    _DSS.cur_th = th
+    _DSS.cur_cls = cls
+    _DSS.cur_clsh = ch
+    _DSS.cur_label = label
+    _DSS.cur_wired = False
+    # --- end ONO-0451 ---
+    if _DSS.moving:
+        ms = ui.style.anim_frame_ms
+        ui.request_repaint(ms)
+
+
+def dss_styled() -> bool:
+    """True when at least one rule of the sheet (with declarations) matches
+    the widget made current by `dss_begin`. A widget that also has a look
+    of its own from `ui.style` paints that one when this is False, so an
+    application without a style sheet looks as it did."""
+    return _DSS.pool[_DSS.cur + DSS_MATCHED] > 0
+
+
+def dss_moving() -> bool:
+    """True when the style made current last is in a transition or a
+    running animation."""
+    return _DSS.moving
+
+
+# --- end ONO-0451 ---
+
+
+# --- ONO-0477: paint a style resolved once for many items ---
+def dss_use(cs: int, state: int):
+    """Make the computed style `cs` (a handle from `dss_computed`) current
+    without a motion row: `dss_styled`, `dss_get`, `dss_box_begin` ..
+    `dss_box_end` then read it. For a part repeated many times in a frame
+    (the check box of every row of a table): the caller resolves the style
+    once per state and frame and paints each item with it, so an item costs
+    no look-up at all. No transitions or animations (they need an id);
+    `state` only decides whether the style's cursor applies (`DSS_HOVER`)."""
+    _DSS.cur = cs
+    _DSS.cur_cs = cs
+    _DSS.cur_state = state
+    _DSS.cur_wired = False
+    _DSS.moving = False
+# --- end ONO-0477 ---

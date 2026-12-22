@@ -1,0 +1,228 @@
+# Constants of the style sheet engine (property ids, kinds, flags).
+
+from daomaiui.core.types import DUI_CURSOR_ARROW, DUI_CURSOR_HAND, DUI_CURSOR_TEXT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_NONE, DUI_CURSOR_RESIZE_NWSE, DUI_CURSOR_RESIZE_NESW, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_NOT_ALLOWED, DUI_CURSOR_MOVE, DUI_CURSOR_COPY, DUI_CURSOR_HELP
+
+
+# State bits (the pseudo-states of a selector).
+DSS_HOVER = 1
+
+DSS_PRESSED = 2          # `:pressed` or `:active`
+
+DSS_CHECKED = 4
+
+DSS_FOCUS = 8
+
+DSS_DISABLED = 16
+
+DSS_ALT = 32               # ONO-0452: `:alt`, the odd rows of a table or list
+
+DSS_INVALID = 64           # ONO-0452: `:invalid` (a field's text is refused)
+
+DSS_INTERMEDIATE = 128     # ONO-0452: `:intermediate` (acceptable once completed)
+
+DSS_READONLY = 256         # ONO-0452: `:read-only`
+
+DSS_TODAY = 512            # ONO-0452: `:today` (the calendar's current day)
+
+# Fields of a computed style. Lengths are 24.8 points, or a percentage /
+# an em count (see `dss_len`); colours 0xAARRGGBB; DSS_UNSET = not given
+# (the widget falls back to `ui.style`).
+DSS_COLOR = 0
+
+DSS_BG = 1
+
+DSS_GRAD_KIND = 2        # 0 none, 1 linear, 2 radial
+
+DSS_GRAD_ANGLE = 3       # 24.8 degrees, CSS angle (0 = to top, 90 = to right)
+
+DSS_GRAD_N = 4
+
+DSS_GRAD_STOPS = 5       # 4 x (position 0..65536, colour)
+
+DSS_BORDER_W = 13        # top, right, bottom, left
+
+DSS_BORDER_C = 17        # top, right, bottom, left
+
+DSS_RADIUS = 21          # top-left, top-right, bottom-right, bottom-left
+
+DSS_PADDING = 25         # top, right, bottom, left
+
+DSS_MARGIN = 29          # top, right, bottom, left
+
+DSS_MIN_W = 33
+
+DSS_MAX_W = 34
+
+DSS_MIN_H = 35
+
+DSS_MAX_H = 36
+
+DSS_WIDTH = 37
+
+DSS_HEIGHT = 38
+
+DSS_FONT_SIZE = 39
+
+DSS_FONT_WEIGHT = 40     # 100 .. 900
+
+DSS_OPACITY = 41         # 16.16
+
+DSS_SHADOW_N = 42
+
+DSS_SHADOWS = 43         # 4 x (dx, dy, blur, spread, colour, inset)
+
+DSS_OUTLINE_W = 67
+
+DSS_OUTLINE_C = 68
+
+DSS_OUTLINE_OFF = 69
+
+DSS_CURSOR = 70          # DUI_CURSOR_*
+
+DSS_TX = 71              # transform: translate (lengths; % of the box) ...
+
+DSS_TY = 72
+
+DSS_SX = 73              # ... scale (16.16) ...
+
+DSS_SY = 74
+
+DSS_ROT = 75             # ... rotate, skew (24.8 degrees)
+
+DSS_SKX = 76
+
+DSS_SKY = 77
+
+DSS_ORIGIN_X = 78        # transform-origin (default 50 % 50 %)
+
+DSS_ORIGIN_Y = 79
+
+DSS_TRANS_N = 80
+
+DSS_TRANS = 81           # 4 x (property group, duration ms, delay ms, easing)
+
+DSS_ANIM_NAME = 97       # hash of the @keyframes name, 0 = none
+
+DSS_ANIM_DUR = 98
+
+DSS_ANIM_EASE = 99
+
+DSS_ANIM_DELAY = 100
+
+DSS_ANIM_ITER = 101      # x 1000, -1 = infinite
+
+DSS_ANIM_DIR = 102       # DFX_DIR_*
+
+DSS_ANIM_FILL = 103      # DFX_FILL_*
+
+DSS_ANIM_PAUSED = 104
+
+DSS_RIPPLE_C = 105       # `ripple`: colour of the press ripple, 0 = none
+
+DSS_RIPPLE_MS = 106      # ... and how long it lasts
+
+DSS_MATCHED = 107        # rules with declarations that matched (0: the sheet does not style it)
+
+DSS_FIELDS = 108
+
+DSS_UNSET = -1099511627776           # -(2 ** 40)
+
+_DSS_PCT = 1099511627776             # 2 ** 40: a percentage, value x 256 added
+
+_DSS_EM = 4398046511104              # 2 ** 42: an em count, value x 256 added
+
+_DSS_FLAG_LO = 824633720832          # 2 ** 40 - 2 ** 38
+
+_DSS_FLAG_MID = 2199023255552        # 2 ** 41
+
+_DSS_ROW = 8             # wid, cs, block, anim name, anim t0, anim elapsed, key, frame
+
+_DSS_NDIFF = 80          # fields below DSS_TRANS_N can move
+
+_DSS_BLK_FROM = 322      # block: t0, n, 80 x (field, dur, delay, easing), from, target, live
+
+_DSS_BLK_TGT = _DSS_BLK_FROM + DSS_FIELDS
+
+_DSS_BLK_LIVE = _DSS_BLK_TGT + DSS_FIELDS
+
+_DSS_BLK = _DSS_BLK_LIVE + DSS_FIELDS
+
+_DSS_MEM_HOVER = 444     # `ui.mem_*` key: a card's hover state of the last frame
+
+# Transition property groups.
+_G_COLOR = 1
+
+_G_BG = 2
+
+_G_BORDER_C = 3
+
+_G_BORDER_W = 4
+
+_G_RADIUS = 5
+
+_G_PADDING = 6
+
+_G_MARGIN = 7
+
+_G_SIZE = 8
+
+_G_FONT = 9
+
+_G_OPACITY = 10
+
+_G_SHADOW = 11
+
+_G_OUTLINE = 12
+
+_G_TRANSFORM = 13
+
+_G_BORDER = 14           # border-color and border-width
+
+_G_ALL = 99
+
+# Value tokens: type, a, b.
+_T_NUM = 1               # a = value 16.16, b = unit
+
+_T_IDENT = 2             # a = hash, b = source position
+
+_T_COLOR = 3             # a = colour
+
+_T_FUNC = 4              # a = hash of the function name
+
+_T_CLOSE = 5
+
+_T_COMMA = 6
+
+_T_SLASH = 7
+
+_U_NONE = 0
+
+_U_PX = 1
+
+_U_PT = 2
+
+_U_EM = 3
+
+_U_PCT = 4
+
+_U_MS = 5
+
+_U_S = 6
+
+_U_DEG = 7
+
+_U_TURN = 8
+
+_U_RAD = 9
+
+_U_REM = 10
+
+_U_BAD = 99
+
+_DSS_COLOR_VALUES: list[int] = [0x00000000, 0xFF000000, 0xFFFFFFFF, 0xFFFF0000, 0xFF008000, 0xFF0000FF, 0xFFFFFF00, 0xFF00FFFF, 0xFF00FFFF, 0xFFFF00FF, 0xFFFF00FF, 0xFF808080, 0xFF808080, 0xFFC0C0C0, 0xFF800000, 0xFF808000, 0xFF00FF00, 0xFF000080, 0xFF800080, 0xFF008080, 0xFFFFA500, 0xFFFFC0CB, 0xFFA52A2A, 0xFFFFD700, 0xFF4B0082, 0xFFEE82EE, 0xFFFF7F50, 0xFFFA8072, 0xFFDC143C, 0xFFFF6347, 0xFF87CEEB, 0xFF4682B4, 0xFF708090, 0xFFA9A9A9, 0xFFD3D3D3, 0xFF696969, 0xFFF5F5F5]
+
+_DSS_STATE_BITS: list[int] = [1, 2, 2, 4, 8, 16, -16, -4, 4, -4, 32, 64, 128, 256, 512]
+
+_DSS_CURSOR_VALUES: list[int] = [DUI_CURSOR_ARROW, DUI_CURSOR_ARROW, DUI_CURSOR_HAND, DUI_CURSOR_TEXT, DUI_CURSOR_MOVE, DUI_CURSOR_NOT_ALLOWED, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_HELP, DUI_CURSOR_COPY, DUI_CURSOR_NONE, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_RESIZE_V, DUI_CURSOR_RESIZE_NWSE, DUI_CURSOR_RESIZE_NESW]
+
+_DSS_GROUP_VALUES: list[int] = [99, 1, 2, 2, 2, 3, 4, 14, 5, 6, 7, 8, 8, 8, 8, 8, 8, 9, 10, 11, 12, 12, 12, 12, 13, 13]

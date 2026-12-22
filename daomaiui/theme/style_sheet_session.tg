@@ -1,0 +1,117 @@
+# Loading a sheet, diagnostics counters and the record of used types.
+
+from daomaiui.theme.style_sheet_state import _DSS
+from daomaiui.theme.style_sheet_hashing import _dss_h
+
+
+# ------------------------------------------------------------ the sheet ---
+
+def dss_clear():
+    """Forget every rule, keyframe set, custom property, error and warning."""
+    _DSS.clear()
+
+
+def dss_load(text: str) -> int:
+    """Parse a style sheet and add its rules after those already loaded
+    (later rules win at equal specificity). Never fails: what cannot be
+    understood is reported in `dss_error` ("line:column: message") and
+    skipped up to the next ';' or '}', unknown properties are collected in
+    `dss_warning`. Returns the number of errors of this call. Every computed
+    style is recomputed afterwards and running transitions are dropped."""
+    return _DSS.load(text)
+
+
+def dss_error_count() -> int:
+    """Errors reported by the `dss_load` calls since `dss_clear`."""
+    return len(_DSS.errors)
+
+
+def dss_error(i: int) -> str:
+    """Error i: "line:column: message" (positions count from 1)."""
+    if i < 0 or i >= len(_DSS.errors):
+        return ""
+    return _DSS.errors[i]
+
+
+def dss_warning_count() -> int:
+    """Warnings (unknown properties, approximated features) so far."""
+    return len(_DSS.warnings)
+
+
+def dss_warning(i: int) -> str:
+    """Warning i: "line:column: message"."""
+    if i < 0 or i >= len(_DSS.warnings):
+        return ""
+    return _DSS.warnings[i]
+
+
+def dss_rule_count() -> int:
+    """Selector / declaration-block pairs loaded (a comma list counts once
+    per selector)."""
+    return len(_DSS.rules) // 4
+
+
+def dss_computed_count() -> int:
+    """Computed styles worked out since the module was loaded (it stops
+    growing once every (type, class, id, state) in use has been seen)."""
+    return _DSS.computed
+
+
+def dss_pool_size() -> int:
+    """Integers held by the computed styles and the transition blocks
+    (statistics: it does not grow while nothing new is seen or started)."""
+    return len(_DSS.pool)
+
+
+def dss_computed(type_name: str, cls: str, id_name: str, state: int) -> int:
+    """Handle of the computed style of an element of type `type_name` with
+    the class names in `cls` (space separated), the id `id_name` and the
+    state bits `state` (DSS_HOVER | ...), inside the scopes open now. Cached:
+    the same inputs give the same handle without recomputing."""
+    if _DSS.rec_on:
+        _dss_record(type_name)           # ONO-0479
+    th = _DSS.memo(type_name)
+    ch = _DSS.memo(cls)
+    idh = _dss_h(id_name)
+    return _DSS.lookup(th, cls, ch, idh, state)
+
+
+# --- ONO-0479: which types the widgets of a frame begin ---
+def dss_record_types(on: bool):
+    """Start (True) or stop recording the type names `dss_begin` and
+    `dss_computed` are called with (every widget and part that asks the
+    sheet for its style). Starting clears what was recorded. Off by
+    default; while off the only cost is one test of a flag per call, and
+    nothing is allocated. For tests and tools: a sheet author's list of the
+    types a screen uses (`dss_recorded_types`)."""
+    _DSS.rec_on = on
+    if on:
+        e: list[str] = []
+        _DSS.rec_types = e
+
+
+def dss_record_clear():
+    """Forget the recorded types (recording stays on or off): call at the
+    start of a frame to get that frame's types."""
+    e: list[str] = []
+    _DSS.rec_types = e
+
+
+def dss_recording() -> bool:
+    return _DSS.rec_on
+
+
+def dss_recorded_types() -> list[str]:
+    """The distinct type names recorded since `dss_record_types(True)` or
+    `dss_record_clear()`, in the order first seen (a copy)."""
+    out: list[str] = []
+    for t in _DSS.rec_types:
+        out.append(t)
+    return out
+
+
+def _dss_record(type_name: str):
+    for t in _DSS.rec_types:
+        if t == type_name:
+            return
+    _DSS.rec_types.append(type_name)

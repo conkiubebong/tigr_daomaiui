@@ -1,0 +1,150 @@
+# Lookup constants built by calling the table helpers (hashed property, color and unit names).
+
+from daomaiui.theme.style_sheet_defaults import _dss_defaults
+from daomaiui.theme.style_sheet_hashing import _dss_h, _dss_hashes, _dss_ease_names
+from daomaiui.theme.style_sheet_tables import _dss_fkind_table, _dss_fgroup_table
+
+
+# Property names; the index is the property code used by `_apply`.
+_DSS_PROPS = _dss_hashes(["color", "background", "background-color", "background-image", "border", "border-top", "border-right", "border-bottom", "border-left", "border-width", "border-top-width", "border-right-width", "border-bottom-width", "border-left-width", "border-color", "border-top-color", "border-right-color", "border-bottom-color", "border-left-color", "border-style", "border-radius", "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius", "padding", "padding-top", "padding-right", "padding-bottom", "padding-left", "margin", "margin-top", "margin-right", "margin-bottom", "margin-left", "min-width", "max-width", "min-height", "max-height", "width", "height", "font-size", "font-weight", "opacity", "box-shadow", "outline", "outline-width", "outline-color", "outline-offset", "outline-style", "cursor", "transition", "animation", "animation-name", "animation-duration", "animation-timing-function", "animation-delay", "animation-iteration-count", "animation-direction", "animation-fill-mode", "animation-play-state", "transform", "transform-origin", "transition-property", "transition-duration", "transition-timing-function", "transition-delay", "ripple"])
+
+_DSS_COLOR_NAMES = _dss_hashes(["transparent", "black", "white", "red", "green", "blue", "yellow", "cyan", "aqua", "magenta", "fuchsia", "gray", "grey", "silver", "maroon", "olive", "lime", "navy", "purple", "teal", "orange", "pink", "brown", "gold", "indigo", "violet", "coral", "salmon", "crimson", "tomato", "skyblue", "steelblue", "slategray", "darkgray", "lightgray", "dimgray", "whitesmoke"])
+
+_DSS_UNITS = _dss_hashes(["px", "pt", "em", "%", "ms", "s", "deg", "turn", "rad", "rem"])
+
+# Pseudo-states: index -> bit (the last two are negative spellings).
+_DSS_STATES = _dss_hashes(["hover", "pressed", "active", "checked", "focus", "disabled", "enabled", "unchecked", "on", "off", "alt", "invalid", "intermediate", "read-only", "today"])
+
+_DSS_CURSORS = _dss_hashes(["default", "auto", "pointer", "text", "move", "not-allowed", "grab", "grabbing", "help", "copy", "none", "ew-resize", "col-resize", "ns-resize", "row-resize", "nwse-resize", "nesw-resize"])
+
+# Names a `transition` may list, and the group of each.
+_DSS_GROUP_NAMES = _dss_hashes(["all", "color", "background", "background-color", "background-image", "border-color", "border-width", "border", "border-radius", "padding", "margin", "width", "height", "min-width", "max-width", "min-height", "max-height", "font-size", "opacity", "box-shadow", "outline", "outline-color", "outline-width", "outline-offset", "transform", "transform-origin"])
+
+# Easing names beyond CSS: "<mode>-<family>" (in-quad, out-back, in-out-elastic, out-in-bounce ...).
+_DSS_EASE_MODES = _dss_hashes(["in-", "out-", "in-out-", "out-in-"])
+
+_DSS_EASES = _dss_ease_names()       # index = 4 * family + mode
+
+_K_NONE = _dss_h("none")
+
+_K_AUTO = _dss_h("auto")
+
+_K_SOLID = _dss_h("solid")
+
+_K_HIDDEN = _dss_h("hidden")
+
+_K_THIN = _dss_h("thin")
+
+_K_MEDIUM = _dss_h("medium")
+
+_K_THICK = _dss_h("thick")
+
+_K_INSET = _dss_h("inset")
+
+_K_TO = _dss_h("to")
+
+_K_TOP = _dss_h("top")
+
+_K_RIGHT = _dss_h("right")
+
+_K_BOTTOM = _dss_h("bottom")
+
+_K_LEFT = _dss_h("left")
+
+_K_CENTER = _dss_h("center")
+
+_K_AT = _dss_h("at")
+
+_K_INFINITE = _dss_h("infinite")
+
+_K_NORMAL = _dss_h("normal")
+
+_K_REVERSE = _dss_h("reverse")
+
+_K_ALTERNATE = _dss_h("alternate")
+
+_K_ALT_REVERSE = _dss_h("alternate-reverse")
+
+_K_FORWARDS = _dss_h("forwards")
+
+_K_BACKWARDS = _dss_h("backwards")
+
+_K_BOTH = _dss_h("both")
+
+_K_RUNNING = _dss_h("running")
+
+_K_PAUSED = _dss_h("paused")
+
+_K_BOLD = _dss_h("bold")
+
+_K_LINEAR = _dss_h("linear")
+
+_K_EASE = _dss_h("ease")
+
+_K_EASE_IN = _dss_h("ease-in")
+
+_K_EASE_OUT = _dss_h("ease-out")
+
+_K_EASE_IN_OUT = _dss_h("ease-in-out")
+
+_K_STEP_START = _dss_h("step-start")
+
+_K_STEP_END = _dss_h("step-end")
+
+_K_START = _dss_h("start")
+
+_K_JUMP_START = _dss_h("jump-start")
+
+_K_FROM = _dss_h("from")
+
+_K_IMPORTANT = _dss_h("important")
+
+_K_VAR = _dss_h("var")
+
+_K_RGB = _dss_h("rgb")
+
+_K_RGBA = _dss_h("rgba")
+
+_K_HSL = _dss_h("hsl")
+
+_K_HSLA = _dss_h("hsla")
+
+_K_LINEAR_GRADIENT = _dss_h("linear-gradient")
+
+_K_RADIAL_GRADIENT = _dss_h("radial-gradient")
+
+_K_CUBIC_BEZIER = _dss_h("cubic-bezier")
+
+_K_STEPS = _dss_h("steps")
+
+_K_TRANSLATE = _dss_h("translate")
+
+_K_TRANSLATEX = _dss_h("translatex")
+
+_K_TRANSLATEY = _dss_h("translatey")
+
+_K_SCALE = _dss_h("scale")
+
+_K_SCALEX = _dss_h("scalex")
+
+_K_SCALEY = _dss_h("scaley")
+
+_K_ROTATE = _dss_h("rotate")
+
+_K_SKEW = _dss_h("skew")
+
+_K_SKEWX = _dss_h("skewx")
+
+_K_SKEWY = _dss_h("skewy")
+
+_K_KEYFRAMES = _dss_h("keyframes")
+
+_K_CURRENTCOLOR = _dss_h("currentcolor")
+
+_K_ROOT = _dss_h("root")
+
+_DSS_FKIND = _dss_fkind_table()
+
+_DSS_FGROUP = _dss_fgroup_table()
+
+_DSS_DEFAULTS = _dss_defaults()

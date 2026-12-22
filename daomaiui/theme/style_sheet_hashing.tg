@@ -1,0 +1,44 @@
+# Name hashing used to build the lookup constants.
+
+def _dss_h(s: str) -> int:
+    """Case-insensitive 32-bit FNV-1a of a name; never 0."""
+    h = 2166136261
+    for ch in s:
+        c = ord(ch)
+        if c >= 65 and c <= 90:
+            c += 32
+        h = ((h ^ c) * 16777619) & 0xFFFFFFFF
+    if h == 0:
+        return 1
+    return h
+
+
+def _dss_hashes(names: list[str]) -> list[int]:
+    out: list[int] = []
+    for s in names:
+        out.append(_dss_h(s))
+    return out
+
+
+def _dss_mix(h: int, v: int) -> int:
+    return (((h & 0xFFFFFFFFFF) * 1000003) ^ (v & 0xFFFFFFFFFFFF)) & 0x3FFFFFFFFFFFFFFF
+
+
+def _dss_index(tab: list[int], h: int) -> int:
+    i = 0
+    n = len(tab)
+    while i < n:
+        if tab[i] == h:
+            return i
+        i += 1
+    return -1
+
+
+def _dss_ease_names() -> list[int]:
+    fams: list[str] = ["quad", "cubic", "quart", "quint", "sine", "expo", "circ", "back", "elastic", "bounce"]
+    modes: list[str] = ["in-", "out-", "in-out-", "out-in-"]
+    out: list[int] = []
+    for f in fams:
+        for m in modes:
+            out.append(_dss_h(m + f))
+    return out

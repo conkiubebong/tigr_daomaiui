@@ -1,0 +1,58 @@
+# Color math for style values: blend, hue and HSL.
+
+from daomaiui.render.effects import DFX_ONE, DFX_HALF, dfx_lerp, dfx_lerp_color
+from daomaiui.theme.style_sheet_constants import DSS_UNSET
+from daomaiui.theme.style_sheet_defaults import _dss_flag
+
+
+def _dss_blend(a: int, b: int, e: int, kind: int) -> int:
+    """Value between a and b at eased progress e for a field of `kind`."""
+    if kind == 2:
+        if a == DSS_UNSET or b == DSS_UNSET:
+            if e < DFX_HALF:
+                return a
+            return b
+        return dfx_lerp_color(a, b, e)
+    if kind == 1 and a != DSS_UNSET and b != DSS_UNSET and _dss_flag(a) == _dss_flag(b):
+        return dfx_lerp(a, b, e)
+    if e < DFX_HALF:
+        return a
+    return b
+
+
+def _dss_hue(p: int, q: int, t: int) -> int:
+    if t < 0:
+        t += DFX_ONE
+    if t > DFX_ONE:
+        t -= DFX_ONE
+    if 6 * t < DFX_ONE:
+        return p + (((q - p) * 6 * t) >> 16)
+    if 2 * t < DFX_ONE:
+        return q
+    if 3 * t < 2 * DFX_ONE:
+        return p + (((q - p) * 6 * (43691 - t)) >> 16)
+    return p
+
+
+def _dss_hsl(h: int, s: int, l: int, a: int) -> int:
+    """h in 16.16 turns, s and l in 16.16 (0..1), a 0..255."""
+    q = l + s - ((l * s) >> 16)
+    if l < DFX_HALF:
+        q = (l * (DFX_ONE + s)) >> 16
+    p = 2 * l - q
+    r = (_dss_hue(p, q, h + 21845) * 255 + 32768) >> 16
+    g = (_dss_hue(p, q, h) * 255 + 32768) >> 16
+    b = (_dss_hue(p, q, h - 21845) * 255 + 32768) >> 16
+    if r < 0:
+        r = 0
+    if r > 255:
+        r = 255
+    if g < 0:
+        g = 0
+    if g > 255:
+        g = 255
+    if b < 0:
+        b = 0
+    if b > 255:
+        b = 255
+    return (a << 24) | (r << 16) | (g << 8) | b

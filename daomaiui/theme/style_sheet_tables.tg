@@ -1,0 +1,73 @@
+# Lookup tables: hashes, property kinds and groups, default values, ease names.
+
+from daomaiui.theme.style_sheet_constants import DSS_COLOR, DSS_BG, DSS_GRAD_ANGLE, DSS_GRAD_STOPS, DSS_BORDER_W, DSS_BORDER_C, DSS_RADIUS, DSS_PADDING, DSS_MARGIN, DSS_MIN_W, DSS_FONT_SIZE, DSS_FONT_WEIGHT, DSS_OPACITY, DSS_SHADOWS, DSS_OUTLINE_W, DSS_OUTLINE_C, DSS_OUTLINE_OFF, DSS_CURSOR, DSS_TX, DSS_ORIGIN_Y, DSS_FIELDS, _G_COLOR, _G_BG, _G_BORDER_C, _G_BORDER_W, _G_RADIUS, _G_PADDING, _G_MARGIN, _G_SIZE, _G_FONT, _G_OPACITY, _G_SHADOW, _G_OUTLINE, _G_TRANSFORM
+
+
+def _dss_fkind_table() -> list[int]:
+    """Per field: 0 = jumps, 1 = a number or length, 2 = a colour."""
+    t: list[int] = []
+    f = 0
+    while f < DSS_FIELDS:
+        k = 0
+        if f == DSS_COLOR or f == DSS_BG or f == DSS_OUTLINE_C:
+            k = 2
+        elif f >= DSS_GRAD_STOPS and f < DSS_BORDER_W:
+            k = 1
+            if ((f - DSS_GRAD_STOPS) & 1) == 1:
+                k = 2
+        elif f == DSS_GRAD_ANGLE:
+            k = 1
+        elif f >= DSS_BORDER_C and f < DSS_RADIUS:
+            k = 2
+        elif f >= DSS_BORDER_W and f < DSS_FONT_WEIGHT:
+            k = 1
+        elif f == DSS_OPACITY or f == DSS_OUTLINE_W or f == DSS_OUTLINE_OFF:
+            k = 1
+        elif f >= DSS_SHADOWS and f < DSS_OUTLINE_W:
+            j = (f - DSS_SHADOWS) % 6
+            k = 1
+            if j == 4:
+                k = 2
+            elif j == 5:
+                k = 0
+        elif f >= DSS_TX and f <= DSS_ORIGIN_Y:
+            k = 1
+        t.append(k)
+        f += 1
+    return t
+
+
+def _dss_fgroup_table() -> list[int]:
+    t: list[int] = []
+    f = 0
+    while f < DSS_FIELDS:
+        g = 0
+        if f == DSS_COLOR:
+            g = _G_COLOR
+        elif f < DSS_BORDER_W:
+            g = _G_BG
+        elif f < DSS_BORDER_C:
+            g = _G_BORDER_W
+        elif f < DSS_RADIUS:
+            g = _G_BORDER_C
+        elif f < DSS_PADDING:
+            g = _G_RADIUS
+        elif f < DSS_MARGIN:
+            g = _G_PADDING
+        elif f < DSS_MIN_W:
+            g = _G_MARGIN
+        elif f < DSS_FONT_SIZE:
+            g = _G_SIZE
+        elif f < DSS_OPACITY:
+            g = _G_FONT
+        elif f == DSS_OPACITY:
+            g = _G_OPACITY
+        elif f < DSS_OUTLINE_W:
+            g = _G_SHADOW
+        elif f < DSS_CURSOR:
+            g = _G_OUTLINE
+        elif f >= DSS_TX and f <= DSS_ORIGIN_Y:
+            g = _G_TRANSFORM
+        t.append(g)
+        f += 1
+    return t
