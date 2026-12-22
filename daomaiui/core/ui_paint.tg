@@ -1,0 +1,272 @@
+# UiPaint: draw-list helpers (shapes, gradients, shadows, text, images).
+
+from daomaiui.text.labels import dui_font_handle, dui_text_width, dui_text_height
+from daomaiui.render.paint import DUI_STROKE_INSIDE, DUI_STROKE_OUTSIDE, DUI_CAP_BUTT, DUI_CAP_ROUND
+from daomaiui.core.ui_constants import DUI_SHADOW_SMALL
+from daomaiui.core.ui_transform import UiTransform
+
+
+class UiPaint(UiTransform):
+    def set_cursor(self, cursor: int):
+        """Ask for a pointer shape (`DUI_CURSOR_*`) for this frame; the last
+        request of the frame wins. Typical use, right after a widget:
+
+            if ui.last.hovered:
+                ui.set_cursor(DUI_CURSOR_GRAB)
+            if ui.last.dragged:
+                ui.set_cursor(DUI_CURSOR_GRABBING)
+
+        Widgets that sense a click (and not a drag) ask for the hand while
+        hovered, a text field for the I-beam; everything else is the arrow."""
+        self.out.set_cursor(cursor)
+
+    def _paint_band(self):
+        if self.sel_w <= 0 or self.sel_h <= 0:
+            return
+        at = self.draw.size()
+        self.segs.append(self.band_key)
+        self.segs.append(at)
+        self.draw.clip(self.band_cx, self.band_cy, self.band_cw, self.band_ch)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        self.draw.rect(self.sel_x, self.sel_y, self.sel_w, self.sel_h, self.style.col_select, 0)
+        self.draw.rect_stroke(self.sel_x, self.sel_y, self.sel_w, self.sel_h, self.style.col_accent, 0, bw)
+
+    # ----------------------------------------------- painting [ONO-0403] ---
+    #
+    # Custom painting inside the layout, the `ui.painter()` of egui: every
+    # call appends one anti-aliased painter command to `self.draw`, in the
+    # current layer and under the current clip, so it is sorted, clipped and
+    # faded (disabled scope) like everything else. EVERY geometric argument
+    # is 24.8 fixed point: 256 = one pixel (`DUI_PX`), and angles are 24.8
+    # degrees (256 = one degree; arcs clockwise from +x, gradients CSS
+    # angles: 0 = to top, 90 = to right). Convert a pixel rectangle from
+    # `self.last` with `* 256`. Shapes entirely outside the clip are dropped.
+
+    def _fx_visible(self, x: int, y: int, w: int, h: int) -> bool:
+        cx = self.clip_x * 256
+        cy = self.clip_y * 256
+        if x >= cx + self.clip_w * 256 or y >= cy + self.clip_h * 256:
+            return False
+        return x + w > cx and y + h > cy
+
+    def paint_rrect(self, x: int, y: int, w: int, h: int, r: int, color: int):
+        """Filled rounded rectangle (r = 0: square corners; r >= h/2: pill)."""
+        if self._fx_visible(x, y, w, h):
+            self.draw.rrect(x, y, w, h, r, r, r, r, color, 0)
+
+    def paint_rrect4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int):
+        """Filled rounded rectangle with a radius per corner."""
+        if self._fx_visible(x, y, w, h):
+            self.draw.rrect(x, y, w, h, tl, tr, br, bl, color, 0)
+
+    def paint_gradient(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, deg: int, c0: int, c1: int):
+        """Rounded rectangle filled with a CSS linear gradient c0 -> c1 at
+        angle `deg` over the shape's own box."""
+        if self._fx_visible(x, y, w, h):
+            g = self.draw.gradient(x, y, w, h, deg, c0, c1)
+            self.draw.rrect(x, y, w, h, tl, tr, br, bl, 0xFFFFFFFF, g)
+
+    def paint_gradient_in(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, gx: int, gy: int, gw: int, gh: int, deg: int, c0: int, c1: int, opacity: int):
+        """As `paint_gradient`, with the gradient laid over the box (gx, gy,
+        gw, gh) (a header that continues a larger gradient) and an opacity
+        0..255."""
+        if self._fx_visible(x, y, w, h):
+            g = self.draw.gradient(gx, gy, gw, gh, deg, c0, c1)
+            col = (opacity << 24) | 0xFFFFFF
+            self.draw.rrect(x, y, w, h, tl, tr, br, bl, col, g)
+
+    def paint_stroke(self, x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int):
+        """Outline of a rounded rectangle, `width` wide, `align` =
+        DUI_STROKE_INSIDE (a CSS border), _CENTER or _OUTSIDE (a ring)."""
+        if self._fx_visible(x - width, y - width, w + 2 * width, h + 2 * width):
+            self.draw.rrect_stroke(x, y, w, h, r, r, r, r, width, align, color, 0)
+
+    def paint_stroke4(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int):
+        if self._fx_visible(x - width, y - width, w + 2 * width, h + 2 * width):
+            self.draw.rrect_stroke(x, y, w, h, tl, tr, br, bl, width, align, color, 0)
+
+    def paint_shadow1(self, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool):
+        """One CSS box-shadow layer of the box (x, y, w, h, r). `occluded`:
+        an opaque box of the same geometry is painted right after (the
+        pixels under it are skipped)."""
+        fl = 0
+        if occluded:
+            fl = 1
+        self.draw.shadow(x, y, w, h, r, r, r, r, dx, dy, blur, spread, color, fl)
+
+    def paint_shadow(self, x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool):
+        """A multi-layer shadow: `layers` holds five ints per layer (dx, dy,
+        blur, spread, colour), painted in order (the style's form)."""
+        n = len(layers) // 5
+        fl = 0
+        if occluded:
+            fl = 1
+        i = 0
+        while i < n:
+            b = i * 5
+            dx = layers[b]
+            dy = layers[b + 1]
+            blur = layers[b + 2]
+            sp = layers[b + 3]
+            col = layers[b + 4]
+            self.draw.shadow(x, y, w, h, r, r, r, r, dx, dy, blur, sp, col, fl)
+            i += 1
+
+    def shadow_layers(self, which: int) -> list[int]:
+        """A copy of the style's shadow preset `which` (DUI_SHADOW_*)."""
+        return self.style.shadow_copy(which)
+
+    def paint_shadow_preset(self, x: int, y: int, w: int, h: int, r: int, which: int, occluded: bool):
+        """The style's shadow preset `which` (DUI_SHADOW_SMALL, _MODAL,
+        _POPUP, _TILE_HOVER, _TOAST, _KNOB) under the box."""
+        layers = self.shadow_layers(which)
+        self.paint_shadow(x, y, w, h, r, layers, occluded)
+
+    def paint_circle(self, cx: int, cy: int, r: int, color: int):
+        if self._fx_visible(cx - r, cy - r, 2 * r, 2 * r):
+            self.draw.ellipse(cx - r, cy - r, 2 * r, 2 * r, 0, color, 0)
+
+    def paint_circle_stroke(self, cx: int, cy: int, r: int, width: int, color: int):
+        """Circle outline centred on radius `r`."""
+        e = r + width
+        if self._fx_visible(cx - e, cy - e, 2 * e, 2 * e):
+            self.draw.ellipse(cx - r, cy - r, 2 * r, 2 * r, width, color, 0)
+
+    def paint_ellipse(self, cx: int, cy: int, rx: int, ry: int, color: int):
+        if self._fx_visible(cx - rx, cy - ry, 2 * rx, 2 * ry):
+            self.draw.ellipse(cx - rx, cy - ry, 2 * rx, 2 * ry, 0, color, 0)
+
+    def paint_arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int):
+        """Ring segment from angle a0 to a1 (24.8 degrees, clockwise from
+        +x; 270 = up); cap DUI_CAP_BUTT or DUI_CAP_ROUND."""
+        e = r + width
+        if self._fx_visible(cx - e, cy - e, 2 * e, 2 * e):
+            self.draw.arc(cx, cy, r, width, a0, a1, cap, color)
+
+    def paint_sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int):
+        """Part of a rounded rectangle's outline (centred on it), from t0 to
+        t1 in 1/65536 of the perimeter, clockwise from the left end of the
+        top edge: a moving highlight on a ring."""
+        if self._fx_visible(x - width, y - width, w + 2 * width, h + 2 * width):
+            self.draw.sweep(x, y, w, h, r, width, t0, t1, cap, color)
+
+    def paint_line(self, x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int):
+        """Anti-aliased line segment."""
+        xs: list[int] = [x0, x1]
+        ys: list[int] = [y0, y1]
+        fl = 0
+        if cap == DUI_CAP_BUTT:
+            fl = 4
+        self.draw.path(xs, ys, width, fl, color)
+
+    def paint_polyline(self, xs: list[int], ys: list[int], width: int, closed: bool, color: int):
+        """Polyline with round joins and caps; a translucent one has no
+        darker joints."""
+        fl = 0
+        if closed:
+            fl = 2
+        self.draw.path(xs, ys, width, fl, color)
+
+    def paint_polygon(self, xs: list[int], ys: list[int], color: int, gradient: int = 0):
+        """Filled polygon with an optional gradient offset from this draw list."""
+        self.draw.path(xs, ys, 0, 1, color, gradient)
+
+    def paint_text(self, x: int, y: int, s: str, font: int, color: int) -> int:
+        """One line of text with the top of its box at (x, y) PIXELS (text
+        positions are whole pixels); returns its width in pixels."""
+        tw = dui_text_width(s, font)
+        th = dui_text_height(font)
+        if tw > 0:
+            self.draw.text(x, y, tw, th, color, s, font)
+        return tw
+
+    def paint_image(self, image: int, x: int, y: int, w: int, h: int, r: int, tint: int, sampling: int):
+        """[ONO-0407] The whole of image `image` (an id of the application's
+        `UiImages`) into the box (x, y, w, h), 24.8, corner radius `r`
+        (anti-aliased through the painter's coverage), `tint` 0xAARRGGBB
+        (0xFFFFFFFF = as is; the alpha is the opacity) and `sampling`
+        DUI_SAMPLE_NEAREST (0) or DUI_SAMPLE_BILINEAR (1)."""
+        if self._fx_visible(x, y, w, h):
+            self.draw.image_ex(x, y, w, h, image, 0, 0, 0, 0, r, r, r, r, tint, sampling)
+
+    def paint_image_ex(self, image: int, x: int, y: int, w: int, h: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int):
+        """`paint_image` of the source rectangle (sx, sy, sw, sh) of the image
+        (24.8 image pixels; sw = 0: all of it), with a radius per corner:
+        crops (cover fit), atlases, a zoomed part of a video frame."""
+        if self._fx_visible(x, y, w, h):
+            self.draw.image_ex(x, y, w, h, image, sx, sy, sw, sh, tl, tr, br, bl, tint, sampling)
+
+    def font_of(self, size_pt: int, bold: bool) -> int:
+        """Font handle for kit text of `size_pt` (points-as-pixels: 14 is
+        14 px at 100 %) in the body face or, with `bold`, the semibold one.
+        With the built-in bitmap font: the body font (`self.font`)."""
+        if self.font < 65536:
+            return self.font
+        fid = self.style.font_id
+        if bold and self.style.font_bold_id > 0:
+            fid = self.style.font_bold_id
+        spx = self.px(size_pt)
+        return dui_font_handle(fid, spx)
+
+    def request_repaint(self, after_ms: int):
+        """Ask for another frame within `after_ms` (0 = at once); the
+        smallest request of the frame wins. For custom animations."""
+        self.out.request_repaint(after_ms)
+
+    def paint_check(self, x: int, y: int, size: int, state: int, hover: bool):
+        """Kit look check box at (x, y), `size` pixels: state 0 = empty (a
+        1.5 px border, accent on hover), 1 = some (accent fill, minus),
+        2 = all (accent fill, check mark)."""
+        bxf = x * 256
+        byf = y * 256
+        bsf = size * 256
+        rc = self.px(self.style.radius_check_pt) * 256
+        if state == 0:
+            border = self.style.col_border
+            if hover:
+                border = self.style.col_accent
+            self.draw.rrect(bxf, byf, bsf, bsf, rc, rc, rc, rc, self.style.col_field, 0)
+            self.draw.rrect_stroke(bxf, byf, bsf, bsf, rc, rc, rc, rc, self.style.border_select_fx, DUI_STROKE_INSIDE, border, 0)
+            return
+        fill = self.style.col_accent
+        if hover:
+            fill = self.style.col_accent_strong
+        self.draw.rrect(bxf, byf, bsf, bsf, rc, rc, rc, rc, fill, 0)
+        cx = bxf + bsf // 2
+        cy = byf + bsf // 2
+        hh = (bsf - 768) // 2
+        sw = (bsf - 768) // 12 + 64
+        if state == 1:
+            self.paint_line(cx - hh + sw, cy, cx + hh - sw, cy, sw, DUI_CAP_ROUND, self.style.col_on_accent)
+            return
+        xs: list[int] = [cx - (hh * 6) // 10, cx - hh // 6, cx + (hh * 7) // 10]
+        ys: list[int] = [cy, cy + (hh * 5) // 10, cy - (hh * 5) // 10]
+        self.paint_polyline(xs, ys, sw, False, self.style.col_on_accent)
+
+    def paint_radio(self, x: int, y: int, size: int, selected: bool, hover: bool):
+        """Kit look radio circle at (x, y), `size` pixels."""
+        rr = size * 128
+        cx = x * 256 + rr
+        cy = y * 256 + rr
+        if selected:
+            fill = self.style.col_accent
+            if hover:
+                fill = self.style.col_accent_strong
+            self.paint_circle(cx, cy, rr, fill)
+            self.paint_circle(cx, cy, (rr * 4) // 10, self.style.col_on_accent)
+            return
+        border = self.style.col_border
+        if hover:
+            border = self.style.col_accent
+        bw = self.style.border_select_fx
+        self.paint_circle(cx, cy, rr, self.style.col_field)
+        self.paint_circle_stroke(cx, cy, rr - bw // 2, bw, border)
+
+    def _kit_ring(self, x: int, y: int, w: int, h: int, r: int):
+        """Kit look: the focus halo outside the rectangle (pixels)."""
+        hw = self.px(self.style.focus_halo_pt) * 256
+        self.draw.rrect_stroke(x * 256, y * 256, w * 256, h * 256, r * 256, r * 256, r * 256, r * 256, hw, DUI_STROKE_OUTSIDE, self.style.col_focus_halo, 0)
+
+    # ---------------------------------------------------------- widgets ---

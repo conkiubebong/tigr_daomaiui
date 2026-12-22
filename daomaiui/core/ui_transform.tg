@@ -1,0 +1,259 @@
+# UiTransform: the transform stack (xform_push / xform_pop) and hit-test mapping.
+
+from daomaiui.render.paint import DUI_CMD_XFORM
+from daomaiui.core.ui_constants import _DUI_HIT_STRIDE
+from daomaiui.core.ui_ids import UiIds
+
+
+class UiTransform(UiIds):
+    def _xf_frame(self):
+        """begin_frame: last frame's inverse matrices become the reference
+        for pointer events; start this frame's list (slot 0 = no transform)."""
+        pv: list[int] = []
+        for v in self.xf_inv:
+            pv.append(v)
+        self.xf_prev = pv
+        nv: list[int] = [65536, 0, 0, 65536, 0, 0]
+        self.xf_inv = nv
+        st: list[int] = []
+        self.xf_stack = st
+        ly: list[int] = []
+        self.xf_lay = ly
+        idm: list[int] = [65536, 0, 0, 65536, 0, 0, 65536, 0, 0, 65536, 0, 0]
+        self.xf_m = idm
+        self.xf_depth = 0
+        self.xf_slot = 0
+        self.xf_off = 0
+
+    def _xf_hit_index(self, x: int, y: int) -> int:
+        """`_hit_index` when rectangles were registered under transforms: the
+        point is mapped into each rectangle's own space first."""
+        found = -1
+        i = 0
+        n = len(self.prev_hits)
+        qx = x * 256 + 128
+        qy = y * 256 + 128
+        last = 0
+        lx = x
+        ly = y
+        nslots = len(self.xf_prev)
+        while i < n:
+            s = self.prev_hits[i + 5] >> 8
+            if s != last:
+                last = s
+                k = s * 6
+                if s == 0 or k + 6 > nslots:
+                    lx = x
+                    ly = y
+                else:
+                    lx = (((self.xf_prev[k] * qx + self.xf_prev[k + 2] * qy) >> 16) + self.xf_prev[k + 4]) >> 8
+                    ly = (((self.xf_prev[k + 1] * qx + self.xf_prev[k + 3] * qy) >> 16) + self.xf_prev[k + 5]) >> 8
+            hx = self.prev_hits[i + 1]
+            hy = self.prev_hits[i + 2]
+            if lx >= hx and ly >= hy and lx < hx + self.prev_hits[i + 3] and ly < hy + self.prev_hits[i + 4]:
+                found = i
+            i += _DUI_HIT_STRIDE
+        return found
+
+    def _xf_save(self):
+        k = 0
+        while k < 12:
+            v = self.xf_m[k]
+            self.xf_stack.append(v)
+            k += 1
+        self.xf_stack.append(self.xf_slot)
+        self.xf_stack.append(self.pointer_x)
+        self.xf_stack.append(self.pointer_y)
+        self.xf_stack.append(self.xf_depth)
+        self.xf_stack.append(self.xf_bx)
+        self.xf_stack.append(self.xf_by)
+        self.xf_stack.append(self.xf_bw)
+        self.xf_stack.append(self.xf_bh)
+        self.xf_stack.append(self.xf_off)
+
+    def _xf_restore(self):
+        self.xf_off = self.xf_stack.pop()
+        self.xf_bh = self.xf_stack.pop()
+        self.xf_bw = self.xf_stack.pop()
+        self.xf_by = self.xf_stack.pop()
+        self.xf_bx = self.xf_stack.pop()
+        self.xf_depth = self.xf_stack.pop()
+        self.pointer_y = self.xf_stack.pop()
+        self.pointer_x = self.xf_stack.pop()
+        self.xf_slot = self.xf_stack.pop()
+        k = 11
+        while k >= 0:
+            v = self.xf_stack.pop()
+            self.xf_m[k] = v
+            k -= 1
+
+    def _xf_layer(self, enter: bool):
+        """A layer (popup, window, overlay) begun under a transform is not
+        transformed: the transform is suspended until the layer ends."""
+        if enter:
+            if self.xf_depth > 0:
+                self._xf_save()
+                self.xf_lay.append(1)
+                self.pointer_x = self.xf_px
+                self.pointer_y = self.xf_py
+                self.xf_depth = 0
+                self.xf_slot = 0
+                idm: list[int] = [65536, 0, 0, 65536, 0, 0, 65536, 0, 0, 65536, 0, 0]
+                self.xf_m = idm
+            else:
+                self.xf_lay.append(0)
+        elif len(self.xf_lay) > 0:
+            was = self.xf_lay.pop()
+            if was == 1:
+                self._xf_restore()
+
+    def xform_push(self, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int):
+        """Everything painted and every rectangle registered until the
+        matching `xform_pop` is seen through the affine map
+        x' = (a x + c y) / 65536 + e, y' = (b x + d y) / 65536 + f
+        (a..d 16.16; e, f 24.8 pixels), composed with the transforms already
+        open; (ia .. jf) is its inverse in the same layout. Widget code does
+        not call this: use `dfx_transform_begin` (dui_fx.tg), which builds
+        both matrices. Inside, `pointer_x` / `pointer_y` and the clip
+        rectangle are in the transformed space, so widgets hit-test, hover and
+        drag unchanged. A layer begun inside (popup, window) is not
+        transformed."""
+        self._xf_save()
+        if self.xf_depth == 0:
+            self.xf_px = self.pointer_x
+            self.xf_py = self.pointer_y
+            self.xf_bx = self.clip_x
+            self.xf_by = self.clip_y
+            self.xf_bw = self.clip_w
+            self.xf_bh = self.clip_h
+        self.xf_depth += 1
+        ma = self.xf_m[0]
+        mb = self.xf_m[1]
+        mc = self.xf_m[2]
+        md = self.xf_m[3]
+        me = self.xf_m[4]
+        mf = self.xf_m[5]
+        mia = self.xf_m[6]
+        mib = self.xf_m[7]
+        mic = self.xf_m[8]
+        mjd = self.xf_m[9]
+        mie = self.xf_m[10]
+        mjf = self.xf_m[11]
+        nm: list[int] = []
+        nm.append((ma * a + mc * b) >> 16)
+        nm.append((mb * a + md * b) >> 16)
+        nm.append((ma * c + mc * d) >> 16)
+        nm.append((mb * c + md * d) >> 16)
+        nm.append(((ma * e + mc * f) >> 16) + me)
+        nm.append(((mb * e + md * f) >> 16) + mf)
+        nm.append((ia * mia + ic * mib) >> 16)
+        nm.append((ib * mia + jd * mib) >> 16)
+        nm.append((ia * mic + ic * mjd) >> 16)
+        nm.append((ib * mic + jd * mjd) >> 16)
+        nm.append(((ia * mie + ic * mjf) >> 16) + ie)
+        nm.append(((ib * mie + jd * mjf) >> 16) + jf)
+        self.xf_slot = len(self.xf_inv) // 6
+        off = self.draw.ext_at()
+        k = 0
+        while k < 12:
+            v = nm[k]
+            self.draw.ext_push(v)
+            if k >= 6:
+                self.xf_inv.append(v)
+            k += 1
+        self.xf_m = nm
+        self.xf_off = off
+        # The pointer and the clip rectangle, seen from inside.
+        qx = self.pointer_x * 256 + 128
+        qy = self.pointer_y * 256 + 128
+        self.pointer_x = (((ia * qx + ic * qy) >> 16) + ie) >> 8
+        self.pointer_y = (((ib * qx + jd * qy) >> 16) + jf) >> 8
+        self.clips.append(self.clip_x)
+        self.clips.append(self.clip_y)
+        self.clips.append(self.clip_w)
+        self.clips.append(self.clip_h)
+        cx0 = self.clip_x * 256
+        cy0 = self.clip_y * 256
+        cx1 = cx0 + self.clip_w * 256
+        cy1 = cy0 + self.clip_h * 256
+        x0 = (ia * cx0 + ic * cy0) >> 16
+        y0 = (ib * cx0 + jd * cy0) >> 16
+        x1 = x0
+        y1 = y0
+        k = 1
+        while k < 4:
+            px = cx1
+            py = cy0
+            if k == 2:
+                py = cy1
+            elif k == 3:
+                px = cx0
+                py = cy1
+            tx = (ia * px + ic * py) >> 16
+            ty = (ib * px + jd * py) >> 16
+            if tx < x0:
+                x0 = tx
+            if tx > x1:
+                x1 = tx
+            if ty < y0:
+                y0 = ty
+            if ty > y1:
+                y1 = ty
+            k += 1
+        self.clip_x = (x0 + ie) >> 8
+        self.clip_y = (y0 + jf) >> 8
+        self.clip_w = ((x1 + ie + 255) >> 8) - self.clip_x
+        self.clip_h = ((y1 + jf + 255) >> 8) - self.clip_y
+        self.draw.push(DUI_CMD_XFORM, self.xf_bx, self.xf_by, self.xf_bw, self.xf_bh, 0, off, 0)
+        self.draw.clip(self.clip_x, self.clip_y, self.clip_w, self.clip_h)
+
+    def xform_pop(self):
+        """End the transform begun by the matching `xform_push`."""
+        assert len(self.xf_stack) >= 21 and self.xf_depth > 0, "xform_pop without xform_push"
+        self._xf_restore()
+        if self.xf_depth > 0:
+            self.draw.push(DUI_CMD_XFORM, self.xf_bx, self.xf_by, self.xf_bw, self.xf_bh, 0, self.xf_off, 0)
+        else:
+            self.draw.push(DUI_CMD_XFORM, 0, 0, 0, 0, 0, 0, 0)
+        self.pop_clip()
+
+    # --- end ONO-0444 ---
+
+    def push_clip(self, x: int, y: int, w: int, h: int):
+        """Restrict painting and hit-testing to the intersection of the
+        current clip rectangle and (x, y, w, h)."""
+        self.clips.append(self.clip_x)
+        self.clips.append(self.clip_y)
+        self.clips.append(self.clip_w)
+        self.clips.append(self.clip_h)
+        x1 = x + w
+        y1 = y + h
+        cx1 = self.clip_x + self.clip_w
+        cy1 = self.clip_y + self.clip_h
+        if x < self.clip_x:
+            x = self.clip_x
+        if y < self.clip_y:
+            y = self.clip_y
+        if x1 > cx1:
+            x1 = cx1
+        if y1 > cy1:
+            y1 = cy1
+        if x1 < x:
+            x1 = x
+        if y1 < y:
+            y1 = y
+        self.clip_x = x
+        self.clip_y = y
+        self.clip_w = x1 - x
+        self.clip_h = y1 - y
+        self.draw.clip(self.clip_x, self.clip_y, self.clip_w, self.clip_h)
+
+    def pop_clip(self):
+        assert len(self.clips) >= 4, "pop_clip without push_clip"
+        self.clip_h = self.clips.pop()
+        self.clip_w = self.clips.pop()
+        self.clip_y = self.clips.pop()
+        self.clip_x = self.clips.pop()
+        self.draw.clip(self.clip_x, self.clip_y, self.clip_w, self.clip_h)
+
+    # ------------------------------------------------------ interaction ---

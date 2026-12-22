@@ -1,0 +1,195 @@
+# UiWindows: movable, closable in-UI windows.
+
+from daomaiui.text.labels import dui_hash_str, dui_label_text, dui_text_width, dui_text_height
+from daomaiui.text.layout import dui_text_ellipsis
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_DRAG, DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, _DUI_WIN_STRIDE, DUI_LAYER_WINDOW, DUI_MEM_CONTENT_H, DUI_MEM_WIN_X, DUI_MEM_WIN_Y, DUI_MEM_WIN_Z, DUI_SHADOW_POPUP
+from daomaiui.core.ui_grid import UiGrid
+
+
+class UiWindows(UiGrid):
+    def begin_window(self, title: str, x_pt: int, y_pt: int, w_pt: int, h_pt: int) -> bool:
+        """Open a floating panel with a title bar at (`x_pt`, `y_pt`),
+        `w_pt` wide. `h_pt` is the height of the body; 0 fits the body to
+        its content (measured last frame). Widgets up to `end_window` are
+        laid out vertically inside the body and clipped to it; the title
+        scopes their ids. The user can drag the window by its title bar; the
+        position is then retained (`DUI_MEM_WIN_X/Y`, pixels).
+
+        A window takes no space in the surrounding layout and is not
+        clipped by it. It lies on its own layer above the ordinary content,
+        whatever the submission order; among windows, the one pressed most
+        recently is in front (`DUI_MEM_WIN_Z`), and a new window starts in
+        front. Returns True (the content should be submitted); always close
+        with `end_window`."""
+        return self._window_begin(title, x_pt, y_pt, w_pt, h_pt, False, True)
+
+    def begin_window_closable(self, title: str, is_open: bool, x_pt: int, y_pt: int, w_pt: int, h_pt: int) -> bool:
+        """A window with a close button in its title bar. Pass whether it
+        is open and store the result:
+
+            show = ui.begin_window_closable("Tools", show, 40, 40, 200, 0)
+            if show:
+                ...content...
+            ui.end_window()
+
+        While `is_open` is False nothing is shown and False is returned.
+        Returns False on the frame the close button is clicked. Always
+        close with `end_window`, whatever was returned."""
+        return self._window_begin(title, x_pt, y_pt, w_pt, h_pt, True, is_open)
+
+    def _window_begin(self, title: str, x_pt: int, y_pt: int, w_pt: int, h_pt: int, closable: bool, is_open: bool) -> bool:
+        wid = self.make_id(title)
+        if not is_open:
+            self.wins.append(wid)
+            self.wins.append(0)
+            self.wins.append(0)
+            self.wins.append(0)
+            self.wins.append(0)
+            self.wins.append(0)
+            self.wins.append(1)
+            return False
+        text = dui_label_text(title)
+        title_h = self._row_height()
+        pad = self.px(self.style.margin_pt)
+        w = self.px(w_pt)
+        x0 = self.px(x_pt)
+        y0 = self.px(y_pt)
+        x = self.mem_get(wid, DUI_MEM_WIN_X, x0)
+        y = self.mem_get(wid, DUI_MEM_WIN_Y, y0)
+        if self.active_id == wid and self.pointer_down:
+            if self.press_started:
+                self.drag_ref_x = x - self.pointer_x
+                self.drag_ref_y = y - self.pointer_y
+            else:
+                nx = self.pointer_x + self.drag_ref_x
+                ny = self.pointer_y + self.drag_ref_y
+                # Keep the title bar reachable.
+                if nx > self.screen_w - title_h:
+                    nx = self.screen_w - title_h
+                if nx < title_h - w:
+                    nx = title_h - w
+                if ny > self.screen_h - title_h:
+                    ny = self.screen_h - title_h
+                if ny < 0:
+                    ny = 0
+                x = nx
+                y = ny
+                self.mem_set(wid, DUI_MEM_WIN_X, x)
+                self.mem_set(wid, DUI_MEM_WIN_Y, y)
+        body_h = self.px(h_pt)
+        if h_pt <= 0:
+            body_h = self.mem_get(wid, DUI_MEM_CONTENT_H, 0) + 2 * pad
+        total_h = title_h + body_h
+        # Stacking order: a new window, or one that was just pressed, goes
+        # in front of the others.
+        z = self.mem_get(wid, DUI_MEM_WIN_Z, -1)
+        if z < 0 or (self.front_id == wid and z != self.z_next - 1):
+            z = self.z_next
+            self.z_next += 1
+            self.mem_set(wid, DUI_MEM_WIN_Z, z)
+        self._layer_begin(DUI_LAYER_WINDOW + z, wid)
+        # The whole window stops the pointer from reaching what is under it;
+        # the title bar on top of that is the drag handle.
+        bid = dui_hash_str(wid, "##body")
+        self.interact(bid, x, y, w, total_h, DUI_SENSE_HOVER, "window")
+        self.interact(wid, x, y, w, title_h, DUI_SENSE_HOVER | DUI_SENSE_DRAG, "window_title")
+        tfill = self.style.col_title
+        if self.last.pressed:
+            tfill = self.style.col_widget_active
+        r = self.px(self.style.radius_pt)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        # The title is cut with "..." when the bar is too narrow for it.
+        inset = self.px(4)
+        cb = title_h - 2 * inset         # close button side
+        room = w - 2 * pad
+        if closable:
+            room = room - cb - inset
+        text = dui_text_ellipsis(text, self.font, room)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        if self.style.kit_look:
+            # [ONO-0403] popup shadow, panel fill, title bar with rounded top
+            # corners, 1 px line
+            rw = self.px(self.style.radius_modal_pt) * 256
+            self.paint_shadow_preset(x * 256, y * 256, w * 256, total_h * 256, rw, DUI_SHADOW_POPUP, True)
+            self.paint_rrect(x * 256, y * 256, w * 256, total_h * 256, rw, self.style.col_panel)
+            self.paint_rrect4(x * 256, y * 256, w * 256, title_h * 256, rw, rw, 0, 0, tfill)
+            self.paint_stroke(x * 256, y * 256, w * 256, total_h * 256, rw, 256, DUI_STROKE_INSIDE, self.style.col_line)
+        else:
+            self.draw.rect(x, y, w, total_h, self.style.col_panel, r)
+            self.draw.rect(x, y, w, title_h, tfill, r)
+            if r > 0:
+                # Square off the title bar's lower corners.
+                self.draw.rect(x, y + title_h - r, w, r, tfill, 0)
+            self.draw.rect_stroke(x, y, w, total_h, self.style.col_border, r, bw)
+        self.draw.text(x + pad, y + (title_h - th) // 2, tw, th, self.style.col_text, text, self.font)
+        flags = 0
+        if closable:
+            cid = dui_hash_str(wid, "##close")
+            cx = x + w - inset - cb
+            cy = y + inset
+            self.interact(cid, cx, cy, cb, cb, DUI_SENSE_HOVER | DUI_SENSE_CLICK, "window_close")
+            if self.last.pressed:
+                self.draw.rect(cx, cy, cb, cb, self.style.col_widget_active, r)
+            elif self.last.hovered:
+                self.draw.rect(cx, cy, cb, cb, self.style.col_widget_hover, r)
+            q = cb // 4
+            lt = self.px(2)
+            if lt < 1:
+                lt = 1
+            self.draw.line(cx + q, cy + q, cx + cb - 1 - q, cy + cb - 1 - q, self.style.col_text, lt)
+            self.draw.line(cx + cb - 1 - q, cy + q, cx + q, cy + cb - 1 - q, self.style.col_text, lt)
+            if self.last.clicked:
+                # Closed: the caller gets False now and passes it back from
+                # the next frame on. This frame's (empty) body is not measured.
+                flags = 2
+                self.out.request_repaint(0)
+        self.wins.append(wid)
+        self.wins.append(x)
+        self.wins.append(y)
+        self.wins.append(w)
+        self.wins.append(title_h)
+        self.wins.append(body_h)
+        self.wins.append(flags)
+        self.push_clip(x + bw, y + title_h, w - 2 * bw, body_h - bw)
+        self.id_stack.append(wid)
+        self._push_layout(DUI_DIR_VERTICAL, x + pad, y + title_h + pad, x + w - pad)
+        return flags == 0
+
+    def end_window(self):
+        """Close the window opened by `begin_window`. `self.last` becomes
+        the window's rectangle (title bar included)."""
+        assert len(self.wins) >= _DUI_WIN_STRIDE, "end_window without begin_window"
+        wb = len(self.wins) - _DUI_WIN_STRIDE
+        wid = self.wins[wb]
+        x = self.wins[wb + 1]
+        y = self.wins[wb + 2]
+        w = self.wins[wb + 3]
+        title_h = self.wins[wb + 4]
+        body_h = self.wins[wb + 5]
+        flags = self.wins[wb + 6]
+        i = 0
+        while i < _DUI_WIN_STRIDE:
+            self.wins.pop()
+            i += 1
+        if flags == 1:
+            # A closed window: `begin` pushed nothing but its record.
+            self._reset_last(wid, 0, 0, 0, 0)
+            return
+        lb = len(self.layouts) - _DUI_LAY_STRIDE
+        ch = self.layouts[lb + 6] - self.layouts[lb + 2]
+        self._pop_layout_raw()
+        self.id_stack.pop()
+        self.pop_clip()
+        self._layer_end()
+        old_ch = self.mem_get(wid, DUI_MEM_CONTENT_H, -1)
+        if ch != old_ch and flags == 0:
+            # An auto-sized body was painted with last frame's height.
+            self.mem_set(wid, DUI_MEM_CONTENT_H, ch)
+            self.out.request_repaint(0)
+        self._reset_last(wid, x, y, w, title_h + body_h)
+
+    # ----------------------------------------------------------- popups ---

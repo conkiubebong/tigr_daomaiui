@@ -1,0 +1,321 @@
+# UiEvents: turning input events into presses, releases, drags and focus moves.
+
+from daomaiui.core.types import UiInput, DUI_EV_STRIDE, DUI_EV_POINTER_MOVE, DUI_EV_POINTER_DOWN, DUI_EV_POINTER_UP, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_TEXT, DUI_EV_IME_COMMIT, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE, DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE
+from daomaiui.text.labels import DUI_ID_BLOCKED
+from daomaiui.core.ui_constants import DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_DRAG, DUI_SENSE_DRAG_THROUGH, DUI_SCROLL_PAN_X, DUI_SCROLL_PAN_Y, _DUI_HIT_STRIDE, DUI_LAYER_CONTENT, DUI_LAYER_WINDOW, DUI_LAYER_MODAL
+from daomaiui.core.ui_modals import UiModals
+
+
+class UiEvents(UiModals):
+    def _process_events(self, inp: UiInput):
+        n = len(inp.events)
+        i = 0
+        while i < n:
+            kind = inp.events[i]
+            a = inp.events[i + 1]
+            b = inp.events[i + 2]
+            c = inp.events[i + 3]
+            if kind == DUI_EV_POINTER_MOVE:
+                self._on_move(a, b)
+            elif kind == DUI_EV_POINTER_DOWN:
+                if a == DUI_BTN_PRIMARY:
+                    self._on_press(b, c)
+                elif a == DUI_BTN_SECONDARY or a == DUI_BTN_MIDDLE:
+                    self._on_press_other(a, b, c)
+            elif kind == DUI_EV_POINTER_UP:
+                if a == DUI_BTN_PRIMARY:
+                    self._on_release(b, c)
+                elif a == DUI_BTN_SECONDARY or a == DUI_BTN_MIDDLE:
+                    self._on_release_other(a, b, c)
+            elif kind == DUI_EV_WHEEL:
+                self.wheel_x += a
+                self.wheel_y += b
+            elif kind == DUI_EV_KEY_DOWN:
+                # --- ONO-0446: Tab goes to a focused widget that asked for it ---
+                tab_keeper = self.tab_keep_id != 0 and self.focus_id == self.tab_keep_id
+                tab_kept = a == DUI_KEY_TAB and tab_keeper and (b & DUI_MOD_CTRL) == 0
+                # --- ONO-0448: Ctrl+Tab is left to tab widgets (raw events), it does not move the focus ---
+                # (merge of the two: from a widget that keeps Tab, Ctrl+Tab is the way out and does move it)
+                if a == DUI_KEY_TAB and (b & DUI_MOD_CTRL) != 0:
+                    if tab_keeper:
+                        self._move_focus((b & DUI_MOD_SHIFT) != 0)
+                        self._clear_keys()
+                # --- end ONO-0448 ---
+                elif tab_kept:
+                    self.key_ev.append(1)
+                    self.key_ev.append(a)
+                    self.key_ev.append(b)
+                elif a == DUI_KEY_TAB:
+                    self._move_focus((b & DUI_MOD_SHIFT) != 0)
+                    self._clear_keys()
+                elif a == DUI_KEY_ESCAPE and self._cancel_route(b):
+                    # Already handled by the popup, focused widget, or modal.
+                    self.key_cancel = True
+                else:
+                    self.key_ev.append(1)
+                    self.key_ev.append(a)
+                    self.key_ev.append(b)
+                    if a == DUI_KEY_ENTER or a == DUI_KEY_SPACE:
+                        self.key_activate = True
+                    elif a == DUI_KEY_ESCAPE:
+                        self.key_cancel = True
+                        self.cancel_open = True
+            elif kind == DUI_EV_TEXT or kind == DUI_EV_IME_COMMIT:
+                s = inp.texts[a]
+                self.text_in = self.text_in + s
+                self.key_strs.append(s)
+                self.key_ev.append(2)
+                self.key_ev.append(len(self.key_strs) - 1)
+                self.key_ev.append(0)
+            i += DUI_EV_STRIDE
+
+    def _cancel_route(self, modifiers: int) -> bool:
+        """Escape went down: route it to the first eligible layer."""
+        if self.popup_id != 0:
+            self.popup_id = 0
+            self.ev_repaint = True
+            return True
+        if modifiers == 0 and self.escape_keep_id != 0 and self.focus_id == self.escape_keep_id:
+            self.escape_local_id = self.escape_keep_id
+            self.ev_repaint = True
+            return True
+        if len(self.modals) > 0:
+            self.modals.pop()
+            self.ev_repaint = True
+            return True
+        return False
+
+    def _past_drag_threshold(self, x: int, y: int) -> bool:
+        thr = self.px(self.style.drag_threshold_pt)
+        ddx = x - self.press_x
+        if ddx < 0:
+            ddx = 0 - ddx
+        ddy = y - self.press_y
+        if ddy < 0:
+            ddy = 0 - ddy
+        return ddx > thr or ddy > thr
+
+    def _drag_begin(self, x: int, y: int):
+        """The current primary press has just become a drag."""
+        self.dragging = True
+        scroll_mask = DUI_SCROLL_PAN_X | DUI_SCROLL_PAN_Y
+        if (self.active_sense & DUI_SENSE_DRAG) == 0 or (self.active_sense & scroll_mask) != 0:
+            axis = DUI_SCROLL_PAN_X if abs(x - self.press_x) > abs(y - self.press_y) else DUI_SCROLL_PAN_Y
+            self._pick_scroll_pan(axis)
+            if (self.active_sense & scroll_mask) != 0 and (self.active_sense & axis) == 0:
+                self.active_id = DUI_ID_BLOCKED
+                self.active_sense = 0
+        if self.active_id > 0 and (self.active_sense & DUI_SENSE_DRAG) == 0 and self.under_drag_id != 0:
+            # It began on a click-only widget that lies on a DRAG_THROUGH
+            # one: the drag, and the press with it, belong to the latter.
+            self.active_id = self.under_drag_id
+            self.active_sense = self.under_drag_sense
+            self.under_drag_id = 0
+        if self.active_id > 0:
+            self.drag_start_id = self.active_id
+
+    def _pick_scroll_pan(self, axis: int):
+        # Test the original press position even if the pointer has crossed a
+        # pane boundary. Never transfer a drag across layers or window owners.
+        hi = self._hit_index(self.press_x, self.press_y)
+        if hi < 0:
+            return
+        top = hi // _DUI_HIT_STRIDE
+        key = self.prev_hit_keys[top]
+        owner = self.prev_hit_owners[top]
+        while hi >= 0:
+            sense = self.prev_hits[hi + 5]
+            if (sense & axis) != 0:
+                slot = hi // _DUI_HIT_STRIDE
+                if self.prev_hit_keys[slot] == key and self.prev_hit_owners[slot] == owner:
+                    x = self.prev_hits[hi + 1]
+                    y = self.prev_hits[hi + 2]
+                    if self.press_x >= x and self.press_x < x + self.prev_hits[hi + 3] and self.press_y >= y and self.press_y < y + self.prev_hits[hi + 4]:
+                        self.active_id = self.prev_hits[hi]
+                        self.active_sense = sense
+                        return
+            hi -= _DUI_HIT_STRIDE
+
+    def _on_move(self, x: int, y: int):
+        if self.btn_down and not self.dragging:
+            if self._past_drag_threshold(x, y):
+                self._drag_begin(x, y)
+
+    def _on_press(self, x: int, y: int):
+        hi = self._hit_index(x, y)
+        old_focus = self.focus_id
+        self.active_id = DUI_ID_BLOCKED
+        self.active_sense = 0
+        self.under_drag_id = 0
+        self.focus_id = 0
+        self.press_started = True
+        self.press_x = x
+        self.press_y = y
+        self.drag_last_x = x
+        self.drag_last_y = y
+        self.dragging = False
+        self.btn_down = True
+        key = DUI_LAYER_CONTENT
+        owner = 0
+        if hi >= 0:
+            sense = self.prev_hits[hi + 5]
+            slot = hi // _DUI_HIT_STRIDE
+            key = self.prev_hit_keys[slot]
+            owner = self.prev_hit_owners[slot]
+            if (sense & (DUI_SENSE_CLICK | DUI_SENSE_DRAG)) != 0:
+                self.active_id = self.prev_hits[hi]
+                self.active_sense = sense
+                self.press_id = self.active_id
+                if (sense & DUI_SENSE_DRAG) == 0:
+                    self._find_under_drag(hi, x, y, key)
+            if (sense & DUI_SENSE_FOCUS) != 0:
+                self.focus_id = self.prev_hits[hi]
+        if self.focus_id != old_focus:
+            self._clear_keys()
+        # A press on a window brings it to the front (when it is submitted).
+        if key >= DUI_LAYER_WINDOW and key < DUI_LAYER_MODAL:
+            self.front_id = owner
+        # A press outside the open popup closes it.
+        self.popup_closed_id = 0
+        if self.popup_id != 0 and owner != self.popup_id:
+            self.popup_closed_id = self.popup_id
+            self.popup_id = 0
+        # Double click: a second press on the same widget, soon after the
+        # first and close to it. A third press starts over.
+        thr = self.px(self.style.double_click_dist_pt)
+        ddx = x - self.last_press_x
+        if ddx < 0:
+            ddx = 0 - ddx
+        ddy = y - self.last_press_y
+        if ddy < 0:
+            ddy = 0 - ddy
+        near = ddx <= thr and ddy <= thr
+        soon = self.time_ms - self.last_press_t <= self.style.double_click_ms
+        if self.last_press_ok and near and soon and self.active_id > 0 and self.active_id == self.last_press_id:
+            self.dbl_id = self.active_id
+            self.last_press_ok = False
+        else:
+            self.last_press_ok = True
+            self.last_press_t = self.time_ms
+            self.last_press_x = x
+            self.last_press_y = y
+            self.last_press_id = self.active_id
+
+    def _find_under_drag(self, hi: int, x: int, y: int, key: int):
+        """The press landed on the click-only rectangle at offset `hi`: note
+        the nearest DRAG_THROUGH widget of the same layer lying under it."""
+        j = hi - _DUI_HIT_STRIDE
+        while j >= 0:
+            sj = self.prev_hits[j + 5]
+            if (sj & DUI_SENSE_DRAG_THROUGH) != 0 and (sj & DUI_SENSE_DRAG) != 0:
+                hx = self.prev_hits[j + 1]
+                hy = self.prev_hits[j + 2]
+                if x >= hx and y >= hy and x < hx + self.prev_hits[j + 3] and y < hy + self.prev_hits[j + 4]:
+                    slot = j // _DUI_HIT_STRIDE
+                    if self.prev_hit_keys[slot] == key:
+                        self.under_drag_id = self.prev_hits[j]
+                        self.under_drag_sense = sj
+                        return
+            j -= _DUI_HIT_STRIDE
+
+    def _on_release(self, x: int, y: int):
+        self.btn_down = False
+        if self.active_id > 0:
+            self.release_id = self.active_id
+            was_drag = self.dragging
+            if was_drag:
+                self.drag_end_id = self.active_id
+                self.dend_dx = x - self.drag_last_x
+                self.dend_dy = y - self.drag_last_y
+                self.dend_tx = x - self.press_x
+                self.dend_ty = y - self.press_y
+            hi = self._hit_index(x, y)
+            if hi >= 0 and self.prev_hits[hi] == self.active_id:
+                # A widget that senses both click and drag is not clicked by
+                # the release that ends a drag.
+                both = (self.active_sense & DUI_SENSE_CLICK) != 0 and (self.active_sense & DUI_SENSE_DRAG) != 0
+                if not (was_drag and both):
+                    self.clicked_id = self.active_id
+        self.active_id = 0
+        self.dragging = False
+
+    def _on_press_other(self, button: int, x: int, y: int):
+        """Secondary or middle button down: it gets an owner like a primary
+        press, but moves neither the keyboard focus nor the drag state."""
+        hi = self._hit_index(x, y)
+        wid = 0
+        key = DUI_LAYER_CONTENT
+        owner = 0
+        if hi >= 0:
+            sense = self.prev_hits[hi + 5]
+            if (sense & (DUI_SENSE_CLICK | DUI_SENSE_DRAG)) != 0:
+                wid = self.prev_hits[hi]
+            slot = hi // _DUI_HIT_STRIDE
+            key = self.prev_hit_keys[slot]
+            owner = self.prev_hit_owners[slot]
+        if button == DUI_BTN_SECONDARY:
+            self.sec_active_id = wid
+        else:
+            self.mid_active_id = wid
+        if key >= DUI_LAYER_WINDOW and key < DUI_LAYER_MODAL:
+            self.front_id = owner
+        # Like a primary press, one outside the open popup closes it.
+        if self.popup_id != 0 and owner != self.popup_id:
+            self.popup_id = 0
+            self.ev_repaint = True
+
+    def _on_release_other(self, button: int, x: int, y: int):
+        wid = self.mid_active_id
+        if button == DUI_BTN_SECONDARY:
+            wid = self.sec_active_id
+        hit = False
+        if wid > 0:
+            hi = self._hit_index(x, y)
+            if hi >= 0 and self.prev_hits[hi] == wid:
+                hit = True
+        if button == DUI_BTN_SECONDARY:
+            self.sec_active_id = 0
+            if hit:
+                self.sec_clicked_id = wid
+                self.sec_x = x
+                self.sec_y = y
+        else:
+            self.mid_active_id = 0
+            if hit:
+                self.mid_clicked_id = wid
+
+    def _move_focus(self, backwards: bool):
+        """Tab / Shift+Tab over last frame's focusable widgets, in order.
+        While a modal is open, only over the widgets on it and above it."""
+        min_key = -1
+        if len(self.modals) > 0:
+            min_key = DUI_LAYER_MODAL + len(self.modals) - 1
+        stops: list[int] = []
+        i = 0
+        while i < len(self.prev_hits):
+            if (self.prev_hits[i + 5] & DUI_SENSE_FOCUS) != 0:
+                slot = i // _DUI_HIT_STRIDE
+                if self.prev_hit_keys[slot] >= min_key:
+                    stops.append(self.prev_hits[i])
+            i += _DUI_HIT_STRIDE
+        n = len(stops)
+        if n == 0:
+            self.focus_id = 0
+            return
+        cur = -1
+        j = 0
+        while j < n:
+            if stops[j] == self.focus_id:
+                cur = j
+            j += 1
+        if backwards:
+            if cur <= 0:
+                cur = n - 1
+            else:
+                cur = cur - 1
+        else:
+            if cur < 0 or cur == n - 1:
+                cur = 0
+            else:
+                cur = cur + 1
+        self.focus_id = stops[cur]

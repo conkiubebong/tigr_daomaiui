@@ -1,0 +1,421 @@
+# UiFields: sliders, progress bars, text editing and drag selection.
+
+from daomaiui.core.types import UiInput, DUI_MOD_SHIFT, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN, DUI_CURSOR_TEXT
+from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height, dui_text_advance, dui_text_index_at
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_DRAG, DUI_SENSE_DRAG_THROUGH, _DUI_KEY_STRIDE, DUI_SHADOW_KNOB, dui_rects_overlap
+from daomaiui.core.ui_scroll import UiScroll
+
+
+class UiFields(UiScroll):
+    def drag_select(self, label: str, x: int, y: int, w: int, h: int) -> bool:
+        """A rubber-band selection area over the rectangle (x, y, w, h)
+        (pixels; pass the rectangle of the grid's CONTENT, which moves when
+        it is scrolled, so the band stays anchored to the content). Submit
+        it BEFORE the items, so that the items lie on it and win their own
+        presses:
+
+            if ui.drag_select("band", gx, gy, gw, gh):
+                for each item: inside = dui_rects_overlap(ui.sel_x, ui.sel_y, ui.sel_w, ui.sel_h, ix, iy, iw, ih)
+            cleared = ui.last.clicked         # a plain click on the bare area
+            ...items...
+
+        A press on a bare part of the area that becomes a drag pulls out a
+        rectangle from the press point to the pointer. A press on an item
+        that senses only clicks does the same once it becomes a drag (that
+        item is then not clicked); an item that senses drags keeps its own.
+        Returns True on every frame the rectangle exists, the frame of the
+        release included; the rectangle, limited to the area and at least
+        one pixel in each direction, is in `ui.sel_x, sel_y, sel_w, sel_h`. `self.last` is the area's
+        response: `drag_started`, `dragged`, `drag_released` (commit the
+        selection), `clicked`, `secondary_clicked`. The band is painted by
+        the toolkit above the items of its layer."""
+        wid = self.make_id(label)
+        self.interact(wid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_DRAG | DUI_SENSE_DRAG_THROUGH, "drag_select")
+        if self.last.drag_started:
+            self.sel_ax = self.press_x - x
+            self.sel_ay = self.press_y - y
+        if not self.last.dragged and not self.last.drag_released:
+            return False
+        x0 = x + self.sel_ax
+        y0 = y + self.sel_ay
+        x1 = x + self.last.rel_x
+        y1 = y + self.last.rel_y
+        if self.last.drag_released:
+            # Where the button went up (the pointer may have moved on since).
+            x1 = self.press_x + self.last.drag_total_x
+            y1 = self.press_y + self.last.drag_total_y
+        if x1 < x0:
+            t = x0
+            x0 = x1
+            x1 = t
+        if y1 < y0:
+            t = y0
+            y0 = y1
+            y1 = t
+        if x0 < x:
+            x0 = x
+        if y0 < y:
+            y0 = y
+        if x1 > x + w:
+            x1 = x + w
+        if y1 > y + h:
+            y1 = y + h
+        # Never empty: a drag straight along a row (or a column) still
+        # selects what it crosses.
+        if x1 <= x0:
+            if x0 >= x + w:
+                x0 = x + w - 1
+            x1 = x0 + 1
+        if y1 <= y0:
+            if y0 >= y + h:
+                y0 = y + h - 1
+            y1 = y0 + 1
+        self.sel_x = x0
+        self.sel_y = y0
+        self.sel_w = x1 - x0
+        self.sel_h = y1 - y0
+        if self.last.dragged:
+            # Painted in end_frame, after the items, clipped as the area is.
+            self.band_show = True
+            self.band_key = self.lay_key
+            self.band_cx = self.clip_x
+            self.band_cy = self.clip_y
+            self.band_cw = self.clip_w
+            self.band_ch = self.clip_h
+        return True
+
+    def slider(self, label: str, value: int, lo: int, hi: int) -> int:
+        """An int slider over `lo..hi` (inclusive). Pass the current value,
+        store the returned one: `vol = ui.slider("Volume", vol, 0, 100)`.
+
+        Drag the knob or press anywhere on the track. With keyboard focus:
+        Left/Down and Right/Up step by 1, PageDown/PageUp by a tenth of the
+        range, Home/End jump to the ends. `self.last.changed` is True on a
+        frame the value changed. The track is `style.slider_w_pt` wide unless
+        `set_next_width` was called; the label is drawn to its right.
+        `self.last` is the track's rectangle."""
+        wid = self.make_id(label)
+        text = dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        gap = self.px(self.style.spacing_pt)
+        dw = self.px(self.style.slider_w_pt)
+        cw = self._take_w(dw)
+        h = self._row_height()
+        w = cw
+        if tw > 0:
+            w = cw + gap + tw
+        self.allocate(w, h)
+        x = self.ax
+        y = self.ay
+        self.interact(wid, x, y, cw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "slider")
+        self.inspect_int(wid, "value", value)
+        self.inspect_int(wid, "min", lo)
+        self.inspect_int(wid, "max", hi)
+        d = h - 2 * (h // 6)             # knob diameter
+        if self.style.kit_look:
+            d = self.px(self.style.slider_knob_pt)
+        span = cw - d                    # knob travel
+        rng = hi - lo
+        v = value
+        if self.last.pressed and rng > 0 and span > 0:
+            rel = self.pointer_x - x - d // 2
+            if rel < 0:
+                rel = 0
+            if rel > span:
+                rel = span
+            v = lo + (rel * rng + span // 2) // span
+        if self.last.focused:
+            page = rng // 10
+            if page < 1:
+                page = 1
+            v = v - self.key_count(DUI_KEY_LEFT) - self.key_count(DUI_KEY_DOWN)
+            v = v + self.key_count(DUI_KEY_RIGHT) + self.key_count(DUI_KEY_UP)
+            v = v - page * self.key_count(DUI_KEY_PAGE_DOWN)
+            v = v + page * self.key_count(DUI_KEY_PAGE_UP)
+            if self.key_count(DUI_KEY_HOME) > 0:
+                v = lo
+            if self.key_count(DUI_KEY_END) > 0:
+                v = hi
+        if v > hi:
+            v = hi
+        if v < lo:
+            v = lo
+        self.last.set_changed(v != value)
+        kx = x
+        if rng > 0 and span > 0:
+            kx = x + ((v - lo) * span + rng // 2) // rng
+        if self.style.kit_look:
+            # [ONO-0403] 4 px track, accent up to the knob, white knob with
+            # the knob shadow and an accent centre.
+            tk = self.px(self.style.slider_track_pt)
+            tyk = (y + (h - tk) // 2) * 256
+            kc = (kx + d // 2) * 256
+            self.paint_rrect(x * 256, tyk, cw * 256, tk * 256, tk * 128, self.style.col_border)
+            self.paint_rrect(x * 256, tyk, kc - x * 256, tk * 256, tk * 128, self.style.col_accent)
+            kyf = (y + (h - d) // 2) * 256
+            self.paint_shadow_preset(kx * 256, kyf, d * 256, d * 256, d * 128, DUI_SHADOW_KNOB, True)
+            kcol = 0xFFFFFFFF
+            if self.last.pressed:
+                kcol = self.style.col_accent_light
+            self.paint_circle(kc, kyf + d * 128, d * 128, kcol)
+            dot = self.px(self.style.slider_dot_pt) * 128
+            if self.last.hovered or self.last.pressed:
+                dot = dot + 64
+            self.paint_circle(kc, kyf + d * 128, dot, self.style.col_accent)
+            if tw > 0:
+                self.draw.text(x + cw + gap, y + (h - th) // 2, tw, th, self.style.col_text, text, self.font)
+            self._focus_ring()
+            return v
+        knob = self.style.col_accent
+        if self.last.pressed:
+            knob = self.style.col_widget_active
+        elif self.last.hovered:
+            knob = self.style.col_text
+        t = self.px(4)
+        if t < 2:
+            t = 2
+        ty = y + (h - t) // 2
+        self.draw.rect(x, ty, cw, t, self.style.col_field, t // 2)
+        self.draw.rect(x, ty, kx + d // 2 - x, t, self.style.col_accent, t // 2)
+        self.draw.rect(kx, y + (h - d) // 2, d, d, knob, d // 2)
+        if tw > 0:
+            self.draw.text(x + cw + gap, y + (h - th) // 2, tw, th, self.style.col_text, text, self.font)
+        self._focus_ring()
+        return v
+
+    def progress(self, value: int, total: int):
+        """A progress bar showing `value` out of `total` (clamped), with the
+        percentage as text. Not interactive. `style.slider_w_pt` wide unless
+        `set_next_width` / `set_next_width_fill` was called."""
+        dw = self.px(self.style.slider_w_pt)
+        w = self._take_w(dw)
+        h = self._row_height()
+        self.allocate(w, h)
+        x = self.ax
+        y = self.ay
+        self._reset_last(0, x, y, w, h)
+        pm = 0                           # permille done
+        if total > 0:
+            pm = (value * 1000) // total
+        if pm < 0:
+            pm = 0
+        if pm > 1000:
+            pm = 1000
+        if self.style.kit_look:
+            # [ONO-0403] a 6 px bar centred in the row, no text
+            ph = self.px(self.style.progress_h_pt)
+            pyf = (y + (h - ph) // 2) * 256
+            self.paint_rrect(x * 256, pyf, w * 256, ph * 256, ph * 128, self.style.col_line)
+            fwf = (w * 256 * pm) // 1000
+            if fwf > 0:
+                self.paint_rrect(x * 256, pyf, fwf, ph * 256, ph * 128, self.style.col_accent)
+            return
+        r = self.px(self.style.radius_pt)
+        fw = (w * pm) // 1000
+        self.draw.rect(x, y, w, h, self.style.col_field, r)
+        if fw > 0:
+            self.draw.rect(x, y, fw, h, self.style.col_accent, r)
+        text = str((pm + 5) // 10) + "%"
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        self.draw.text(x + (w - tw) // 2, y + (h - th) // 2, tw, th, self.style.col_text, text, self.font)
+
+    # ------------------------------------------------------- text field ---
+
+    def _edit_run(self, wid: int, text: str, tx: int, inner_w: int) -> str:
+        """Feed this frame's pointer, key and text events to the edit state
+        of the focused field `wid` and return its text."""
+        if self.edit.owner != wid:
+            # Focus arrived by Tab: select everything. By a press: the caret
+            # is placed below.
+            by_key = self.active_id != wid
+            self.edit.focus(wid, text, by_key)
+            self.edit_t0 = self.time_ms
+        else:
+            self.edit.sync(text)
+            self.edit.begin_batch()
+        use_ptr = False
+        ptr_x = 0
+        if self.active_id == wid and self.pointer_down:
+            use_ptr = True
+            ptr_x = self.pointer_x
+        elif self.press_started and self.clicked_id == wid:
+            # A tap whose down and up arrived in one frame.
+            use_ptr = True
+            ptr_x = self.press_x
+        if use_ptr:
+            rel = ptr_x - tx + self.edit.scroll_px
+            cur_text = self.edit.text
+            idx = dui_text_index_at(cur_text, self.font, rel)
+            shift = (self.modifiers & DUI_MOD_SHIFT) != 0
+            if self.press_started:
+                if self.dbl_id == wid and not shift:
+                    # Double click: select the word under the pointer.
+                    self.edit.select_word(idx)
+                    self.edit_word = True
+                else:
+                    self.edit.set_cursor(idx, shift)
+                    self.edit_word = False
+            elif self.dragging or not self.edit_word:
+                # Dragging extends the selection. After a double click the
+                # word stays selected until the pointer really moves.
+                self.edit.set_cursor(idx, True)
+        i = 0
+        n = len(self.key_ev)
+        while i < n:
+            kind = self.key_ev[i]
+            a = self.key_ev[i + 1]
+            b = self.key_ev[i + 2]
+            if kind == 1:
+                used = self.edit.key(a, b)
+            else:
+                s = self.key_strs[a]
+                self.edit.text_input(s)
+            i += _DUI_KEY_STRIDE
+        value = self.edit.text
+        if self.edit.copy_requested:
+            ct = self.edit.copy_text
+            self.out.request_copy(ct)
+        if self.edit.paste_requested:
+            self.out.request_paste()
+        if self.edit.cancelled:
+            # Escape leaves the field (the text typed so far is kept).
+            self.focus_id = 0
+            self.out.request_repaint(0)
+        c = self.edit.cursor
+        pre = value[0:c]
+        caret_px = dui_text_advance(pre, self.font)
+        total_px = dui_text_advance(value, self.font)
+        self.edit.keep_visible(caret_px, total_px, inner_w)
+        if self.edit.moved or self.edit.changed:
+            self.edit_t0 = self.time_ms
+        return value
+
+    def text_edit(self, label: str, text: str) -> str:
+        """A single-line text field. Pass the current text, store the
+        returned one: `name = ui.text_edit("Name", name)`.
+
+        Click or Tab to focus. While focused it consumes the frame's text
+        and key events: typing, Backspace/Delete, Left/Right/Home/End (Ctrl:
+        by word), Shift to select, Ctrl+A, Ctrl+C/X (sets `out.copy_*`),
+        Ctrl+V (sets `out.paste_requested`; the back end answers with
+        `UiInput.text`), Ctrl+Z/Y, Escape to leave. Click places the caret,
+        dragging selects. `self.last.changed` is True when the text changed
+        this frame, `self.last.submitted` when Enter was pressed. The field
+        is `style.edit_w_pt` wide unless `set_next_width` was called; the
+        label is drawn to its right (use "##id" for a field with no label).
+        `self.last` is the field's rectangle. The caret rectangle is
+        reported in `out.ime_*` with `out.ime_wanted`."""
+        return self.text_edit_ex(label, text, "", 0)
+
+    def text_edit_ex(self, label: str, text: str, hint: str, lead_pt: int) -> str:
+        """[ONO-0403] `text_edit` with a `hint` shown while the text is
+        empty and `lead_pt` points of room before the text (for an icon the
+        caller paints, e.g. a search field's magnifier)."""
+        wid = self.make_id(label)
+        shown = dui_label_text(label)
+        tw = dui_text_width(shown, self.font)
+        th = dui_text_height(self.font)
+        gap = self.px(self.style.spacing_pt)
+        dw = self.px(self.style.edit_w_pt)
+        fw = self._take_w(dw)
+        h = self._row_height()
+        w = fw
+        if tw > 0:
+            w = fw + gap + tw
+        self.allocate(w, h)
+        x = self.ax
+        y = self.ay
+        self.interact(wid, x, y, fw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "text_field")
+        self.inspect_str(wid, "value", text)
+        if self.last.hovered:
+            self.out.set_cursor(DUI_CURSOR_TEXT)
+        focused = self.last.focused
+        pad = self.px(self.style.pad_x_pt)
+        cw = self.px(1)                  # caret width
+        if cw < 1:
+            cw = 1
+        ey = self.px(2)                  # caret / selection overhang above and below the text
+        lead = self.px(lead_pt)
+        inner_w = fw - 2 * pad - lead
+        tx = x + pad + lead
+        ty = y + (h - th) // 2
+        value = text
+        scroll = 0
+        sel_x = 0
+        sel_w = 0
+        caret_x = 0
+        caret_on = False
+        submitted = False
+        if focused:
+            value = self._edit_run(wid, text, tx, inner_w)
+            submitted = self.edit.submitted
+            scroll = self.edit.scroll_px
+            sa = self.edit.sel_start()
+            sb = self.edit.sel_end()
+            sc = self.edit.cursor
+            pre_a = value[0:sa]
+            pre_b = value[0:sb]
+            pre_c = value[0:sc]
+            adv_a = dui_text_advance(pre_a, self.font)
+            adv_b = dui_text_advance(pre_b, self.font)
+            adv_c = dui_text_advance(pre_c, self.font)
+            sel_x = tx - scroll + adv_a
+            sel_w = adv_b - adv_a
+            caret_x = tx - scroll + adv_c - cw
+            self.out.set_ime(caret_x, ty - ey, cw, th + 2 * ey)
+            blink = self.style.caret_blink_ms
+            caret_on = True
+            if blink > 0:
+                el = self.time_ms - self.edit_t0
+                caret_on = (el // blink) % 2 == 0
+                # (bound first: `%` by a variable inside the arguments of a method
+                # call on a field is a compiler ICE, see
+                # repros/ice_field_method_with_mod_arg.tg)
+                wait = blink - el % blink
+                self.out.request_repaint(wait)
+        r = self.px(self.style.radius_pt)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        kit = self.style.kit_look
+        if kit:
+            # [ONO-0403] line2 border, accent at 0.45 on hover, accent with
+            # the halo (_focus_ring) when focused
+            fb = self.style.col_border
+            if focused:
+                fb = self.style.col_accent
+            elif self.last.hovered:
+                fb = self.style.col_field_border_hover
+            self.paint_rrect(x * 256, y * 256, fw * 256, h * 256, r * 256, self.style.col_field)
+            self.paint_stroke(x * 256, y * 256, fw * 256, h * 256, r * 256, bw * 256, DUI_STROKE_INSIDE, fb)
+        else:
+            self.draw.rect(x, y, fw, h, self.style.col_field, r)
+            self.draw.rect_stroke(x, y, fw, h, self.style.col_border, r, bw)
+        self.push_clip(tx - cw, y, inner_w + 2 * cw, h)
+        if sel_w > 0:
+            self.draw.rect(sel_x, ty - ey, sel_w, th + 2 * ey, self.style.col_select, 0)
+        vw = dui_text_width(value, self.font)
+        if vw > 0:
+            self.draw.text(tx - scroll, ty, vw, th, self.style.col_text, value, self.font)
+        elif hint != "":
+            hw = dui_text_width(hint, self.font)
+            hc = self.style.col_text_dim
+            if kit:
+                hc = self.style.col_hint
+            self.draw.text(tx, ty, hw, th, hc, hint, self.font)
+        if caret_on and kit:
+            self.paint_rrect((caret_x + cw) * 256 - self.style.caret_fx // 2, (ty - ey) * 256, self.style.caret_fx, (th + 2 * ey) * 256, 0, self.style.col_accent)
+        elif caret_on:
+            self.draw.rect(caret_x, ty - ey, cw, th + 2 * ey, self.style.col_text, 0)
+        self.pop_clip()
+        if tw > 0:
+            self.draw.text(x + fw + gap, ty, tw, th, self.style.col_text, shown, self.font)
+        self._focus_ring()
+        self.last.set_changed(value != text)
+        self.last.set_submitted(submitted)
+        return value
+
+    # ----------------------------------------------------- scroll areas ---

@@ -1,0 +1,85 @@
+# UiDisabled: begin_disabled / end_disabled and the fade rules.
+
+from daomaiui.core.ui_animation import UiAnimation
+
+
+class UiDisabled(UiAnimation):
+    def begin_disabled(self, disabled: bool):
+        """Start a scope whose widgets do not react while `disabled` is True
+        (or while an enclosing scope is disabled: a scope cannot re-enable):
+
+            ui.begin_disabled(not logged_in)
+            if ui.button("Send"): ...
+            ui.end_disabled()
+
+        Inside, `interact` reports nothing but `last.contains_pointer`, the
+        widgets are not Tab stops, and a widget that held the focus or a
+        press loses it. Everything painted in the scope, by built-in and
+        custom widgets alike, is faded to `style.disabled_alpha`. Always
+        close with `end_disabled`."""
+        raised = 0
+        fade_from = -1
+        if disabled or self.dis_depth > 0:
+            if self.dis_depth == 0:
+                fade_from = self.draw.size()
+            self.dis_depth += 1
+            raised = 1
+        self.dis_stack.append(raised)
+        self.dis_stack.append(fade_from)
+
+    def end_disabled(self):
+        assert len(self.dis_stack) >= 2, "end_disabled without begin_disabled"
+        fade_from = self.dis_stack.pop()
+        raised = self.dis_stack.pop()
+        if raised != 0:
+            self.dis_depth -= 1
+        if fade_from >= 0:
+            end = self.draw.size()
+            alpha = self.style.disabled_alpha
+            # --- ONO-0451: skip what a `:disabled` rule painted ---
+            if len(self.dis_keep) > 0:
+                self._fade_except(fade_from, end, alpha)
+                keep: list[int] = []
+                self.dis_keep = keep
+                return
+            # --- end ONO-0451 ---
+            self.draw.fade_range(fade_from, end, alpha)
+
+    # --- ONO-0451: a styled widget's `:disabled` rule decides alone ---
+    def fade_exempt(self, start: int, end: int):
+        """Inside a disabled scope: the draw commands `start` .. `end` (draw
+        list indices) are not faded by `end_disabled`. The style sheet calls
+        this for a widget whose `:disabled` rule matched, so that the rule
+        alone decides how the disabled widget looks."""
+        if self.dis_depth > 0 and end > start:
+            self.dis_keep.append(start)
+            self.dis_keep.append(end)
+
+    def _fade_except(self, start: int, end: int, alpha: int):
+        """`draw.fade_range(start, end, alpha)` except the ranges in `dis_keep`."""
+        n = len(self.dis_keep)
+        i = start
+        run = -1
+        while i < end:
+            kept = False
+            k = 0
+            while k < n:
+                if i >= self.dis_keep[k] and i < self.dis_keep[k + 1]:
+                    kept = True
+                k += 2
+            if kept:
+                if run >= 0:
+                    self.draw.fade_range(run, i, alpha)
+                    run = -1
+            elif run < 0:
+                run = i
+            i += 1
+        if run >= 0:
+            self.draw.fade_range(run, end, alpha)
+    # --- end ONO-0451 ---
+
+    def is_enabled(self) -> bool:
+        """False inside a disabled scope."""
+        return self.dis_depth == 0
+
+    # -------------------------------------------------------- animation ---

@@ -1,0 +1,239 @@
+# UiModals: modal dialogs.
+
+from daomaiui.text.labels import dui_hash_str, dui_label_id_part
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_ONLY_CLICK, DUI_SENSE_ONLY_DRAG, DUI_DIR_VERTICAL, _DUI_MOD_STRIDE, _DUI_LAY_STRIDE, _DUI_MODAL_SEED, DUI_LAYER_MODAL, DUI_MEM_CONTENT_H, DUI_MEM_MODAL_W, DUI_SHADOW_MODAL
+from daomaiui.core.ui_menus import UiMenus
+
+
+class UiModals(UiMenus):
+    def _modal_id(self, name: str) -> int:
+        """Modal names are global: the id does not depend on the id stack, so
+        a modal can be opened from inside a window, a popup or another modal
+        and submitted at the top level of the frame."""
+        return dui_hash_str(_DUI_MODAL_SEED, dui_label_id_part(name))
+
+    def _modal_index(self, mid: int) -> int:
+        i = 0
+        n = len(self.modals)
+        while i < n:
+            if self.modals[i] == mid:
+                return i
+            i += 1
+        return -1
+
+    def open_modal(self, name: str):
+        """Open the modal `name` on top of whatever is open (see
+        `begin_modal`). Opening one that is open already does nothing."""
+        mid = self._modal_id(name)
+        if self._modal_index(mid) < 0:
+            self.modals.append(mid)
+            self.out.request_repaint(0)
+        self.modals_seen.append(mid)
+
+    def close_modal(self):
+        """Close the top-most open modal, if any."""
+        if len(self.modals) > 0:
+            self.modals.pop()
+            self.out.request_repaint(0)
+
+    def modal_is_open(self, name: str) -> bool:
+        mid = self._modal_id(name)
+        return self._modal_index(mid) >= 0
+
+    def begin_modal(self, name: str, w_pt: int, resizable: bool = False, pad_bottom_pt: int = -1, top_pt: int = -1, screen_inset_pt: int = -1, dismiss_on_scrim: bool = False,
+                    opacity: int = 255, offset_y_px: int = 0) -> bool:
+        """Submit the modal `name` if it is open. Returns True while it is;
+        then submit its content and call `end_modal` (only then):
+
+            if ui.button("Delete"):
+                ui.open_modal("confirm")
+            if ui.begin_modal("confirm", 280):
+                ui.label("Delete 3 devices?")
+                if ui.button("OK"):
+                    delete()
+                    ui.close_modal()
+                ui.end_modal()
+
+        A modal is a panel `w_pt` points wide, as high as its content
+        (measured last frame), centred on the surface, on a layer above the
+        windows. Under it a scrim (`style.col_scrim`) covers the whole
+        surface and takes the pointer, so nothing below reacts: no hover,
+        no click, no wheel, no tooltip; Tab moves only among the modal's
+        widgets and a widget below that had the focus loses it. Popups
+        (combo lists, menus) opened from the modal lie above it. Modals
+        stack: one opened while another is open goes on top. Escape closes
+        the top-most one after popup and local widget handling. Calling
+        `close_modal` or skipping submission for a frame closes it too.
+        Its name scopes the ids inside it,
+        and is itself global (not scoped by `push_id_*`, a window or
+        another modal), so `open_modal` may be called from anywhere.
+
+        `pad_bottom_pt` is the inset from the bottom edge in points,
+        including any border. The default `-1` uses `style.margin_pt`,
+        which also sets the top and side insets.
+
+        Set `top_pt` to anchor the panel below the top edge. Tall content
+        moves the panel up when needed. `screen_inset_pt` overrides the
+        minimum horizontal inset from the screen and keeps content padding.
+        `dismiss_on_scrim` closes the top modal when its backdrop is clicked.
+
+        Use `opacity` (0–255) to composite the scrim and panel together.
+        `offset_y_px` moves the panel, scrim and their content in device
+        pixels after calculating the final layout. The scrim still blocks
+        input across the surface throughout an entrance.
+
+        Pass `resizable=True` to show a bottom-right grip that remembers
+        the chosen width under `name` across reopens. Content reflows
+        to the current width while the grip is dragged."""
+        mid = self._modal_id(name)
+        idx = self._modal_index(mid)
+        if idx < 0:
+            return False
+        self.modals_seen.append(mid)
+        pad = self.px(self.style.margin_pt)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        r = self.px(self.style.radius_pt)
+        w0 = self.px(w_pt)
+        screen_inset = pad if screen_inset_pt < 0 else self.px(screen_inset_pt)
+        max_w = self.screen_w - 2 * screen_inset
+        gid = dui_hash_str(mid, "##resize")
+        if resizable:
+            min_w = self.px(260)
+            if min_w > w0:
+                min_w = w0
+            w = self.mem_get(mid, DUI_MEM_MODAL_W, w0)
+            if w < min_w:
+                w = min_w
+            if w > max_w:
+                w = max_w
+            if self.active_id == gid and self.pointer_down:
+                if self.press_started:
+                    self.drag_ref_x = w - self.pointer_x
+                else:
+                    nw = self.pointer_x + self.drag_ref_x
+                    if nw < min_w:
+                        nw = min_w
+                    if nw > max_w:
+                        nw = max_w
+                    if nw != w:
+                        w = nw
+                        self.out.request_repaint(0)
+                self.mem_set(mid, DUI_MEM_MODAL_W, w)
+        else:
+            w = w0
+            if w > max_w:
+                w = max_w
+        bottom = pad
+        if pad_bottom_pt >= 0:
+            bottom = self.px(pad_bottom_pt)
+        h = self.mem_get(mid, DUI_MEM_CONTENT_H, 0) + pad + bottom
+        x = (self.screen_w - w) // 2
+        y = (self.screen_h - h) // 2
+        if top_pt >= 0:
+            y = min(self.px(top_pt), self.screen_h - h)
+        if y < 0:
+            y = 0
+        y += offset_y_px
+        self._layer_begin(DUI_LAYER_MODAL + idx, mid)
+        sid = dui_hash_str(mid, "##scrim")
+        self.interact(sid, 0, 0, self.screen_w, self.screen_h, DUI_SENSE_ONLY_CLICK if dismiss_on_scrim else DUI_SENSE_HOVER, "scrim")
+        outside = self.pointer_x < x or self.pointer_x >= x + w or self.pointer_y < y or self.pointer_y >= y + h
+        if dismiss_on_scrim and idx == len(self.modals) - 1 and outside and self.last.clicked:
+            self._layer_end()
+            self.close_modal()
+            return False
+        blending = opacity < 255
+        if blending:
+            self.draw.begin_blend(0, 0, self.screen_w, self.screen_h, opacity)
+        self.draw.rect(0, offset_y_px, self.screen_w, self.screen_h, self.style.col_scrim, 0)
+        bid = dui_hash_str(mid, "##body")
+        self.interact(bid, x, y, w, h, DUI_SENSE_HOVER, "modal")
+        if self.style.kit_look:
+            # [ONO-0403] three-layer dialog shadow, dialog fill, 2 px border, radius 8
+            rm = self.px(self.style.radius_modal_pt) * 256
+            self.paint_shadow_preset(x * 256, y * 256, w * 256, h * 256, rm, DUI_SHADOW_MODAL, True)
+            self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rm, self.style.col_modal)
+            self.paint_stroke(x * 256, y * 256, w * 256, h * 256, rm, self.style.border_modal_fx, DUI_STROKE_INSIDE, self.style.col_modal_border)
+            bw = self.style.border_modal_fx // 256
+        else:
+            self.draw.rect(x, y, w, h, self.style.col_panel, r)
+            self.draw.rect_stroke(x, y, w, h, self.style.col_border, r, bw)
+        if resizable:
+            gs = self.px(14)
+            gx = x + w - bw - gs
+            gy = y + h - bw - gs
+            self.interact(gid, gx, gy, gs, gs, DUI_SENSE_ONLY_DRAG)
+            gc = self.style.col_border
+            if self.last.pressed:
+                gc = self.style.col_widget_active
+            elif self.last.hovered:
+                gc = self.style.col_widget_hover
+            i = 0
+            while i < 3:
+                o = self.px(3) + i * self.px(4)
+                self.draw.line(gx + gs - 1, gy + gs - 1 - o, gx + gs - 1 - o, gy + gs - 1, gc, 1)
+                i += 1
+        self.cont_x = x
+        self.cont_y = y
+        self.cont_w = w
+        self.cont_h = h
+        self.mods.append(mid)
+        self.mods.append(x)
+        self.mods.append(y)
+        self.mods.append(w)
+        self.mods.append(h)
+        self.mods.append(1 if blending else 0)
+        self.push_clip(x + bw, y + bw, w - 2 * bw, h - 2 * bw)
+        self.id_stack.append(mid)
+        self._push_layout(DUI_DIR_VERTICAL, x + pad, y + pad, x + w - pad)
+        return True
+
+    def end_modal(self):
+        """Close the modal opened by a `begin_modal` that returned True.
+        `self.last` becomes the panel's rectangle."""
+        assert len(self.mods) >= _DUI_MOD_STRIDE, "end_modal without begin_modal"
+        lb = len(self.layouts) - _DUI_LAY_STRIDE
+        ch = self.layouts[lb + 6] - self.layouts[lb + 2]
+        self._pop_layout_raw()
+        self.id_stack.pop()
+        self.pop_clip()
+        mb = len(self.mods) - _DUI_MOD_STRIDE
+        mid = self.mods[mb]
+        x = self.mods[mb + 1]
+        y = self.mods[mb + 2]
+        w = self.mods[mb + 3]
+        h = self.mods[mb + 4]
+        if self.mods[mb + 5] != 0:
+            self.draw.end_blend()
+        i = 0
+        while i < _DUI_MOD_STRIDE:
+            self.mods.pop()
+            i += 1
+        self._layer_end()
+        old_ch = self.mem_get(mid, DUI_MEM_CONTENT_H, -1)
+        if ch != old_ch:
+            # The panel was painted with last frame's height.
+            self.mem_set(mid, DUI_MEM_CONTENT_H, ch)
+            self.out.request_repaint(0)
+        self._reset_last(mid, x, y, w, h)
+
+    def _modals_sweep(self):
+        """A modal nobody submitted (or opened) this frame is gone."""
+        n = len(self.modals)
+        if n == 0:
+            return
+        keep: list[int] = []
+        for m in self.modals:
+            found = False
+            for s in self.modals_seen:
+                if s == m:
+                    found = True
+            if found:
+                keep.append(m)
+        changed = len(keep) != n
+        self.modals = keep
+        if changed:
+            self.out.request_repaint(0)

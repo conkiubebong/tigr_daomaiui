@@ -1,0 +1,37 @@
+# UiSurfaces: custom interaction areas and images.
+
+from daomaiui.core.ui_constants import DUI_SENSE_CLICK_DRAG
+from daomaiui.core.ui_layout import UiLayout
+
+
+class UiSurfaces(UiLayout):
+    def area(self, label: str, w: int, h: int, sense: int) -> bool:
+        """A custom widget in one call: reserve `w` x `h` PIXELS at the
+        layout cursor (like `allocate`; use `px()` for points), register the
+        rectangle under the id of `label` with `sense`, paint nothing.
+        Returns True on the frame it is clicked; everything else is in
+        `self.last` (the rectangle too):
+
+            if ui.area("tile##7", tw, th, DUI_SENSE_CLICK_DRAG):
+                open(7)
+            fill = ui.style.col_widget
+            if ui.last.hovered:
+                fill = ui.style.col_widget_hover
+            ui.draw.rect(ui.last.x, ui.last.y, ui.last.w, ui.last.h, fill, 0)"""
+        wid = self.make_id(label)
+        self.allocate(w, h)
+        self.interact(wid, self.ax, self.ay, w, h, sense, "custom")
+        return self.last.clicked
+
+    def image(self, image: int, w_pt: int, h_pt: int):
+        """[ONO-0407] The image widget: reserve `w_pt` x `h_pt` points at the
+        layout cursor and show the whole image there, bilinear. It senses
+        nothing (`ui.last` is its rectangle with id 0); put an `interact` on
+        the same rectangle for a clickable picture."""
+        w = self.px(w_pt)
+        h = self.px(h_pt)
+        self.allocate(w, h)
+        x = self.ax
+        y = self.ay
+        self._reset_last(0, x, y, w, h)
+        self.paint_image(image, x * 256, y * 256, w * 256, h * 256, 0, 0xFFFFFFFF, 1)

@@ -1,0 +1,451 @@
+# UiInteract: hit testing, hover/active/focus, keys, wheel and the focus ring.
+
+from daomaiui.core.types import DUI_EV_STRIDE, DUI_EV_KEY_DOWN, DUI_EV_KEY_UP, DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_MOD_ALT, DUI_KEY_TAB, DUI_CURSOR_HAND
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_DRAG, DUI_SENSE_DRAG_THROUGH, DUI_SENSE_ONLY_HOVER, DUI_SENSE_ONLY_CLICK, DUI_SENSE_ONLY_DRAG, DUI_SENSE_CLICK_DRAG, _DUI_HIT_STRIDE, _DUI_KEY_STRIDE, DUI_LAYER_CONTENT
+from daomaiui.core.ui_paint import UiPaint
+
+
+class UiInteract(UiPaint):
+    def _clear_keys(self):
+        ke: list[int] = []
+        self.key_ev = ke
+        ks: list[str] = []
+        self.key_strs = ks
+
+    def key_count(self, key: int) -> int:
+        """How many key-down events for `key` (a `DUI_KEY_*` value or an
+        upper-case ASCII letter/digit) arrived this frame, auto-repeats
+        included. Widgets call this while they have focus."""
+        c = 0
+        i = 0
+        n = len(self.key_ev)
+        while i < n:
+            if self.key_ev[i] == 1 and self.key_ev[i + 1] == key:
+                c += 1
+            i += _DUI_KEY_STRIDE
+        return c
+
+    def take_cancel(self) -> bool:
+        """True once per Escape press that no popup, focused widget, modal,
+        or earlier caller used. Application layers call it top-most first:
+
+            if large_view_open and ui.take_cancel():
+                large_view_open = False
+
+        An Escape nobody takes removes the keyboard focus at `end_frame`."""
+        if self.cancel_open:
+            self.cancel_open = False
+            return True
+        return False
+
+    def take_local_escape(self, wid: int) -> bool:
+        """After submitting widget `wid`, call every frame it wants Escape.
+
+        An unmodified Escape goes to the open popup first, then to this
+        widget if it claimed Escape and still has focus, then to the
+        top-most modal. Returns True once when the widget receives Escape.
+        The claim expires when the widget loses focus or is not submitted.
+        The caller decides how to dismiss its editor or other local state."""
+        if wid == 0:
+            return False
+        if self.focus_id == wid:
+            self.escape_keep_next = wid
+        if self.escape_local_id == wid:
+            self.escape_local_id = 0
+            return True
+        return False
+
+    def _hit_index(self, x: int, y: int) -> int:
+        """Offset into prev_hits of the top-most rectangle containing the
+        point (the last one submitted), or -1."""
+        if len(self.xf_prev) > 6:    # --- ONO-0444: some rectangles lie under a transform ---
+            return self._xf_hit_index(x, y)
+        found = -1
+        i = 0
+        n = len(self.prev_hits)
+        while i < n:
+            hx = self.prev_hits[i + 1]
+            hy = self.prev_hits[i + 2]
+            if x >= hx and y >= hy and x < hx + self.prev_hits[i + 3] and y < hy + self.prev_hits[i + 4]:
+                found = i
+            i += _DUI_HIT_STRIDE
+        return found
+
+    # --- ONO-0444: transform stack (DESIGN.md 3.13) ---
+
+    def _find_hit(self, wid: int) -> int:
+        i = 0
+        n = len(self.hits)
+        while i < n:
+            if self.hits[i] == wid:
+                return i
+            i += _DUI_HIT_STRIDE
+        return -1
+
+    # ----------------------------------------------------------- layers ---
+
+    def _layer_begin(self, key: int, owner: int):
+        """Start emitting into layer `key` on behalf of `owner` (a window or
+        popup id). The clip becomes the whole surface: a layer is not
+        clipped by the container it was submitted in."""
+        self.lay_stack.append(self.lay_key)
+        self.lay_stack.append(self.lay_owner)
+        self.lay_key = key
+        self.lay_owner = owner
+        at = self.draw.size()
+        self.segs.append(key)
+        self.segs.append(at)
+        self.clips.append(self.clip_x)
+        self.clips.append(self.clip_y)
+        self.clips.append(self.clip_w)
+        self.clips.append(self.clip_h)
+        self.clip_x = 0
+        self.clip_y = 0
+        self.clip_w = self.screen_w
+        self.clip_h = self.screen_h
+        self.draw.clip(0, 0, self.screen_w, self.screen_h)
+        self._xf_layer(True)         # --- ONO-0444 ---
+
+    def _layer_end(self):
+        """Return to the layer that was current before `_layer_begin`. The
+        resumed segment starts with a CLIP (emitted by `pop_clip`), so it
+        does not depend on what is painted before it after sorting."""
+        self._xf_layer(False)        # --- ONO-0444 ---
+        self.lay_owner = self.lay_stack.pop()
+        self.lay_key = self.lay_stack.pop()
+        at = self.draw.size()
+        self.segs.append(self.lay_key)
+        self.segs.append(at)
+        self.pop_clip()
+
+    def _sort_layers(self):
+        """Stable-sort this frame's draw commands and hit rectangles by
+        layer key, so later means nearer in both lists."""
+        sg: list[int] = []
+        for v in self.segs:
+            sg.append(v)
+        self.draw.sort_segments(sg)
+        n = len(self.hit_keys)
+        nh: list[int] = []
+        nk: list[int] = []
+        no: list[int] = []
+        last = -1
+        going = True
+        while going:
+            best = -1
+            i = 0
+            while i < n:
+                k = self.hit_keys[i]
+                if k > last and (best < 0 or k < best):
+                    best = k
+                i += 1
+            if best < 0:
+                going = False
+            else:
+                i = 0
+                while i < n:
+                    if self.hit_keys[i] == best:
+                        j = 0
+                        while j < _DUI_HIT_STRIDE:
+                            nh.append(self.hits[i * _DUI_HIT_STRIDE + j])
+                            j += 1
+                        nk.append(best)
+                        no.append(self.hit_owners[i])
+                    i += 1
+                last = best
+        self.hits = nh
+        self.hit_keys = nk
+        self.hit_owners = no
+
+    def _hits_changed(self) -> bool:
+        n = len(self.hits)
+        if n != len(self.prev_hits):
+            return True
+        # --- ONO-0444: a transform that moved changes what is under the pointer ---
+        nx = len(self.xf_inv)
+        if nx != len(self.xf_prev):
+            return True
+        if nx > 6:
+            k = 6
+            while k < nx:
+                if self.xf_inv[k] != self.xf_prev[k]:
+                    return True
+                k += 1
+        # --- end ONO-0444 ---
+        i = 0
+        while i < n:
+            if self.hits[i] != self.prev_hits[i]:
+                return True
+            i += 1
+        return False
+
+    # --------------------------------------------------------- identity ---
+
+    def _pointer_in(self, x: int, y: int, w: int, h: int) -> bool:
+        """Pointer inside the rectangle and inside the current clip."""
+        if not self.pointer_present:
+            return False
+        px = self.pointer_x
+        py = self.pointer_y
+        if px < x or py < y or px >= x + w or py >= y + h:
+            return False
+        if px < self.clip_x or py < self.clip_y:
+            return False
+        return px < self.clip_x + self.clip_w and py < self.clip_y + self.clip_h
+
+    # ------------------------------------------------------------- clip ---
+
+    def interact(self, wid: int, x: int, y: int, w: int, h: int, sense: int, kind: str = "", text: str = ""):
+        """Register widget `wid` at the given rectangle (pixels) and compute
+        its response for this frame into `self.last`. Paints nothing. Every
+        interactive widget, built-in or custom, calls this exactly once per
+        frame; a custom-painted widget then draws with `self.draw` according
+        to `self.last` (see also `area`, which allocates the rectangle too).
+
+        Pass `text` to give a custom widget an explicit accessibility label.
+        `sense` is a set of `DUI_SENSE_*` bits; the usual sets are
+        `DUI_SENSE_ONLY_HOVER`, `DUI_SENSE_ONLY_CLICK`, `DUI_SENSE_ONLY_DRAG`
+        and `DUI_SENSE_CLICK_DRAG`, plus `DUI_SENSE_FOCUS` for a Tab stop.
+
+        Who gets a press: the top-most rectangle under the pointer (the one
+        submitted last on the nearest layer), if it senses CLICK or DRAG;
+        a hover-only rectangle on top swallows the press. So a clickable
+        child submitted after the draggable area it lies on wins the press,
+        and the area gets presses on its bare parts. If the area also has
+        `DUI_SENSE_DRAG_THROUGH`, a press on a click-only child that turns
+        into a drag passes to the area (the child is then not clicked).
+
+        Inside a disabled scope the rectangle still blocks what is under it
+        but reports nothing except `last.contains_pointer`."""
+        self._reset_last(wid, x, y, w, h)
+        enabled = self.dis_depth == 0
+        if enabled:
+            if self.active_id == wid:
+                self.active_seen = True
+        else:
+            # Inside a disabled scope: the rectangle still stops the pointer
+            # from reaching what is under it, and senses nothing else.
+            sense = DUI_SENSE_HOVER
+            if self.active_id == wid:
+                self.active_id = 0
+                self.dragging = False
+            if self.focus_id == wid:
+                self.focus_id = 0
+        # Visible part of the rectangle (hit-testing honours the clip).
+        vx = x
+        vy = y
+        vx1 = x + w
+        vy1 = y + h
+        if vx < self.clip_x:
+            vx = self.clip_x
+        if vy < self.clip_y:
+            vy = self.clip_y
+        if vx1 > self.clip_x + self.clip_w:
+            vx1 = self.clip_x + self.clip_w
+        if vy1 > self.clip_y + self.clip_h:
+            vy1 = self.clip_y + self.clip_h
+        if vx1 <= vx or vy1 <= vy:
+            return
+        if self._find_hit(wid) >= 0:
+            self.id_clashes += 1
+        self.hits.append(wid)
+        self.hits.append(vx)
+        self.hits.append(vy)
+        self.hits.append(vx1 - vx)
+        self.hits.append(vy1 - vy)
+        self.hits.append(sense + self.xf_slot * 256)     # (ONO-0444: transform slot in the high bits)
+        self.hit_keys.append(self.lay_key)
+        self.hit_owners.append(self.lay_owner)
+        if self.inspect:
+            self.kind_ids.append(wid)
+            self.kinds.append(kind)
+            if text != "":
+                self._inspect(wid, "accessible_name", text, True)
+            if not enabled:
+                self.inspect_bool(wid, "enabled", False)
+
+        inside = self.pointer_present and self.pointer_x >= vx and self.pointer_y >= vy and self.pointer_x < vx1 and self.pointer_y < vy1
+        top = inside and self.hot_id == wid
+        rx = self.pointer_x - x
+        ry = self.pointer_y - y
+        self.last.set_pointer(top, rx, ry)
+        if not enabled:
+            return
+        free = self.active_id == 0 or self.active_id == wid
+        hovered = top and free
+        pressed = self.active_id == wid and self.pointer_down
+        focused = self.focus_id == wid
+        clicked = self.clicked_id == wid
+        if focused and self.key_activate and (sense & DUI_SENSE_CLICK) != 0:
+            clicked = True
+        self.last.set_state(hovered, pressed, clicked, focused)
+        # (bound first: `and` inside the arguments of a method call on an
+        # object-typed field is a compiler ICE, see
+        # repros/ice_field_method_with_and_arg.tg)
+        dbl = self.dbl_id == wid
+        dragged = pressed and self.dragging
+        self.last.set_gesture(dbl, dragged)
+        sec = self.sec_clicked_id == wid
+        mid = self.mid_clicked_id == wid
+        began = self.press_id == wid
+        rel = self.release_id == wid
+        self.last.set_buttons(sec, mid, began, rel)
+        d_start = self.drag_start_id == wid
+        d_end = self.drag_end_id == wid
+        if d_end:
+            self.last.set_drag(d_start, True, self.dend_dx, self.dend_dy, self.dend_tx, self.dend_ty)
+        elif dragged:
+            self.last.set_drag(d_start, False, self.drag_dx, self.drag_dy, self.drag_tx, self.drag_ty)
+        if focused:
+            self.focus_seen_id = wid
+        was_focused = self.focus_prev_seen == wid
+        if focused != was_focused:
+            gained = focused and not was_focused
+            lost = was_focused and not focused
+            self.last.set_focus_change(gained, lost)
+        if hovered and (sense & DUI_SENSE_CLICK) != 0 and (sense & DUI_SENSE_DRAG) == 0:
+            # (a setter, not `self.out.cursor = ...`: writing a field of a nested
+            # object in a function that has any branch is a compiler ICE today,
+            # see repros/ice_nested_field_write_with_branch.tg)
+            self.out.set_cursor(DUI_CURSOR_HAND)
+
+    def _focus_ring(self):
+        if self.last.focused and self.style.kit_look:
+            rk = self.px(self.style.radius_pt)
+            self._kit_ring(self.last.x, self.last.y, self.last.w, self.last.h, rk)
+            return
+        if self.last.focused:
+            bw = self.px(self.style.border_pt)
+            if bw < 1:
+                bw = 1
+            r = self.px(self.style.radius_pt)
+            self.draw.rect_stroke(self.last.x - bw, self.last.y - bw, self.last.w + 2 * bw, self.last.h + 2 * bw, self.style.col_focus, r + bw, bw)
+
+    def focus_ring(self):
+        """Draw the standard keyboard-focus outline around `self.last` if it
+        has focus (for custom widgets; the built-in ones do this already)."""
+        self._focus_ring()
+
+    def mod_ctrl(self) -> bool:
+        """Ctrl was held at the end of this frame's event batch (so: during
+        the click being reported). Same for `mod_shift`, `mod_alt`."""
+        return (self.modifiers & DUI_MOD_CTRL) != 0
+
+    def mod_shift(self) -> bool:
+        return (self.modifiers & DUI_MOD_SHIFT) != 0
+
+    def mod_alt(self) -> bool:
+        return (self.modifiers & DUI_MOD_ALT) != 0
+
+    def request_focus(self, wid: int):
+        """Give the keyboard focus to widget `wid` (it must be submitted
+        with `DUI_SENSE_FOCUS` this frame, or the focus is dropped again at
+        `end_frame`). Call before the widget to have it focused this frame."""
+        if self.focus_id != wid:
+            self.focus_id = wid
+            self._clear_keys()
+            self.out.request_repaint(0)
+
+    def clear_focus(self):
+        """Take the keyboard focus away from whatever has it."""
+        if self.focus_id != 0:
+            self.focus_id = 0
+            self.out.request_repaint(0)
+
+    # --- ONO-0446: Tab for the focused widget ---
+    def keep_tab(self, wid: int):
+        """While widget `wid` has the keyboard focus, deliver Tab and
+        Shift+Tab to it as key events (`key_count(DUI_KEY_TAB)`) instead of
+        moving the focus; Ctrl+Tab / Ctrl+Shift+Tab still move it. Call it
+        every frame the widget wants this (a text area that indents);
+        the claim lapses at the end of a frame in which nobody renewed it."""
+        self.tab_keep_id = wid
+        self.tab_keep_seen = True
+
+    def take_wheel_y(self) -> int:
+        """The vertical wheel travel of this frame that no scroll area has
+        used yet, in pixels (positive scrolls content up); it is then used
+        up. A widget inside a scroll area that calls this while hovered
+        gets the wheel before the area does (the area takes what is left in
+        `end_scroll`); an area that cannot scroll further leaves the wheel
+        for the area around it, and what nobody took is still in
+        `ui.wheel_y` at the end of the frame."""
+        v = self.wheel_y
+        self.wheel_y = 0
+        for index in range(3, len(self._wheel_samples), 6):
+            self._wheel_samples[index] = 0
+        return v
+
+    def take_wheel_x(self) -> int:
+        """Consume the remaining horizontal travel across the frame."""
+        v = self.wheel_x
+        self.wheel_x = 0
+        for index in range(2, len(self._wheel_samples), 6):
+            self._wheel_samples[index] = 0
+        return v
+
+    def wheel_at(self, x: int, y: int, w: int, h: int, horizontal: bool = False, consume: bool = True, required_mods: int = 0, excluded_mods: int = 0) -> int:
+        """Read one wheel axis from events delivered inside a pixel rectangle.
+
+        By default consumes the matching travel, including it in neither
+        later calls nor the remaining frame-wide totals. Pass consume=False
+        to check whether the area can move before claiming the events.
+        Modifier masks match the state at delivery. The caller owns layer
+        and clip checks when routing custom surfaces.
+        """
+        return self._wheel_at(x, y, w, h, horizontal, consume, required_mods, excluded_mods, False)
+
+    def _wheel_at(self, x: int, y: int, w: int, h: int, horizontal: bool, consume: bool, required_mods: int, excluded_mods: int, check_layer: bool) -> int:
+        travel = 0
+        component = 2 if horizontal else 3
+        for index in range(0, len(self._wheel_samples), 6):
+            px = self._wheel_samples[index]
+            py = self._wheel_samples[index + 1]
+            mods = self._wheel_samples[index + 4]
+            if self._wheel_samples[index + 5] == 0 or px < x or py < y or px >= x + w or py >= y + h:
+                continue
+            if (mods & required_mods) != required_mods or (mods & excluded_mods) != 0:
+                continue
+            if check_layer:
+                hi = self._hit_index(px, py)
+                layer = DUI_LAYER_CONTENT
+                if hi >= 0:
+                    slot = hi // _DUI_HIT_STRIDE
+                    layer = self.prev_hit_keys[slot]
+                if layer != self.lay_key:
+                    continue
+            travel += self._wheel_samples[index + component]
+            if consume:
+                self._wheel_samples[index + component] = 0
+        if consume:
+            if horizontal:
+                self.wheel_x -= travel
+            else:
+                self.wheel_y -= travel
+        return travel
+
+    def raw_key_downs(self, key: int) -> int:
+        """Key-down events for `key` in this frame's batch, auto-repeats
+        included, whatever has the keyboard focus (unlike `key_count`,
+        which is for the focused widget). See also `ui.events`."""
+        c = 0
+        i = 0
+        n = len(self.events)
+        while i < n:
+            if self.events[i] == DUI_EV_KEY_DOWN and self.events[i + 1] == key:
+                c += 1
+            i += DUI_EV_STRIDE
+        return c
+
+    def raw_key_ups(self, key: int) -> int:
+        """Key-up events for `key` in this frame's batch."""
+        c = 0
+        i = 0
+        n = len(self.events)
+        while i < n:
+            if self.events[i] == DUI_EV_KEY_UP and self.events[i + 1] == key:
+                c += 1
+            i += DUI_EV_STRIDE
+        return c
+
+    # ---------------------------------------------------- disabled scope ---

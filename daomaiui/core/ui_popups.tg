@@ -1,0 +1,278 @@
+# UiPopups: popups, context menus and tooltips.
+
+from daomaiui.core.types import UiInput
+from daomaiui.text.labels import dui_hash_str, dui_hash_int, dui_text_width, dui_text_height
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, _DUI_POP_STRIDE, DUI_LAYER_POPUP, DUI_MEM_CONTENT_W, DUI_MEM_CONTENT_H, DUI_SHADOW_SMALL, DUI_SHADOW_POPUP
+from daomaiui.core.ui_windows import UiWindows
+
+
+class UiPopups(UiWindows):
+    def _popup_open(self, pid: int, ax: int, ay: int, aw: int, ah: int, min_w: int, is_menu: bool):
+        self.popup_id = pid
+        self.popup_ax = ax
+        self.popup_ay = ay
+        self.popup_aw = aw
+        self.popup_ah = ah
+        self.popup_min_w = min_w
+        self.popup_menu = is_menu
+        self.popup_seen = True
+        self.popup_begun = False
+        self.popup_fresh = True
+        self.out.request_repaint(0)
+
+    def open_popup_at(self, name: str, x: int, y: int):
+        """Open the popup `name` with its top-left corner at the point
+        (x, y), pixels; it is moved as needed to stay on the surface.
+        Submit it with `begin_popup(name)` / `end_popup()` as usual."""
+        pid = self.make_id(name)
+        self._popup_open(pid, x, y, 0, 0, 0, False)
+
+    def begin_context_menu(self, name: str) -> bool:
+        """A context menu for the widget submitted just before this call:
+        a secondary (right) click on that widget opens the popup `name` at
+        the pointer. Returns True while it is open; then submit the items
+        and call `end_context_menu` (only then):
+
+            ui.button("File 1")
+            if ui.begin_context_menu("file_menu"):
+                if ui.menu_item("Open"): ...
+                ui.menu_separator()
+                if ui.menu_item_enabled("Delete", can_delete): ...
+                ui.end_context_menu()
+
+        It is an ordinary popup: it closes on a press outside it (either
+        button; a right click elsewhere opens it there instead), on Escape,
+        or when an item is chosen. In a loop over many widgets either scope
+        each call with `push_id_*` (one menu per widget) or open one shared
+        popup yourself: `if ui.last.secondary_clicked:
+        ui.open_popup_at("menu", ui.sec_x, ui.sec_y)`."""
+        pid = self.make_id(name)
+        if self.last.secondary_clicked:
+            mw = self.px(self.style.menu_min_w_pt)
+            self._popup_open(pid, self.sec_x, self.sec_y, 0, 0, mw, False)
+        return self._popup_begin(pid)
+
+    def end_context_menu(self):
+        """Close a context menu whose `begin_context_menu` returned True."""
+        self.end_popup()
+
+    def open_popup(self, name: str):
+        """Open the popup `name`, anchored under the widget submitted just
+        before this call (`self.last`):
+
+            if ui.button("Options"):
+                ui.open_popup("opts")
+            if ui.begin_popup("opts"):
+                if ui.menu_item("Reset"):
+                    ...
+                ui.end_popup()
+
+        One popup is open at a time; opening another replaces it."""
+        pid = self.make_id(name)
+        self._popup_open(pid, self.last.x, self.last.y, self.last.w, self.last.h, 0, False)
+
+    def close_popup(self):
+        """Close the open popup, if any."""
+        if self.popup_id != 0:
+            self.popup_id = 0
+            self.out.request_repaint(0)
+
+    def popup_is_open(self, name: str) -> bool:
+        return self.popup_id != 0 and self.popup_id == self.make_id(name)
+
+    def popup_opened_now(self) -> bool:
+        """Return whether the current popup was first submitted this frame."""
+        return self.popup_just_opened
+
+
+    def begin_popup(self, name: str) -> bool:
+        """Submit the popup `name` if it is open. Returns True while it is;
+        then submit its content and call `end_popup` (only then).
+
+        A popup is a panel on the popup layer, above windows and content,
+        placed under its anchor (above it when there is no room below) and
+        sized to its content as measured last frame. It closes on a press
+        outside it, on Escape, by `close_popup`, by a `menu_item`, or when it
+        is not submitted for a frame. Its name scopes the ids inside it."""
+        pid = self.make_id(name)
+        return self._popup_begin(pid)
+
+    def _popup_begin(self, pid: int) -> bool:
+        if self.popup_id != pid:
+            return False
+        if self.popup_begun:
+            # Already submitted this frame (two call sites share one name).
+            return False
+        self.popup_seen = True
+        if self.cancel_open:
+            # Escape arrived in the frame the popup was opened in.
+            self.cancel_open = False
+            self.popup_id = 0
+            self.out.request_repaint(0)
+            return False
+        self.popup_begun = True
+        self.popup_just_opened = self.popup_fresh
+        self.popup_fresh = False
+        pad = self.px(4)
+        if self.style.kit_look:
+            pad = self.px(self.style.menu_margin_pt)
+        if self.skin_popup and self.skin_pad >= 0:
+            pad = self.skin_pad          # ONO-0477: the sheet's padding
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        r = self.px(self.style.radius_pt)
+        w = self.mem_get(pid, DUI_MEM_CONTENT_W, 0) + 2 * pad
+        if w < self.popup_min_w:
+            w = self.popup_min_w
+        h = self.mem_get(pid, DUI_MEM_CONTENT_H, 0) + 2 * pad
+        x = self.popup_ax
+        y = self.popup_ay + self.popup_ah
+        if x + w > self.screen_w:
+            x = self.screen_w - w
+        if x < 0:
+            x = 0
+        if y + h > self.screen_h and self.popup_ay - h >= 0:
+            y = self.popup_ay - h
+        if self.popup_aw == 0 and self.popup_ah == 0:
+            # Anchored to a point (a context menu): keep it on the surface.
+            if y + h > self.screen_h:
+                y = self.screen_h - h
+            if y < 0:
+                y = 0
+        depth = len(self.pops) // _DUI_POP_STRIDE
+        self._layer_begin(DUI_LAYER_POPUP + depth, pid)
+        # The panel stops the pointer from reaching what is under it.
+        bid = dui_hash_str(pid, "##body")
+        self.interact(bid, x, y, w, h, DUI_SENSE_HOVER, "popup")
+        if self.skin_popup:
+            pass                     # ONO-0477: the caller paints the panel (a style sheet)
+        elif self.style.kit_look:
+            # [ONO-0403] popup shadow, dialog fill, 1 px line, radius 8
+            rm = self.px(self.style.radius_modal_pt) * 256
+            self.paint_shadow_preset(x * 256, y * 256, w * 256, h * 256, rm, DUI_SHADOW_POPUP, True)
+            self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rm, self.style.col_modal)
+            self.paint_stroke(x * 256, y * 256, w * 256, h * 256, rm, 256, DUI_STROKE_INSIDE, self.style.col_line)
+        else:
+            self.draw.rect(x, y, w, h, self.style.col_panel, r)
+            self.draw.rect_stroke(x, y, w, h, self.style.col_border, r, bw)
+        self.cont_x = x
+        self.cont_y = y
+        self.cont_w = w
+        self.cont_h = h
+        self.pops.append(pid)
+        self.pops.append(x)
+        self.pops.append(y)
+        self.pops.append(w)
+        self.pops.append(h)
+        self.push_clip(x + bw, y + bw, w - 2 * bw, h - 2 * bw)
+        self.id_stack.append(pid)
+        self._push_layout(DUI_DIR_VERTICAL, x + pad, y + pad, x + w - pad)
+        return True
+
+    def end_popup(self):
+        """Close the popup opened by a `begin_popup` that returned True.
+        `self.last` becomes the popup's rectangle."""
+        assert len(self.pops) >= _DUI_POP_STRIDE, "end_popup without begin_popup"
+        lb = len(self.layouts) - _DUI_LAY_STRIDE
+        cw = self.layouts[lb + 5] - self.layouts[lb + 1]
+        ch = self.layouts[lb + 6] - self.layouts[lb + 2]
+        self._pop_layout_raw()
+        self.id_stack.pop()
+        self.pop_clip()
+        pb = len(self.pops) - _DUI_POP_STRIDE
+        pid = self.pops[pb]
+        x = self.pops[pb + 1]
+        y = self.pops[pb + 2]
+        w = self.pops[pb + 3]
+        h = self.pops[pb + 4]
+        i = 0
+        while i < _DUI_POP_STRIDE:
+            self.pops.pop()
+            i += 1
+        self._layer_end()
+        old_cw = self.mem_get(pid, DUI_MEM_CONTENT_W, -1)
+        old_ch = self.mem_get(pid, DUI_MEM_CONTENT_H, -1)
+        if cw != old_cw or ch != old_ch:
+            # The panel was painted with last frame's size.
+            self.mem_set(pid, DUI_MEM_CONTENT_W, cw)
+            self.mem_set(pid, DUI_MEM_CONTENT_H, ch)
+            self.out.request_repaint(0)
+        self._reset_last(pid, x, y, w, h)
+
+    def tooltip(self, text: str) -> bool:
+        """Attach a tooltip to the widget submitted just before this call:
+
+            ui.button("Save")
+            ui.tooltip("Write the file to disk")
+
+        It appears after the pointer has rested on that widget for
+        `style.tooltip_delay_ms` (measured with `UiInput.time_ms`) and is
+        painted on top of the frame, near the pointer. Returns True on the
+        frames it is shown. `self.last` is left unchanged.
+
+        It works for any response: a built-in widget, a custom one made
+        with `interact` / `area`, a widget with no id (label, progress),
+        and a disabled widget (to say why it is disabled)."""
+        return self.tooltip_after(text, self.style.tooltip_delay_ms)
+
+    def tooltip_after(self, text: str, delay_ms: int) -> bool:
+        """`tooltip` with its own delay in milliseconds (0: at once)."""
+        key = self.last.id
+        hov = self.last.hovered
+        if key == 0:
+            # A widget with no id (label, progress): identify it by position.
+            key = dui_hash_int(dui_hash_int(0x7717, self.last.x), self.last.y)
+            hov = self.active_id == 0 and self.hot_key == self.lay_key and self._pointer_in(self.last.x, self.last.y, self.last.w, self.last.h)
+        elif not self.last.enabled:
+            hov = self.last.contains_pointer and self.active_id == 0
+        if not hov:
+            return False
+        self.tip_seen = True
+        if self.tip_id != key or self.pointer_down:
+            self.tip_id = key
+            self.tip_t0 = self.time_ms
+        el = self.time_ms - self.tip_t0
+        delay = delay_ms
+        if el < delay:
+            # Come back when the delay is over, even with no further input.
+            self.out.request_repaint(delay - el)
+            return False
+        self.tip_show = True
+        self.tip_text = text
+        self.tip_x = self.pointer_x + self.px(12)
+        self.tip_y = self.pointer_y + self.px(18)
+        return True
+
+    def _paint_tooltip(self):
+        pad = self.px(4)
+        text = self.tip_text
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        w = tw + 2 * pad
+        h = th + 2 * pad
+        x = self.tip_x
+        y = self.tip_y
+        if x + w > self.screen_w:
+            x = self.screen_w - w
+        if y + h > self.screen_h:
+            y = self.tip_y - self.px(18) - h - self.px(4)
+        if x < 0:
+            x = 0
+        if y < 0:
+            y = 0
+        r = self.px(self.style.radius_pt)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        self.draw.clip(0, 0, self.screen_w, self.screen_h)
+        if self.style.kit_look:
+            rt = self.px(self.style.radius_toast_pt) * 256
+            self.paint_shadow_preset(x * 256, y * 256, w * 256, h * 256, rt, DUI_SHADOW_SMALL, True)
+            self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rt, self.style.col_tooltip)
+            self.paint_stroke(x * 256, y * 256, w * 256, h * 256, rt, 256, DUI_STROKE_INSIDE, self.style.col_line)
+        else:
+            self.draw.rect(x, y, w, h, self.style.col_tooltip, r)
+            self.draw.rect_stroke(x, y, w, h, self.style.col_border, r, bw)
+        self.draw.text(x + pad, y + pad, tw, th, self.style.col_text, text, self.font)

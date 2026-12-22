@@ -1,0 +1,197 @@
+# UiGrid: item grids and lists with range selection.
+
+from daomaiui.core.types import DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
+from daomaiui.core.ui_constants import DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, _DUI_SCR_STRIDE, dui_rects_overlap
+from daomaiui.core.ui_fields import UiFields
+
+
+class UiGrid(UiFields):
+    def grid_begin(self, label: str, item_w: int, item_h: int, gap: int, count: int):
+        """Start a grid of `count` items, each `item_w` x `item_h` PIXELS with
+        `gap` pixels between them, as many columns as fit the width left in
+        the layout. The grid reserves its whole content size at once (so a
+        scroll area around it has the right scrollbar range), but only the
+        rows that intersect the current clip, plus `grid_overscan` rows on
+        each side, are submitted:
+
+            ui.begin_scroll("wall", 0, 0)
+            ui.grid_begin("devices", tw, th, gap, len(devices))
+            i = ui.grid_first
+            while i < ui.grid_last:
+                ui.grid_item(i)              # layout cursor at item i, id scope i
+                dk_tile(ui, "tile", tw, th, ...)
+                i += 1
+            ui.grid_end()
+            ui.end_scroll()
+
+        So 1,000 items cost only the visible ones. Ids inside an item are
+        scoped by its index (stable while scrolling). While the pointer is
+        over the grid's area and no widget has the keyboard focus, Page Up /
+        Page Down / Home / End / Up / Down scroll the enclosing scroll area
+        (applied at `end_scroll`, like the wheel). The content rectangle is
+        in `grid_x, grid_y, grid_w, grid_h` right after this call: submit a
+        `drag_select` over it before the items for rubber-band selection
+        (`grid_select_range` then names the rows the band covers, visible or
+        not). One grid open at a time."""
+        assert not self.grid_open, "grid_begin inside a grid"
+        gid = self.make_id(label)
+        if item_w < 1:
+            item_w = 1
+        if item_h < 1:
+            item_h = 1
+        if gap < 0:
+            gap = 0
+        if count < 0:
+            count = 0
+        avail = self.available_width()
+        cols = (avail + gap) // (item_w + gap)
+        if cols < 1:
+            cols = 1
+        rows = (count + cols - 1) // cols
+        gw = cols * item_w + (cols - 1) * gap
+        gh = 0
+        if rows > 0:
+            gh = rows * item_h + (rows - 1) * gap
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        gx = self.layouts[b + 3]
+        gy = self.layouts[b + 4]
+        self.allocate(gw, gh)
+        gx = self.ax
+        gy = self.ay
+        self.grid_cols = cols
+        self.grid_rows = rows
+        self.grid_x = gx
+        self.grid_y = gy
+        self.grid_w = gw
+        self.grid_h = gh
+        self.grid_iw = item_w
+        self.grid_ih = item_h
+        self.grid_gap = gap
+        self.grid_count = count
+        self.grid_open = True
+        self.grid_item_open = False
+        self.grid_key_dy = 0
+        pitch = item_h + gap
+        first = 0
+        last = 0
+        if rows > 0 and self.clip_h > 0:
+            r0 = (self.clip_y - gy) // pitch - self.grid_overscan
+            r1 = (self.clip_y + self.clip_h - 1 - gy) // pitch + self.grid_overscan
+            if r0 < 0:
+                r0 = 0
+            if r1 > rows - 1:
+                r1 = rows - 1
+            if r1 >= r0:
+                first = r0 * cols
+                last = (r1 + 1) * cols
+                if last > count:
+                    last = count
+        self.grid_first = first
+        self.grid_last = last
+        # Keyboard scrolling of the enclosing scroll area.
+        if len(self.scrolls) >= _DUI_SCR_STRIDE and self.focus_id == 0 and self.hot_key == self.lay_key:
+            if self._pointer_in(self.clip_x, self.clip_y, self.clip_w, self.clip_h):
+                page = self.clip_h - pitch
+                if page < pitch:
+                    page = pitch
+                dy = 0
+                dy += self.raw_key_downs(DUI_KEY_PAGE_DOWN) * page
+                dy -= self.raw_key_downs(DUI_KEY_PAGE_UP) * page
+                dy += self.raw_key_downs(DUI_KEY_DOWN) * pitch
+                dy -= self.raw_key_downs(DUI_KEY_UP) * pitch
+                if self.raw_key_downs(DUI_KEY_END) > 0:
+                    dy = gh + self.clip_h
+                if self.raw_key_downs(DUI_KEY_HOME) > 0:
+                    dy = 0 - gh - self.clip_h
+                self.grid_key_dy = dy
+        self.id_stack.append(gid)
+
+    def list_begin(self, label: str, item_h: int, gap: int, count: int):
+        """`grid_begin` with one column as wide as the layout: a virtualized
+        list of `count` rows `item_h` pixels high. Items are submitted with
+        `grid_item` and the list is closed with `grid_end`."""
+        w = self.available_width()
+        if w < 1:
+            w = 1
+        self.grid_begin(label, w, item_h, gap, count)
+
+    def grid_item_box(self, i: int):
+        """The rectangle of item `i` of the open grid, in screen pixels, into
+        `ax, ay, aw, ah` (pure arithmetic: for items that are not laid out,
+        e.g. to test them against a selection band)."""
+        cols = self.grid_cols
+        if cols < 1:
+            cols = 1
+        row = i // cols
+        col = i - row * cols
+        self.ax = self.grid_x + col * (self.grid_iw + self.grid_gap)
+        self.ay = self.grid_y + row * (self.grid_ih + self.grid_gap)
+        self.aw = self.grid_iw
+        self.ah = self.grid_ih
+
+    def grid_item(self, i: int):
+        """Lay out item `i` next: the layout cursor goes to its top-left (a
+        vertical layout as wide as the item), the id stack is scoped by `i`
+        until the next `grid_item` or `grid_end`, and its rectangle is in
+        `ax, ay, aw, ah` for painting directly."""
+        assert self.grid_open, "grid_item outside grid_begin / grid_end"
+        if self.grid_item_open:
+            self._pop_layout_raw()
+            self.id_stack.pop()
+        self.grid_item_box(i)
+        x = self.ax
+        y = self.ay
+        self.push_id_int(i)
+        self._push_layout(DUI_DIR_VERTICAL, x, y, x + self.grid_iw)
+        self.grid_item_open = True
+        self.grid_laid += 1
+        self.ax = x
+        self.ay = y
+        self.aw = self.grid_iw
+        self.ah = self.grid_ih
+
+    def grid_select_range(self, x: int, y: int, w: int, h: int):
+        """The index range of the rows of the open grid that the rectangle
+        (x, y, w, h) (screen pixels, e.g. `sel_x .. sel_h` of `drag_select`)
+        touches, into `grid_sel_first` .. `grid_sel_last` (empty when it
+        misses). Test the items in it with `grid_item_box` +
+        `dui_rects_overlap`: rows scrolled out of view are included."""
+        self.grid_sel_first = 0
+        self.grid_sel_last = 0
+        if self.grid_rows <= 0 or h <= 0:
+            return
+        pitch = self.grid_ih + self.grid_gap
+        r0 = (y - self.grid_y) // pitch
+        r1 = (y + h - 1 - self.grid_y) // pitch
+        if r0 < 0:
+            r0 = 0
+        if r1 > self.grid_rows - 1:
+            r1 = self.grid_rows - 1
+        if r1 < r0:
+            return
+        last = (r1 + 1) * self.grid_cols
+        if last > self.grid_count:
+            last = self.grid_count
+        self.grid_sel_first = r0 * self.grid_cols
+        self.grid_sel_last = last
+
+    def grid_end(self):
+        """Close the grid opened by `grid_begin`. `self.last` becomes the
+        grid's content rectangle (id of its label)."""
+        assert self.grid_open, "grid_end without grid_begin"
+        if self.grid_item_open:
+            self._pop_layout_raw()
+            self.id_stack.pop()
+        self.grid_item_open = False
+        gid = self.id_stack.pop()
+        self.grid_open = False
+        dy = self.grid_key_dy
+        self.grid_key_dy = 0
+        if dy != 0 and len(self.scrolls) >= _DUI_SCR_STRIDE:
+            sb = len(self.scrolls) - _DUI_SCR_STRIDE
+            self.scrolls[sb + 10] = self.scrolls[sb + 10] + dy
+        self._reset_last(gid, self.grid_x, self.grid_y, self.grid_w, self.grid_h)
+
+    # --- ONO-0445: item views (dui_views.tg) need a layout at a pixel
+    # rectangle (an in-place editor or a combo over a cell) and the stock
+    # scrollbar for their own viewport. ---

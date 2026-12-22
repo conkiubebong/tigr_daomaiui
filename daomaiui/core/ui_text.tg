@@ -1,0 +1,68 @@
+# UiText: labels and wrapped or fitted text.
+
+from daomaiui.text.labels import dui_text_width, dui_text_height, dui_text_line_height
+from daomaiui.text.layout import dui_text_wrap, dui_text_split_lines, dui_text_block_width, dui_text_ellipsis, dui_text_align_x, DUI_ALIGN_LEFT
+from daomaiui.core.ui_disabled import UiDisabled
+
+
+class UiText(UiDisabled):
+    def label(self, text: str):
+        """Static text. A "\\n" in `text` starts a new line; the lines are
+        left-aligned and never wrapped (see `label_wrap`)."""
+        if text.find("\n") >= 0:
+            lines = dui_text_split_lines(text)
+            self._label_lines(lines, 0, DUI_ALIGN_LEFT)
+            return
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        self.allocate(tw, th)
+        self._reset_last(0, self.ax, self.ay, tw, th)
+        self.draw.text(self.ax, self.ay, tw, th, self.style.col_text, text, self.font)
+
+    def _label_lines(self, lines: list[str], box_w: int, align: int):
+        """Lay out and draw a block of lines, one TEXT command per non-empty
+        line. Left-aligned blocks are as wide as their widest line; centred
+        and right-aligned ones occupy `box_w`. `self.last` is the block."""
+        lh = dui_text_line_height(self.font)
+        th = dui_text_height(self.font)
+        n = len(lines)
+        bw = box_w
+        if align == DUI_ALIGN_LEFT or bw <= 0:
+            bw = dui_text_block_width(lines, self.font)
+        h = th
+        if n > 1:
+            h = (n - 1) * lh + th
+        self.allocate(bw, h)
+        x = self.ax
+        y = self.ay
+        self._reset_last(0, x, y, bw, h)
+        i = 0
+        for ln in lines:
+            lw = dui_text_width(ln, self.font)
+            if lw > 0:
+                lx = dui_text_align_x(x, bw, lw, align)
+                ly = y + i * lh
+                self.draw.text(lx, ly, lw, th, self.style.col_text, ln, self.font)
+            i += 1
+
+    def label_wrap(self, text: str, align: int):
+        """A paragraph: `text` broken into lines that fit the width left in
+        the layout (or `set_next_width`), each line placed by `align`
+        (`DUI_ALIGN_LEFT / CENTER / RIGHT`). Breaks at spaces and at "\\n";
+        a word wider than the whole width is broken between code points.
+        `self.last` is the block's rectangle."""
+        aw = self.available_width()
+        w = self._take_w(aw)
+        lines = dui_text_wrap(text, self.font, w)
+        self._label_lines(lines, w, align)
+
+    def label_fit(self, text: str, align: int):
+        """One line that never exceeds the width left in the layout (or
+        `set_next_width`): text that is too long is cut and ends in "...".
+        `align` places it in that width."""
+        aw = self.available_width()
+        w = self._take_w(aw)
+        s = dui_text_ellipsis(text, self.font, w)
+        one: list[str] = []
+        one.append(s)
+        self._label_lines(one, w, align)

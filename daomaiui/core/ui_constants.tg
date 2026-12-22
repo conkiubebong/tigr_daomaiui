@@ -1,0 +1,87 @@
+# Constants and small helpers of the Ui context, split out of context.tg so every layer can import them.
+
+# What a widget wants from the pointer / keyboard (bit set).
+DUI_SENSE_HOVER = 1
+DUI_SENSE_CLICK = 2
+DUI_SENSE_FOCUS = 4      # can take keyboard focus (Tab stop)
+DUI_SENSE_DRAG = 8       # owns a press that begins on it (like CLICK) but is
+                         #   not activated by Enter / Space and shows no hand
+                         #   cursor: sliders, scrollbars, text fields, title bars
+DUI_SENSE_DRAG_THROUGH = 16  # with DRAG: also takes over a press that began on a
+                         #   click-only widget lying on it (same layer), once that
+                         #   press becomes a drag. The child then is not clicked.
+                         #   For a pannable surface or a rubber-band area with
+                         #   buttons on it.
+DUI_SCROLL_PAN_X = 32  # opt-in scroll drag, selected on predominantly horizontal movement
+DUI_SCROLL_PAN_Y = 64  # opt-in scroll drag, selected on predominantly vertical movement
+# The usual combinations for custom widgets (`Ui.interact`, `Ui.area`).
+DUI_SENSE_ONLY_HOVER = 1     # HOVER
+DUI_SENSE_ONLY_CLICK = 3     # HOVER | CLICK
+DUI_SENSE_ONLY_DRAG = 9      # HOVER | DRAG
+DUI_SENSE_CLICK_DRAG = 11    # HOVER | CLICK | DRAG: a release after a drag is not a click
+
+DUI_DIR_VERTICAL = 0
+DUI_DIR_HORIZONTAL = 1
+# --- ONO-0448: wrapped rows ---
+DUI_DIR_WRAP = 2         # a row that starts a new line when the next widget does not fit
+# --- end ONO-0448 ---
+
+_DUI_HIT_STRIDE = 6      # id, x, y, w, h, sense
+_DUI_ANIM_STRIDE = 6     # id, from, to, start time (ms), span (ms; 0 = at rest), frame last used
+_DUI_MOD_STRIDE = 6      # id, x, y, w, h, blend flag (modals being submitted)
+_DUI_LAY_STRIDE = 8      # dir, x0, y0, cur_x, cur_y, ext_x, ext_y, bound_r
+_DUI_KEY_STRIDE = 3      # kind (1 key down: a=key, b=modifiers; 2 text: a=index into key_strs), a, b
+_DUI_SCR_STRIDE = 12     # id, x, y, w, h, view_w, view_h, need_v, need_h, off_x, off_y, thin_vertical
+_DUI_WIN_STRIDE = 7      # id, x, y, w, title_h, body_h, flags (0 shown, 1 hidden, 2 closing)
+_DUI_POP_STRIDE = 5      # id, x, y, w, h
+_DUI_SEG_STRIDE = 2      # layer key, offset into draw.cmds where the segment starts
+
+# Layers (DESIGN.md 5.3). Every draw command and hit rectangle belongs to the
+# layer that was current when it was emitted; `end_frame` sorts both lists by
+# layer key (stable), so a higher layer paints over and takes the pointer
+# before a lower one whatever the submission order.
+#   0                              background and ordinary content
+#   DUI_LAYER_WINDOW + z           one per window; z is the window's place in
+#                                  the stacking order (higher = nearer)
+#   DUI_LAYER_MODAL + depth        modals (`begin_modal`): each covers the
+#                                  whole surface, so nothing below it reacts
+#   DUI_LAYER_POPUP + depth        popups, combo lists, menus
+#   DUI_LAYER_OVERLAY              `begin_overlay`: application painting on
+#                                  top (drag ghosts, count pills, touch dots)
+#   (tooltips are appended after the sort, above everything)
+DUI_LAYER_CONTENT = 0
+DUI_LAYER_WINDOW = 1073741824            # 1 << 30
+_DUI_MODAL_SEED = 1297040460       # modal ids are hashed on this, not on the id stack
+DUI_LAYER_MODAL = 34359738368            # 1 << 35
+DUI_LAYER_POPUP = 1099511627776          # 1 << 40
+DUI_LAYER_OVERLAY = 35184372088832       # 1 << 45
+
+# Keys of the per-widget retained store (`mem_get` / `mem_set`).
+DUI_MEM_OPEN = 1         # collapsing header: 1 = open
+DUI_MEM_SCROLL_X = 2     # scroll area: offset, pixels
+DUI_MEM_SCROLL_Y = 3
+DUI_MEM_CONTENT_W = 4    # scroll area / window: content size measured last frame, pixels
+DUI_MEM_CONTENT_H = 5
+DUI_MEM_WIN_X = 6        # window: position after the user dragged it, pixels
+DUI_MEM_WIN_Y = 7
+DUI_MEM_WIN_Z = 8        # window: place in the stacking order (higher = nearer)
+DUI_MEM_MODAL_W = 9      # user-selected width of a resizable modal, in pixels
+
+# [ONO-0403] Shadow presets of the style, for `Ui.paint_shadow_preset`.
+DUI_SHADOW_SMALL = 1     # style.shadow_small: cards, tiles at rest
+DUI_SHADOW_MODAL = 2     # dialogs
+DUI_SHADOW_POPUP = 3     # popups, context menus
+DUI_SHADOW_TILE_HOVER = 4
+DUI_SHADOW_TOAST = 5
+DUI_SHADOW_KNOB = 6      # switch and slider knob
+
+
+def dui_rects_overlap(ax: int, ay: int, aw: int, ah: int, bx: int, by: int, bw: int, bh: int) -> bool:
+    """True when the two rectangles share at least one pixel (an empty
+    rectangle overlaps nothing). For testing items against the rectangle of
+    `Ui.drag_select`."""
+    if aw <= 0 or ah <= 0 or bw <= 0 or bh <= 0:
+        return False
+    if ax >= bx + bw or bx >= ax + aw:
+        return False
+    return ay < by + bh and by < ay + ah

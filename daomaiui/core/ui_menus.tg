@@ -1,0 +1,205 @@
+# UiMenus: menu items, sub-menus and combo boxes.
+
+from daomaiui.core.types import DUI_KEY_UP, DUI_KEY_DOWN
+from daomaiui.text.labels import dui_hash_str, dui_label_text, dui_text_width, dui_text_height
+from daomaiui.text.layout import dui_text_ellipsis
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_FOCUS, _DUI_LAY_STRIDE
+from daomaiui.core.ui_popups import UiPopups
+
+
+class UiMenus(UiPopups):
+    def menu_separator(self):
+        """A thin rule between groups of menu items."""
+        gap = self.px(3)
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        sp = self.px(self.style.spacing_pt)
+        self.layouts[b + 4] = self.layouts[b + 4] + gap
+        self.separator()
+        self.layouts[b + 4] = self.layouts[b + 4] - sp + gap
+
+    def menu_item_enabled(self, label: str, enabled: bool) -> bool:
+        """`menu_item` that is shown faded and does nothing while `enabled`
+        is False."""
+        self.begin_disabled(not enabled)
+        clicked = self.menu_item(label)
+        self.end_disabled()
+        return clicked
+
+    # ----------------------------------------------------------- modals ---
+
+    def menu_item(self, label: str) -> bool:
+        """A `selectable` row that also closes the open popup when clicked.
+        Returns True on the frame it is clicked."""
+        clicked = self.selectable(label, False)
+        self.inspect_str(self.last.id, "role", "menu_item")
+        if clicked:
+            self.close_popup()
+        return clicked
+
+    def begin_menu(self, label: str) -> bool:
+        """A menu: a button that opens a popup under itself. Returns True
+        while the popup is open; then submit `menu_item`s (or any widgets)
+        and call `end_menu` (only then). Put several in a `begin_row` for a
+        menu bar: while one menu is open, hovering another switches to it.
+
+            ui.begin_row()
+            if ui.begin_menu("File"):
+                if ui.menu_item("Open"):
+                    ...
+                ui.end_menu()
+            ui.end_row()
+
+        `self.last` is the button when False is returned."""
+        wid = self.make_id(label)
+        pid = dui_hash_str(wid, "##popup")
+        pad_x = self.px(self.style.pad_x_pt)
+        pad_y = self.px(self.style.pad_y_pt)
+        clicked = self._button_impl(label, pad_x, pad_y, True)
+        hovered = self.last.hovered
+        bx = self.last.x
+        by = self.last.y
+        bwid = self.last.w
+        bh = self.last.h
+        is_open = self.popup_id == pid
+        if clicked:
+            if is_open:
+                self.popup_id = 0
+                self.out.request_repaint(0)
+            elif self.popup_closed_id != pid:
+                self._popup_open(pid, bx, by, bwid, bh, bwid, True)
+        elif hovered and self.popup_id != 0 and self.popup_menu and not is_open:
+            self._popup_open(pid, bx, by, bwid, bh, bwid, True)
+        if self.popup_id == pid:
+            # The popup stays under its button if the layout moves.
+            self.popup_ax = bx
+            self.popup_ay = by
+        self.inspect_str(wid, "role", "menu")
+        self.inspect_bool(wid, "expanded", self.popup_id == pid)
+        return self._popup_begin(pid)
+
+    def end_menu(self):
+        """Close a menu whose `begin_menu` returned True."""
+        self.end_popup()
+
+    def combo(self, label: str, current: int, items: list[str]) -> int:
+        """A drop-down list: a box showing `items[current]` that opens a
+        popup with every item. Pass the selected index, store the returned
+        one: `mode = ui.combo("Mode", mode, names)`.
+
+        Click (or Enter/Space when focused) opens and closes the list; a
+        click on an item selects it and closes; a press elsewhere or Escape
+        closes without selecting. With focus and the list closed, Up/Down
+        step through the items. `self.last.changed` is True on the frame
+        the index changed. The box is `style.slider_w_pt` wide unless
+        `set_next_width` was called; the label is drawn to its right.
+        `self.last` is the box. An index outside the list shows an empty
+        box."""
+        wid = self.make_id(label)
+        shown = dui_label_text(label)
+        tw = dui_text_width(shown, self.font)
+        th = dui_text_height(self.font)
+        gap = self.px(self.style.spacing_pt)
+        dw = self.px(self.style.slider_w_pt)
+        cw = self._take_w(dw)
+        h = self._row_height()
+        w = cw
+        if tw > 0:
+            w = cw + gap + tw
+        self.allocate(w, h)
+        x = self.ax
+        y = self.ay
+        self.interact(wid, x, y, cw, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "combo")
+        self.inspect_int(wid, "value", current)
+        if current >= 0 and current < len(items):
+            self.inspect_str(wid, "value_text", items[current])
+        hovered = self.last.hovered
+        pressed = self.last.pressed
+        clicked = self.last.clicked
+        focused = self.last.focused
+        pid = dui_hash_str(wid, "##popup")
+        n = len(items)
+        v = current
+        is_open = self.popup_id == pid
+        if clicked:
+            if is_open:
+                self.popup_id = 0
+                is_open = False
+                self.out.request_repaint(0)
+            elif self.popup_closed_id != pid:
+                self._popup_open(pid, x, y, cw, h, cw, False)
+                is_open = True
+        if focused and not is_open and n > 0:
+            v = v - self.key_count(DUI_KEY_UP) + self.key_count(DUI_KEY_DOWN)
+            if v > n - 1:
+                v = n - 1
+            if v < 0:
+                v = 0
+        fill = self.style.col_widget
+        if pressed:
+            fill = self.style.col_widget_active
+        elif hovered:
+            fill = self.style.col_widget_hover
+        r = self.px(self.style.radius_pt)
+        pad = self.px(self.style.pad_x_pt)
+        a = h // 5                       # half width of the arrow
+        if a < 2:
+            a = 2
+        lt = self.px(2)
+        if lt < 1:
+            lt = 1
+        if self.style.kit_look:
+            # [ONO-0403] a field-like box: input fill, line2 border (accent
+            # at 0.45 on hover, accent while open), chevron
+            cb = self.style.col_border
+            if is_open:
+                cb = self.style.col_accent
+            elif hovered:
+                cb = self.style.col_field_border_hover
+            self.paint_rrect(x * 256, y * 256, cw * 256, h * 256, r * 256, self.style.col_field)
+            self.paint_stroke(x * 256, y * 256, cw * 256, h * 256, r * 256, 256, DUI_STROKE_INSIDE, cb)
+        else:
+            self.draw.rect(x, y, cw, h, fill, r)
+        value = ""
+        if v >= 0 and v < n:
+            value = items[v]
+        value = dui_text_ellipsis(value, self.font, cw - 3 * pad - 2 * a)
+        vw = dui_text_width(value, self.font)
+        if vw > 0:
+            self.draw.text(x + pad, y + (h - th) // 2, vw, th, self.style.col_text, value, self.font)
+        ax = x + cw - pad - 2 * a
+        ay = y + (h - a) // 2
+        if self.style.kit_look:
+            cxs: list[int] = [ax * 256, (ax + a) * 256, (ax + 2 * a) * 256]
+            cys: list[int] = [ay * 256 + 128, (ay + a) * 256, ay * 256 + 128]
+            self.paint_polyline(cxs, cys, 384, False, self.style.col_text_dim)
+        else:
+            self.draw.line(ax, ay, ax + a, ay + a, self.style.col_text, lt)
+            self.draw.line(ax + a, ay + a, ax + 2 * a, ay, self.style.col_text, lt)
+        if tw > 0:
+            self.draw.text(x + cw + gap, y + (h - th) // 2, tw, th, self.style.col_text, shown, self.font)
+        self._focus_ring()
+        if is_open:
+            # The list stays under its box if the layout moves (scrolling).
+            self.popup_ax = x
+            self.popup_ay = y
+            if self._popup_begin(pid):
+                i = 0
+                while i < n:
+                    self.push_id_int(i)
+                    item = items[i]
+                    if self.selectable(item, i == v):
+                        v = i
+                        self.popup_id = 0
+                    self.pop_id()
+                    i += 1
+                self.end_popup()
+        self._reset_last(wid, x, y, cw, h)
+        self.last.set_state(hovered, pressed, clicked, focused)
+        self.last.set_changed(v != current)
+        if v != current:
+            # The box was painted with the old item.
+            self.out.request_repaint(0)
+        return v
+
+    # ---------------------------------------------------------- tooltip ---

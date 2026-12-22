@@ -1,0 +1,122 @@
+# UiIds: widget identity (ids, id stack), widget memory and the inspector hooks.
+
+from daomaiui.text.labels import dui_hash_str, dui_hash_int, dui_label_id_part
+from daomaiui.core.ui_state import UiState
+
+
+class UiIds(UiState):
+    def _seed(self) -> int:
+        n = len(self.id_stack)
+        if n == 0:
+            return 0
+        return self.id_stack[n - 1]
+
+    def make_id(self, label: str) -> int:
+        """Widget id = hash(id part of the label) chained on the id stack."""
+        part = dui_label_id_part(label)
+        wid = dui_hash_str(self._seed(), part)
+        if self.inspect:
+            self.label_ids.append(wid)
+            self.labels.append(label)
+        return wid
+
+    def _inspect(self, wid: int, key: str, value: str, is_text: bool):
+        self.val_ids.append(wid)
+        self.val_keys.append(key)
+        self.vals.append(value)
+        self.val_text.append(is_text)
+
+    def inspect_bool(self, wid: int, key: str, value: bool):
+        """Report widget state to the debug inspector (no-op unless `inspect`)."""
+        if self.inspect:
+            if value:
+                self._inspect(wid, key, "true", False)
+            else:
+                self._inspect(wid, key, "false", False)
+
+    def inspect_int(self, wid: int, key: str, value: int):
+        if self.inspect:
+            self._inspect(wid, key, str(value), False)
+
+    def inspect_str(self, wid: int, key: str, value: str):
+        """Never pass a password or other secret."""
+        if self.inspect:
+            self._inspect(wid, key, value, True)
+
+    def inspect_list(self, wid: int, key: str, values: list[str]):
+        """A list of strings, reported as a JSON array under `key`."""
+        if self.inspect:
+            self._inspect(wid, key + "[]", "", False)    # the array, even when empty
+            for v in values:
+                self._inspect(wid, key + "[]", v, True)
+
+    def inspect_label(self, wid: int, label: str):
+        """Name a widget whose id was not made from a readable label."""
+        if self.inspect:
+            self.label_ids.append(wid)
+            self.labels.append(label)
+
+    def push_id_str(self, s: str):
+        wid = dui_hash_str(self._seed(), s)
+        self.id_stack.append(wid)
+
+    def push_id_int(self, n: int):
+        wid = dui_hash_int(self._seed(), n)
+        self.id_stack.append(wid)
+
+    def pop_id(self):
+        assert len(self.id_stack) > 0, "pop_id without push_id"
+        self.id_stack.pop()
+
+    # ----------------------------------------------------------- memory ---
+
+    def mem_get(self, wid: int, key: int, default: int) -> int:
+        i = 0
+        n = len(self.mem_ids)
+        while i < n:
+            if self.mem_ids[i] == wid and self.mem_keys[i] == key:
+                return self.mem_vals[i]
+            i += 1
+        return default
+
+    def mem_set(self, wid: int, key: int, value: int):
+        i = 0
+        n = len(self.mem_ids)
+        while i < n:
+            if self.mem_ids[i] == wid and self.mem_keys[i] == key:
+                self.mem_vals[i] = value
+                return
+            i += 1
+        self.mem_ids.append(wid)
+        self.mem_keys.append(key)
+        self.mem_vals.append(value)
+
+    # ----------------------------------------------------------- layout ---
+
+    def mem_str_get(self, wid: int, key: int, default: str) -> str:
+        """Retained text per (id, key), next to the int store (`mem_get`)."""
+        i = 0
+        n = len(self.mstr_ids)
+        while i < n:
+            if self.mstr_ids[i] == wid and self.mstr_keys[i] == key:
+                return self.mstr_vals[i]
+            i += 1
+        return default
+
+    def mem_str_set(self, wid: int, key: int, value: str):
+        i = 0
+        n = len(self.mstr_ids)
+        while i < n:
+            if self.mstr_ids[i] == wid and self.mstr_keys[i] == key:
+                self.mstr_vals[i] = value
+                return
+            i += 1
+        self.mstr_ids.append(wid)
+        self.mstr_keys.append(key)
+        self.mstr_vals.append(value)
+    # --- end ONO-0448 ---
+
+    def _reset_last(self, wid: int, x: int, y: int, w: int, h: int):
+        self.last.reset(wid, x, y, w, h)
+        if self.dis_depth > 0:
+            self.last.set_enabled(False)

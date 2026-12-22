@@ -1,0 +1,165 @@
+# UiAnimation: eased value animation tracked per widget id.
+
+from daomaiui.core.types import UiInput
+from daomaiui.render.animation import dui_ease, dui_lerp, dui_progress, DUI_ANIM_DEFAULT_MS, DUI_EASE_LINEAR
+from daomaiui.text.labels import dui_hash_int
+from daomaiui.core.ui_constants import _DUI_ANIM_STRIDE
+from daomaiui.core.ui_surfaces import UiSurfaces
+
+
+class UiAnimation(UiSurfaces):
+    def anim_id(self, wid: int, slot: int) -> int:
+        """An id for the `slot`-th animation of widget `wid`, for a widget
+        that animates more than one thing."""
+        return dui_hash_int(wid, slot)
+
+    def _anim_find(self, aid: int) -> int:
+        n = len(self.anims)
+        i = self.anim_cursor
+        seen = 0
+        while seen < n:
+            if i >= n:
+                i = 0
+            if self.anims[i] == aid:
+                self.anim_cursor = i + _DUI_ANIM_STRIDE
+                return i
+            i += _DUI_ANIM_STRIDE
+            seen += _DUI_ANIM_STRIDE
+        return -1
+
+    def _anim_step(self, aid: int, target: int, duration_ms: int, easing: int, per_range: int) -> int:
+        """Shared state machine. An entry holds (from, to, start, span); the
+        value is `from` .. `to` over `span` ms, `to` once the span is over.
+        `per_range` > 0: `duration_ms` is the time for a change of that
+        size and shorter changes take proportionally less (animate_bool);
+        0: every change takes `duration_ms` and `easing` shapes it."""
+        if duration_ms == DUI_ANIM_DEFAULT_MS:
+            duration_ms = self.style.anim_ms
+        now = self.time_ms
+        i = self._anim_find(aid)
+        if i < 0:
+            # First sight of this id: start at the target, no movement.
+            self.anims.append(aid)
+            self.anims.append(target)
+            self.anims.append(target)
+            self.anims.append(now)
+            self.anims.append(0)
+            self.anims.append(self.frame_no)
+            self.anim_touched += 1
+            return target
+        if self.anims[i + 5] != self.frame_no:
+            self.anims[i + 5] = self.frame_no
+            self.anim_touched += 1
+        frm = self.anims[i + 1]
+        to = self.anims[i + 2]
+        span = self.anims[i + 4]
+        cur = to
+        if span > 0:
+            el = now - self.anims[i + 3]
+            if el >= span:
+                span = 0
+                self.anims[i + 1] = to
+                self.anims[i + 4] = 0
+            else:
+                t = dui_progress(el, span)
+                if per_range == 0:
+                    t = dui_ease(easing, t)
+                cur = dui_lerp(frm, to, t)
+        if target != to:
+            # A new target: go on from where the value is now.
+            dist = target - cur
+            if dist < 0:
+                dist = 0 - dist
+            span = duration_ms
+            if per_range > 0:
+                span = (duration_ms * dist) // per_range
+                if span < 1 and duration_ms > 0:
+                    span = 1
+            if span <= 0 or dist == 0:
+                span = 0
+                cur = target
+            self.anims[i + 1] = cur
+            self.anims[i + 2] = target
+            self.anims[i + 3] = now
+            self.anims[i + 4] = span
+        if span > 0:
+            # Still moving: one more frame, soon. At rest nothing is asked.
+            wait = self.style.anim_frame_ms
+            self.out.request_repaint(wait)
+        return cur
+
+    def animate_bool_eased(self, aid: int, target: bool, duration_ms: int, easing: int) -> int:
+        """How far the two-state thing `aid` is towards "on": 0 .. 1000
+        permille, moving towards `target` over `duration_ms` of the
+        injected time (`UiInput.time_ms`) and shaped by `easing`
+        (`DUI_EASE_*`). Call it every frame the thing is shown:
+
+            t = ui.animate_bool(ui.last.id, on, 150)
+            knob_x = dui_lerp(x0, x1, t)
+            fill = dui_lerp_color(col_off, col_on, t)
+
+        The first call for an id returns the target at once (nothing moves
+        when a widget appears). Turning back half-way takes half the time.
+        While the value is moving a repaint is requested within
+        `style.anim_frame_ms`; at rest nothing is requested, so an idle
+        interface stays idle. The state of an id that is not asked about
+        for a frame is dropped. `duration_ms` = `DUI_ANIM_DEFAULT_MS` uses
+        `style.anim_ms`; 0 switches at once."""
+        goal = 0
+        if target:
+            goal = 1000
+        p = self._anim_step(aid, goal, duration_ms, DUI_EASE_LINEAR, 1000)
+        return dui_ease(easing, p)
+
+    def animate_bool(self, aid: int, target: bool, duration_ms: int) -> int:
+        """`animate_bool_eased` with the style's easing (`style.anim_easing`)."""
+        return self.animate_bool_eased(aid, target, duration_ms, self.style.anim_easing)
+
+    def animate_value_eased(self, aid: int, target: int, duration_ms: int, easing: int) -> int:
+        """An int that follows `target`: when the target changes, the
+        returned value moves from where it is to the new target over
+        `duration_ms`, shaped by `easing`. For a progress bar that fills
+        smoothly, a tile that slides to its new place, a panel that opens:
+
+            shown = ui.animate_value(ui.make_id("bar"), percent * 10, 400)
+
+        Integers only: animate in the unit you paint in (pixels, permille).
+        First call, repaint requests and clean-up as for `animate_bool`."""
+        return self._anim_step(aid, target, duration_ms, easing, 0)
+
+    def animate_value(self, aid: int, target: int, duration_ms: int) -> int:
+        """`animate_value_eased` with the style's easing."""
+        return self._anim_step(aid, target, duration_ms, self.style.anim_easing, 0)
+
+    def anim_count(self) -> int:
+        """Animation entries held right now (one per id animated during
+        the last frame)."""
+        return len(self.anims) // _DUI_ANIM_STRIDE
+
+    def anim_moving(self, aid: int) -> bool:
+        """True while the animation `aid` has not reached its target."""
+        n = len(self.anims)
+        i = 0
+        while i < n:
+            if self.anims[i] == aid:
+                return self.anims[i + 4] > 0
+            i += _DUI_ANIM_STRIDE
+        return False
+
+    def _anim_sweep(self):
+        n = len(self.anims)
+        if self.anim_touched * _DUI_ANIM_STRIDE == n:
+            return
+        keep: list[int] = []
+        i = 0
+        while i < n:
+            if self.anims[i + 5] == self.frame_no:
+                j = 0
+                while j < _DUI_ANIM_STRIDE:
+                    keep.append(self.anims[i + j])
+                    j += 1
+            i += _DUI_ANIM_STRIDE
+        self.anims = keep
+        self.anim_cursor = 0
+
+    # ---------------------------------------------------------- overlay ---

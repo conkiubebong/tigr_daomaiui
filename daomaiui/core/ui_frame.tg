@@ -1,0 +1,272 @@
+# UiFrame: begin_frame / end_frame, the per-frame lifecycle.
+
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE
+from daomaiui.text.labels import dui_font_handle, dui_font_select
+from daomaiui.core.ui_constants import DUI_DIR_VERTICAL, _DUI_HIT_STRIDE, _DUI_LAY_STRIDE, _DUI_SEG_STRIDE, DUI_LAYER_CONTENT, DUI_LAYER_MODAL
+from daomaiui.core.ui_events import UiEvents
+
+
+class UiFrame(UiEvents):
+    def begin_frame(self, inp: UiInput):
+        assert not self.in_frame, "begin_frame called twice without end_frame"
+        self.in_frame = True
+        self.dt_ms = inp.time_ms - self.time_ms
+        if self.frame_no == 0:
+            self.dt_ms = 0
+        self.time_ms = inp.time_ms
+        self.screen_w = inp.screen_w
+        self.screen_h = inp.screen_h
+        self.scale_permille = inp.scale_permille
+        self.font = dui_font_select(self.style.font_id, self.style.font_pt, self.scale_permille)
+        if self.style.font_px > 0 and self.font >= 65536:
+            # [ONO-0403] body size given in points-as-pixels (the kit look)
+            bpx = self.px(self.style.font_px)
+            self.font = dui_font_handle(self.style.font_id, bpx)
+
+        # Last frame's hit rectangles become the reference for this frame's
+        # pointer events; start a fresh list for this frame.
+        ph: list[int] = []
+        self.prev_hits = ph
+        for v in self.hits:
+            self.prev_hits.append(v)
+        nh: list[int] = []
+        self.hits = nh
+        ki: list[int] = []
+        self.kind_ids = ki
+        ks: list[str] = []
+        self.kinds = ks
+        li: list[int] = []
+        self.label_ids = li
+        lbl: list[str] = []
+        self.labels = lbl
+        vi: list[int] = []
+        self.val_ids = vi
+        vk: list[str] = []
+        self.val_keys = vk
+        vv: list[str] = []
+        self.vals = vv
+        vt: list[bool] = []
+        self.val_text = vt
+        pk: list[int] = []
+        self.prev_hit_keys = pk
+        for v in self.hit_keys:
+            self.prev_hit_keys.append(v)
+        nk: list[int] = []
+        self.hit_keys = nk
+        po: list[int] = []
+        self.prev_hit_owners = po
+        for v in self.hit_owners:
+            self.prev_hit_owners.append(v)
+        no: list[int] = []
+        self.hit_owners = no
+        self._xf_frame()             # --- ONO-0444 ---
+        self.id_clashes = 0
+        self.lay_key = DUI_LAYER_CONTENT
+        self.lay_owner = 0
+        ls: list[int] = []
+        self.lay_stack = ls
+        sg: list[int] = []
+        self.segs = sg
+        self.segs.append(DUI_LAYER_CONTENT)
+        self.segs.append(0)
+        pp: list[int] = []
+        self.pops = pp
+        self.popup_seen = False
+        self.front_id = 0
+        self.dbl_id = 0
+
+        self.wheel_x = 0
+        self.wheel_y = 0
+        self.text_in = ""
+        self.key_activate = False
+        self.key_cancel = False
+        self.clicked_id = 0
+        self.modifiers = inp.modifiers
+        self.press_started = False
+        self._clear_keys()
+        sc: list[int] = []
+        self.scrolls = sc
+        wn: list[int] = []
+        self.wins = wn
+        self.next_w = 0
+        self.tip_seen = False
+        self.tip_show = False
+        self.popup_begun = False
+        self.popup_just_opened = False
+        self.cancel_open = False
+        self.escape_keep_next = 0
+        self.escape_local_id = 0
+        self.ev_repaint = False
+        self.press_id = 0
+        self.release_id = 0
+        self.drag_start_id = 0
+        self.drag_end_id = 0
+        self.drag_dx = 0
+        self.drag_dy = 0
+        self.sec_clicked_id = 0
+        self.mid_clicked_id = 0
+        self.active_seen = False
+        self.focus_prev_seen = self.focus_seen_id
+        self.focus_seen_id = 0
+        self.dis_depth = 0
+        dst: list[int] = []
+        self.dis_stack = dst
+        self.anim_touched = 0
+        self.anim_cursor = 0
+        self.grid_laid = 0
+        self.grid_open = False
+        self.grid_item_open = False
+        mseen: list[int] = []
+        self.modals_seen = mseen
+        mopen: list[int] = []
+        self.mods = mopen
+        self.band_show = False
+        evc: list[int] = []
+        self.events = evc
+        for v in inp.events:
+            self.events.append(v)
+        evt: list[str] = []
+        self.event_texts = evt
+        for s in inp.texts:
+            self.event_texts.append(s)
+        self._process_events(inp)
+        self._wheel_samples = inp.wheel_samples[:]
+        self.pointer_x = inp.pointer_x
+        self.pointer_y = inp.pointer_y
+        self.pointer_present = inp.pointer_present
+        self.pointer_down = (inp.buttons & (1 << DUI_BTN_PRIMARY)) != 0
+        self.btn_down = self.pointer_down
+        if (inp.buttons & (1 << DUI_BTN_SECONDARY)) == 0:
+            self.sec_active_id = 0
+        if (inp.buttons & (1 << DUI_BTN_MIDDLE)) == 0:
+            self.mid_active_id = 0
+        if not self.pointer_down:
+            self.active_id = 0
+            self.dragging = False
+        elif not self.dragging:
+            # A press becomes a drag once the pointer has left a small square
+            # around where it went down, and stays one until the release.
+            # (Normally found by `_on_move`; this covers a back end that
+            # moved the pointer without a move event.)
+            if self._past_drag_threshold(self.pointer_x, self.pointer_y):
+                self._drag_begin(self.pointer_x, self.pointer_y)
+        if self.dragging:
+            # Travel since the last frame of this drag (the first frame: since
+            # the press, so that the deltas add up to the total).
+            self.drag_dx = self.pointer_x - self.drag_last_x
+            self.drag_dy = self.pointer_y - self.drag_last_y
+            self.drag_tx = self.pointer_x - self.press_x
+            self.drag_ty = self.pointer_y - self.press_y
+            self.drag_last_x = self.pointer_x
+            self.drag_last_y = self.pointer_y
+        self.hot_id = 0
+        self.hot_key = DUI_LAYER_CONTENT
+        if self.pointer_present:
+            hi = self._hit_index(self.pointer_x, self.pointer_y)
+            if hi >= 0:
+                self.hot_id = self.prev_hits[hi]
+                # (bound first: `//` inside the index of a list field is a compiler
+                # ICE, see repros/ice_field_index_with_floordiv.tg)
+                slot = hi // _DUI_HIT_STRIDE
+                self.hot_key = self.prev_hit_keys[slot]
+
+        # Reset per-frame output and stacks; paint the background.
+        self.draw.clear()
+        self.draw.text_coverage_boost = self.style.text_coverage_boost
+        self.out.reset()
+        if self.ev_repaint:
+            self.out.request_repaint(0)
+        ids: list[int] = []
+        self.id_stack = ids
+        cl: list[int] = []
+        self.clips = cl
+        self.clip_x = 0
+        self.clip_y = 0
+        self.clip_w = self.screen_w
+        self.clip_h = self.screen_h
+        self.draw.clip(0, 0, self.screen_w, self.screen_h)
+        self.draw.rect(0, 0, self.screen_w, self.screen_h, self.style.col_window, 0)
+
+        m = self.px(self.style.margin_pt)
+        lay: list[int] = []
+        self.layouts = lay
+        self._push_layout(DUI_DIR_VERTICAL, m, m, self.screen_w - m)
+        self._reset_last(0, 0, 0, 0, 0)
+
+    def end_frame(self):
+        assert self.in_frame, "end_frame called without begin_frame"
+        assert len(self.layouts) == _DUI_LAY_STRIDE, "unbalanced begin_row/begin_column"
+        assert len(self.id_stack) == 0, "unbalanced push_id/pop_id"
+        assert len(self.clips) == 0, "unbalanced push_clip/pop_clip"
+        assert len(self.scrolls) == 0, "unbalanced begin_scroll/end_scroll"
+        assert len(self.wins) == 0, "unbalanced begin_window/end_window"
+        assert len(self.pops) == 0, "unbalanced begin_popup/end_popup"
+        assert len(self.lay_stack) == 0, "unbalanced layers (begin_overlay/end_overlay)"
+        assert len(self.dis_stack) == 0, "unbalanced begin_disabled/end_disabled"
+        assert len(self.mods) == 0, "unbalanced begin_modal/end_modal"
+        assert not self.grid_open, "unbalanced grid_begin/grid_end"
+        # The widget that owns the press was not submitted this frame (it
+        # disappeared, or its container did): the press is nobody's now, so
+        # the rest of the interface is not left without hover until the
+        # button goes up, and the release clicks nothing.
+        if self.active_id > 0 and not self.active_seen:
+            self.active_id = 0
+            self.dragging = False
+            self.out.request_repaint(0)
+        # A focused widget that was not submitted this frame loses focus.
+        if self.focus_id != 0 and self._find_hit(self.focus_id) < 0:
+            self.focus_id = 0
+        # So does one that an open modal now covers.
+        if self.focus_id != 0 and len(self.modals) > 0:
+            fi = self._find_hit(self.focus_id)
+            if fi >= 0:
+                slot = fi // _DUI_HIT_STRIDE
+                fk = self.hit_keys[slot]
+                if fk < DUI_LAYER_MODAL + len(self.modals) - 1:
+                    self.focus_id = 0
+                    self.out.request_repaint(0)
+        # An Escape that nothing used (no popup, no modal, no text field, no
+        # `take_cancel`) takes the keyboard focus away.
+        if self.cancel_open and self.focus_id != 0:
+            self.focus_id = 0
+            self.out.request_repaint(0)
+        # The text-edit state belongs to the focused field only.
+        if self.edit.owner != 0 and self.edit.owner != self.focus_id:
+            self.edit.blur()
+        # --- ONO-0446: a Tab claim lasts while its widget renews it ---
+        if not self.tab_keep_seen:
+            self.tab_keep_id = 0
+        self.tab_keep_seen = False
+        self.escape_keep_id = 0
+        if self.focus_id == self.escape_keep_next:
+            self.escape_keep_id = self.escape_keep_next
+        # A popup nobody submitted this frame is gone.
+        if self.popup_id != 0 and not self.popup_seen:
+            self.popup_id = 0
+        if not self.pointer_down:
+            self.popup_closed_id = 0
+        # So is a modal.
+        self._modals_sweep()
+        # Animations nobody asked about this frame are forgotten.
+        self._anim_sweep()
+        # The rubber band of `drag_select` goes on top of its own layer.
+        if self.band_show:
+            self._paint_band()
+        # Layers: bring windows and popups above the content submitted after
+        # them. A frame with only plain content has one segment and is left
+        # exactly as it was emitted.
+        if len(self.segs) > _DUI_SEG_STRIDE:
+            self._sort_layers()
+        # The tooltip is painted last so that it lies on top of everything.
+        if self.tip_show:
+            self._paint_tooltip()
+        if not self.tip_seen:
+            self.tip_id = 0
+        # Pointer events were resolved against last frame's rectangles. If the
+        # layout changed, run one more frame so hover matches what is shown.
+        if self.frame_no == 0 or self._hits_changed():
+            self.out.request_repaint(0)
+        wp = self.hot_id != 0 or self.active_id > 0 or self.sec_active_id > 0 or self.mid_active_id > 0
+        self.out.set_wants(wp, self.focus_id != 0)
+        self.frame_no += 1
+        self.in_frame = False

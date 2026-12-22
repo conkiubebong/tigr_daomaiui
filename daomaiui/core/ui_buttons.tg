@@ -1,0 +1,291 @@
+# UiButtons: buttons, check boxes, radios, selectables, separators and collapsing headers.
+
+from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height
+from daomaiui.core.ui_constants import DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, DUI_MEM_OPEN
+from daomaiui.core.ui_text import UiText
+
+
+class UiButtons(UiText):
+    def selectable(self, label: str, selected: bool) -> bool:
+        """A row of text that can be clicked, as wide as the layout allows:
+        the item of a list, a combo or a menu. Drawn highlighted while
+        `selected`. Returns True on the frame it is clicked. Consecutive
+        selectables in a vertical layout touch (no spacing between rows)."""
+        wid = self.make_id(label)
+        text = dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        pad = self.px(self.style.pad_x_pt)
+        h = self._row_height()
+        if self.style.kit_look:
+            h = self.px(self.style.menu_row_h_pt)
+        w = tw + 2 * pad
+        aw = self.available_width()
+        if aw > w:
+            w = aw
+        self.allocate(w, h)
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            self.layouts[b + 4] = self.layouts[b + 4] - self.px(self.style.spacing_pt)
+        self.interact(wid, self.ax, self.ay, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK, "selectable")
+        self.inspect_bool(wid, "selected", selected)
+        x = self.last.x
+        y = self.last.y
+        if self.style.kit_look:
+            # [ONO-0403] menu-row look: rounded tint on hover, accent text
+            rt = self.px(self.style.radius_tile_pt) * 256
+            ink = self.style.col_text
+            if selected:
+                self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rt, self.style.col_select)
+            if self.last.pressed:
+                self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rt, self.style.col_widget)
+                ink = self.style.col_accent
+            elif self.last.hovered:
+                self.paint_rrect(x * 256, y * 256, w * 256, h * 256, rt, self.style.col_menu_hover)
+                ink = self.style.col_accent
+            self.draw.text(x + pad, y + (h - th) // 2, tw, th, ink, text, self.font)
+            return self.last.clicked
+        if selected:
+            self.draw.rect(x, y, w, h, self.style.col_select, 0)
+        if self.last.pressed:
+            self.draw.rect(x, y, w, h, self.style.col_widget_active, 0)
+        elif self.last.hovered:
+            self.draw.rect(x, y, w, h, self.style.col_widget_hover, 0)
+        self.draw.text(x + pad, y + (h - th) // 2, tw, th, self.style.col_text, text, self.font)
+        return self.last.clicked
+
+    def button(self, label: str) -> bool:
+        """A push button. Returns True on the frame it is clicked; details
+        are in `self.last`."""
+        pad_x = self.px(self.style.pad_x_pt)
+        pad_y = self.px(self.style.pad_y_pt)
+        return self._button_impl(label, pad_x, pad_y, True)
+
+    def small_button(self, label: str) -> bool:
+        """A button with tight padding, for toolbars and table rows."""
+        pad_x = self.px(self.style.pad_x_pt) // 2
+        pad_y = self.px(self.style.pad_y_pt) // 3
+        return self._button_impl(label, pad_x, pad_y, True)
+
+    def text_button(self, label: str) -> bool:
+        """A button with no frame: accent-coloured text, underlined while
+        hovered (a link). Returns True on the frame it is clicked."""
+        pad_y = self.px(self.style.pad_y_pt) // 3
+        return self._button_impl(label, 0, pad_y, False)
+
+    def _button_impl(self, label: str, pad_x: int, pad_y: int, framed: bool) -> bool:
+        wid = self.make_id(label)
+        text = dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        w = tw + 2 * pad_x
+        h = th + 2 * pad_y
+        ink_btn = self.style.col_text
+        if self.style.kit_look and framed:
+            # [ONO-0403] kit look: control height, accent text on the tint
+            ink_btn = self.style.col_accent
+            if pad_y == self.px(self.style.pad_y_pt):
+                ch = self.px(self.style.control_h_pt)
+                if ch > h:
+                    h = ch
+        self.allocate(w, h)
+        self.interact(wid, self.ax, self.ay, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "button")
+        x = self.last.x
+        y = self.last.y
+        if framed:
+            fill = self.style.col_widget
+            if self.last.pressed:
+                fill = self.style.col_widget_active
+            elif self.last.hovered:
+                fill = self.style.col_widget_hover
+            # (bound first: a call inside the arguments of `self.draw.<m>(...)` is a
+            # compiler ICE today, see repros/ice_field_method_with_call_arg.tg)
+            r = self.px(self.style.radius_pt)
+            self.draw.rect(x, y, w, h, fill, r)
+            self.draw.text(x + (w - tw) // 2, y + (h - th) // 2, tw, th, ink_btn, text, self.font)
+        else:
+            ink = self.style.col_accent
+            if self.last.pressed:
+                ink = self.style.col_text
+            self.draw.text(x, y + pad_y, tw, th, ink, text, self.font)
+            if self.last.hovered:
+                t = self.px(1)
+                if t < 1:
+                    t = 1
+                self.draw.rect(x, y + pad_y + th, tw, t, ink, 0)
+        self._focus_ring()
+        return self.last.clicked
+
+    def checkbox(self, label: str, checked: bool) -> bool:
+        """A check box with a text label. Pass the current value, store the
+        returned one: `opt = ui.checkbox("Option", opt)`. `self.last.changed`
+        is True on the frame the value flipped."""
+        wid = self.make_id(label)
+        text = dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        box = self._row_height()
+        gap = self.px(self.style.spacing_pt)
+        w = box + gap + tw
+        kb = self.px(self.style.check_pt)
+        if self.style.kit_look:
+            w = kb + gap + tw
+        self.allocate(w, box)
+        self.interact(wid, self.ax, self.ay, w, box, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "checkbox")
+        self.inspect_bool(wid, "checked", checked)
+        value = checked
+        if self.last.clicked:
+            value = not checked
+        self.last.set_changed(value != checked)
+        if self.style.kit_look:
+            st = 0
+            if value:
+                st = 2
+            hv = self.last.hovered or self.last.pressed
+            kx = self.last.x
+            ky = self.last.y + (box - kb) // 2
+            self.paint_check(kx, ky, kb, st, hv)
+            self.draw.text(kx + kb + gap, self.last.y + (box - th) // 2, tw, th, self.style.col_text, text, self.font)
+            self._focus_ring()
+            return value
+        fill = self.style.col_widget
+        if self.last.pressed:
+            fill = self.style.col_widget_active
+        elif self.last.hovered:
+            fill = self.style.col_widget_hover
+        x = self.last.x
+        y = self.last.y
+        r = self.px(self.style.radius_pt)
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        self.draw.rect(x, y, box, box, fill, r)
+        self.draw.rect_stroke(x, y, box, box, self.style.col_border, r, bw)
+        if value:
+            # Check mark: two strokes inside the box.
+            t = box // 8
+            if t < 1:
+                t = 1
+            q = box // 4
+            self.draw.line(x + q, y + box // 2, x + box // 2 - t, y + box - q - t, self.style.col_accent, 2 * t)
+            self.draw.line(x + box // 2 - t, y + box - q - t, x + box - q, y + q, self.style.col_accent, 2 * t)
+        self.draw.text(x + box + gap, y + (box - th) // 2, tw, th, self.style.col_text, text, self.font)
+        self._focus_ring()
+        return value
+
+    def separator(self):
+        """A thin rule across the current layout (vertical layout: a
+        horizontal line over the available width; row: a vertical line)."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        t = self.px(self.style.border_pt)
+        if t < 1:
+            t = 1
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            w = self.available_width()
+            self.allocate(w, t)
+        else:
+            self.allocate(t, self._row_height())
+        self._reset_last(0, self.ax, self.ay, self.aw, self.ah)
+        sc = self.style.col_border
+        if self.style.kit_look:
+            sc = self.style.col_line
+        self.draw.rect(self.ax, self.ay, self.aw, self.ah, sc, 0)
+
+    def collapsing(self, label: str) -> bool:
+        """A header that opens and closes. Returns True while open; the
+        open/closed state is retained by the toolkit under the widget id:
+
+            if ui.collapsing("Advanced"):
+                ui.label("...")"""
+        wid = self.make_id(label)
+        is_open = self.mem_get(wid, DUI_MEM_OPEN, 0) != 0
+        text = "+ " + dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        w = tw + 2 * self.px(self.style.pad_x_pt)
+        h = self._row_height()
+        self.allocate(w, h)
+        self.interact(wid, self.ax, self.ay, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "collapsing")
+        self.inspect_bool(wid, "expanded", is_open)
+        self.last.set_changed(self.last.clicked)
+        if self.last.clicked:
+            is_open = not is_open
+            if is_open:
+                self.mem_set(wid, DUI_MEM_OPEN, 1)
+            else:
+                self.mem_set(wid, DUI_MEM_OPEN, 0)
+            # The content below appears / disappears: paint again.
+            self.out.request_repaint(0)
+        if is_open:
+            text = "- " + dui_label_text(label)
+        fill = self.style.col_window
+        if self.last.pressed:
+            fill = self.style.col_widget_active
+        elif self.last.hovered:
+            fill = self.style.col_widget_hover
+        r = self.px(self.style.radius_pt)
+        pad = self.px(self.style.pad_x_pt)
+        self.draw.rect(self.last.x, self.last.y, w, h, fill, r)
+        self.draw.text(self.last.x + pad, self.last.y + (h - th) // 2, tw, th, self.style.col_text, text, self.font)
+        self._focus_ring()
+        return is_open
+
+    def radio(self, label: str, current: int, value: int) -> int:
+        """A radio button standing for `value` in a group that shares one int:
+
+            mode = ui.radio("Small", mode, 0)
+            mode = ui.radio("Large", mode, 1)
+
+        Drawn selected when `current == value`. Returns `value` on the frame
+        it is clicked, else `current`; `self.last.changed` says which."""
+        wid = self.make_id(label)
+        text = dui_label_text(label)
+        tw = dui_text_width(text, self.font)
+        th = dui_text_height(self.font)
+        box = self._row_height()
+        gap = self.px(self.style.spacing_pt)
+        w = box + gap + tw
+        kb = self.px(self.style.check_pt)
+        if self.style.kit_look:
+            w = kb + gap + tw
+        self.allocate(w, box)
+        self.interact(wid, self.ax, self.ay, w, box, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "radio")
+        self.inspect_bool(wid, "checked", current == value)
+        result = current
+        if self.last.clicked:
+            result = value
+        self.last.set_changed(result != current)
+        if result != current:
+            # The radios of the group submitted before this one were painted
+            # with the old value: paint again.
+            self.out.request_repaint(0)
+        if self.style.kit_look:
+            hv = self.last.hovered or self.last.pressed
+            kx = self.last.x
+            ky = self.last.y + (box - kb) // 2
+            sel = result == value
+            self.paint_radio(kx, ky, kb, sel, hv)
+            self.draw.text(kx + kb + gap, self.last.y + (box - th) // 2, tw, th, self.style.col_text, text, self.font)
+            self._focus_ring()
+            return result
+        fill = self.style.col_widget
+        if self.last.pressed:
+            fill = self.style.col_widget_active
+        elif self.last.hovered:
+            fill = self.style.col_widget_hover
+        x = self.last.x
+        y = self.last.y
+        bw = self.px(self.style.border_pt)
+        if bw < 1:
+            bw = 1
+        d = box - 2 * (box // 8)
+        o = (box - d) // 2
+        self.draw.rect(x + o, y + o, d, d, fill, d // 2)
+        self.draw.rect_stroke(x + o, y + o, d, d, self.style.col_border, d // 2, bw)
+        if result == value:
+            q = box // 3
+            dd = box - 2 * q
+            self.draw.rect(x + q, y + q, dd, dd, self.style.col_accent, dd // 2)
+        self.draw.text(x + box + gap, y + (box - th) // 2, tw, th, self.style.col_text, text, self.font)
+        self._focus_ring()
+        return result

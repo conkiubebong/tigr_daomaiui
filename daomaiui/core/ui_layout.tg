@@ -1,0 +1,314 @@
+# UiLayout: rows, columns, spacing, clipping, groups and layers.
+
+from daomaiui.text.labels import dui_text_height
+from daomaiui.core.ui_constants import DUI_DIR_VERTICAL, DUI_DIR_HORIZONTAL, DUI_DIR_WRAP, _DUI_LAY_STRIDE, DUI_LAYER_OVERLAY, DUI_MEM_CONTENT_H
+from daomaiui.core.ui_interact import UiInteract
+
+
+class UiLayout(UiInteract):
+    def _push_layout(self, direction: int, x: int, y: int, bound_r: int):
+        self.layouts.append(direction)
+        self.layouts.append(x)
+        self.layouts.append(y)
+        self.layouts.append(x)
+        self.layouts.append(y)
+        self.layouts.append(x)
+        self.layouts.append(y)
+        self.layouts.append(bound_r)
+
+    def _row_height(self) -> int:
+        h = dui_text_height(self.font) + 2 * self.px(self.style.pad_y_pt)
+        if self.style.kit_look:
+            # [ONO-0403] the kit look's controls are `control_h_pt` high
+            c = self.px(self.style.control_h_pt)
+            if c > h:
+                return c
+        return h
+
+    def allocate(self, w: int, h: int):
+        """Reserve a w x h pixel rectangle at the layout cursor and advance
+        it. The rectangle is left in `ax, ay, aw, ah`."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        sp = self.px(self.style.spacing_pt)
+        cx = self.layouts[b + 3]
+        cy = self.layouts[b + 4]
+        x = cx
+        y = cy
+        # --- ONO-0448: a wrapped row moves to its next line when w does not fit ---
+        if self.layouts[b] == DUI_DIR_WRAP and cx > self.layouts[b + 1] and cx + w > self.layouts[b + 7]:
+            x = self.layouts[b + 1]
+            cx = x
+            cy = self.layouts[b + 6] + sp
+            y = cy
+            self.layouts[b + 4] = cy
+        # --- end ONO-0448 ---
+        bottom = cy + h
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            self.layouts[b + 4] = cy + h + sp
+        else:
+            rh = self._row_height()
+            if h < rh:
+                y = cy + (rh - h) // 2
+                bottom = cy + rh
+            self.layouts[b + 3] = cx + w + sp
+        if x + w > self.layouts[b + 5]:
+            self.layouts[b + 5] = x + w
+        if bottom > self.layouts[b + 6]:
+            self.layouts[b + 6] = bottom
+        self.ax = x
+        self.ay = y
+        self.aw = w
+        self.ah = h
+
+    def _begin_layout(self, direction: int):
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        self._push_layout(direction, self.layouts[b + 3], self.layouts[b + 4], self.layouts[b + 7])
+
+    def _end_layout(self):
+        assert len(self.layouts) > _DUI_LAY_STRIDE, "end_row/end_column without begin"
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        w = self.layouts[b + 5] - self.layouts[b + 1]
+        h = self.layouts[b + 6] - self.layouts[b + 2]
+        i = 0
+        while i < _DUI_LAY_STRIDE:
+            self.layouts.pop()
+            i += 1
+        # The child started at the parent's cursor; account for its extent.
+        pb = len(self.layouts) - _DUI_LAY_STRIDE
+        sp = self.px(self.style.spacing_pt)
+        cx = self.layouts[pb + 3]
+        cy = self.layouts[pb + 4]
+        if self.layouts[pb] == DUI_DIR_VERTICAL:
+            self.layouts[pb + 4] = cy + h + sp
+        else:
+            self.layouts[pb + 3] = cx + w + sp
+        if cx + w > self.layouts[pb + 5]:
+            self.layouts[pb + 5] = cx + w
+        if cy + h > self.layouts[pb + 6]:
+            self.layouts[pb + 6] = cy + h
+        self.ax = cx
+        self.ay = cy
+        self.aw = w
+        self.ah = h
+
+    def begin_row(self):
+        """Following widgets are placed left to right until `end_row`."""
+        self._begin_layout(DUI_DIR_HORIZONTAL)
+
+    def end_row(self):
+        self._end_layout()
+
+    def begin_column(self):
+        """Following widgets are placed top to bottom until `end_column`."""
+        self._begin_layout(DUI_DIR_VERTICAL)
+
+    def end_column(self):
+        self._end_layout()
+
+    # --- ONO-0448: wrapped rows, layouts placed by containers, layers, string store ---
+    def begin_row_wrapped(self):
+        """A row that starts a new line whenever the next widget does not
+        fit in the width left (under the lowest widget of the line so far).
+        A widget wider than the whole row gets a line of its own. Close with
+        `end_row`. (dui_containers.tg: `dct_flow_begin`.)"""
+        self._begin_layout(DUI_DIR_WRAP)
+
+    def wrap_fit(self, w: int):
+        """In a wrapped row: start the next line now unless `w` more pixels
+        fit on this one. For an item made of several widgets (a column),
+        whose width is known only from last frame."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        if self.layouts[b] != DUI_DIR_WRAP:
+            return
+        cx = self.layouts[b + 3]
+        if cx > self.layouts[b + 1] and cx + w > self.layouts[b + 7]:
+            sp = self.px(self.style.spacing_pt)
+            self.layouts[b + 3] = self.layouts[b + 1]
+            self.layouts[b + 4] = self.layouts[b + 6] + sp
+
+    def push_layout_at(self, direction: int, x: int, y: int, bound_r: int):
+        """Open a layout (`DUI_DIR_*`) at the pixel position (x, y) whose
+        widgets may reach `bound_r`, without reserving anything in the
+        current layout: for containers that place their regions themselves
+        (grid cells, splitter panes, tab pages). Close with
+        `pop_layout_measure`."""
+        self._push_layout(direction, x, y, bound_r)
+
+    def pop_layout_measure(self):
+        """Close the layout of `push_layout_at`; the one under it does not
+        move. Leaves its origin in `ax, ay` and the extent of what was laid
+        out in it in `aw, ah` (pixels)."""
+        assert len(self.layouts) > _DUI_LAY_STRIDE, "pop_layout_measure without push_layout_at"
+        lb = len(self.layouts) - _DUI_LAY_STRIDE
+        x0 = self.layouts[lb + 1]
+        y0 = self.layouts[lb + 2]
+        w = self.layouts[lb + 5] - x0
+        h = self.layouts[lb + 6] - y0
+        self._pop_layout_raw()
+        self.ax = x0
+        self.ay = y0
+        self.aw = w
+        self.ah = h
+
+    def begin_layer(self, key: int, owner: int):
+        """Emit into layer `key` (`DUI_LAYER_*` plus an offset) on behalf of
+        `owner` (an id; presses on it count as presses on that owner, so a
+        sub-menu with the open popup's id as owner does not close it). The
+        clip is the whole surface until `end_layer`."""
+        self._layer_begin(key, owner)
+
+    def end_layer(self):
+        self._layer_end()
+
+    def add_space(self, pt: int):
+        """Extra gap along the current layout direction."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        d = self.px(pt)
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            self.layouts[b + 4] = self.layouts[b + 4] + d
+        else:
+            self.layouts[b + 3] = self.layouts[b + 3] + d
+
+    def available_width(self) -> int:
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        w = self.layouts[b + 7] - self.layouts[b + 3]
+        if w < 0:
+            return 0
+        return w
+
+    def spacing(self):
+        """One more standard gap (`style.spacing_pt`) along the layout."""
+        self.add_space(self.style.spacing_pt)
+
+    def indent_by(self, pt: int):
+        """Shift the left edge of the current vertical layout by `pt` points
+        (negative: back). Applies to the widgets that follow, until the
+        layout ends or the opposite call."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        d = self.px(pt)
+        if pt < 0:
+            d = 0 - self.px(0 - pt)
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            self.layouts[b + 3] = self.layouts[b + 3] + d
+
+    def indent(self):
+        """Indent the following widgets by one step (`style.indent_pt`)."""
+        self.indent_by(self.style.indent_pt)
+
+    def unindent(self):
+        """Undo one `indent()`."""
+        self.indent_by(0 - self.style.indent_pt)
+
+    def set_next_width(self, pt: int):
+        """Width, in points, of the next sizable widget (`text_edit` field,
+        `slider` track, `progress` bar) instead of the style default."""
+        self.next_w = self.px(pt)
+
+    def set_next_width_fill(self):
+        """The next sizable widget takes all the width left in the layout."""
+        self.next_w = self.available_width()
+
+    def _take_w(self, default_px: int) -> int:
+        w = default_px
+        if self.next_w > 0:
+            w = self.next_w
+        self.next_w = 0
+        return w
+
+    def _pop_layout_raw(self):
+        """Drop the top layout without advancing its parent (containers that
+        reserved their own rectangle beforehand)."""
+        i = 0
+        while i < _DUI_LAY_STRIDE:
+            self.layouts.pop()
+            i += 1
+
+    def begin_overlay(self):
+        """Start painting above everything except the tooltip: windows,
+        modals and popups included. For what follows the pointer or floats
+        over the interface: a drag ghost, a count pill, touch dots, a
+        magnifier.
+
+            ui.begin_overlay()
+            ui.draw.rect(ui.pointer_x + 12, ui.pointer_y + 12, 40, 20, col, 4)
+            ui.end_overlay()
+
+        The clip is the whole surface until `end_overlay`. Paint with
+        `ui.draw`; widgets submitted here are on the overlay layer too."""
+        self._layer_begin(DUI_LAYER_OVERLAY, 0)
+
+    def end_overlay(self):
+        self._layer_end()
+
+    # ------------------------------------------------------ drag select ---
+
+    def take_width(self, default_px: int) -> int:
+        """The width given by `set_next_width` / `set_next_width_fill` for
+        this widget (and forget it), else `default_px`. For custom widgets."""
+        return self._take_w(default_px)
+
+    def add_space_px(self, d: int):
+        """`add_space` in pixels (may be negative)."""
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        if self.layouts[b] == DUI_DIR_VERTICAL:
+            self.layouts[b + 4] = self.layouts[b + 4] + d
+        else:
+            self.layouts[b + 3] = self.layouts[b + 3] + d
+
+    def begin_group(self, label: str, w: int, pad: int) -> int:
+        """[ONO-0403] Start a container `w` pixels wide (0: the width left in
+        the layout) at the layout cursor, whose content is laid out
+        vertically `pad` pixels inside it. Its rectangle, with the height
+        measured last frame, is in `cont_x / cont_y / cont_w / cont_h`
+        right after this call: paint the background then (it lies under
+        the content). Close with `end_group`, which advances the parent
+        layout by the real size and asks for one more frame when it
+        changed. Returns the group's id. (dui_kit's card is one.)"""
+        wid = self.make_id(label)
+        if w <= 0:
+            w = self.available_width()
+        b = len(self.layouts) - _DUI_LAY_STRIDE
+        x = self.layouts[b + 3]
+        y = self.layouts[b + 4]
+        h = self.mem_get(wid, DUI_MEM_CONTENT_H, 0) + 2 * pad
+        self.cont_x = x
+        self.cont_y = y
+        self.cont_w = w
+        self.cont_h = h
+        self.lay_stack.append(wid)
+        self.lay_stack.append(pad)
+        self.lay_stack.append(-7)
+        self._push_layout(DUI_DIR_VERTICAL, x + pad, y + pad, x + w - pad)
+        return wid
+
+    def end_group(self):
+        """Close `begin_group`. `self.last` becomes the group's rectangle."""
+        assert len(self.lay_stack) >= 3, "end_group without begin_group"
+        mark = self.lay_stack.pop()
+        assert mark == -7, "end_group does not match begin_group"
+        pad = self.lay_stack.pop()
+        wid = self.lay_stack.pop()
+        lb = len(self.layouts) - _DUI_LAY_STRIDE
+        x = self.layouts[lb + 1] - pad
+        y = self.layouts[lb + 2] - pad
+        w = self.layouts[lb + 7] - x + pad
+        ch = self.layouts[lb + 6] - self.layouts[lb + 2]
+        self._pop_layout_raw()
+        h = ch + 2 * pad
+        self.allocate(w, h)
+        old = self.mem_get(wid, DUI_MEM_CONTENT_H, -1)
+        if old != ch:
+            self.mem_set(wid, DUI_MEM_CONTENT_H, ch)
+            self.out.request_repaint(0)
+        self._reset_last(wid, x, y, w, h)
+
+    def begin_at(self, x: int, y: int, w: int):
+        """Lay out the following widgets in a vertical layout whose top-left
+        corner is (x, y) PIXELS and whose width is `w`, without taking any
+        room in the current layout. Close with `end_at`."""
+        self._push_layout(DUI_DIR_VERTICAL, x, y, x + w)
+
+    def end_at(self):
+        """Close `begin_at` (the parent layout does not move)."""
+        assert len(self.layouts) > _DUI_LAY_STRIDE, "end_at without begin_at"
+        self._pop_layout_raw()

@@ -1,0 +1,520 @@
+# UiState: every field of the Ui context and its constructor.
+# The Ui methods live in the layer files that extend this class one after the other (see context.py's chain).
+
+from daomaiui.core.types import UiDrawList, UiOutput, UiResponse
+from daomaiui.theme.style import UiStyle
+from daomaiui.text.edit_buffer import UiTextEdit
+
+
+class UiState:
+    # Public sub-objects.
+    style: UiStyle
+    draw: UiDrawList         # this frame's paint output
+    out: UiOutput            # this frame's platform requests
+    last: UiResponse         # response of the most recent widget
+
+    # Frame facts (copied from UiInput).
+    frame_no: int
+    in_frame: bool
+    time_ms: int
+    dt_ms: int
+    screen_w: int
+    screen_h: int
+    scale_permille: int
+    font: int                # font handle used for widget text this frame
+
+    # Pointer / keyboard state for this frame.
+    pointer_x: int
+    pointer_y: int
+    pointer_present: bool
+    pointer_down: bool       # primary button
+    wheel_x: int
+    wheel_y: int
+    _wheel_samples: list[int]
+    text_in: str             # text committed this frame (for text fields)
+    key_activate: bool       # Enter / Space went down this frame
+    key_cancel: bool         # Escape went down this frame
+    modifiers: int           # DUI_MOD_* bits at the end of the batch
+    press_started: bool      # the primary button went down this frame ...
+    press_x: int             # ... at this position
+    press_y: int
+    # Key-down and text events of this frame, in order, for the focused widget
+    # (records of _DUI_KEY_STRIDE ints; cleared when focus moves within the
+    # batch, so they always belong to the widget focused at the end of it).
+    key_ev: list[int]
+    key_strs: list[str]
+
+    # Retained interaction state, keyed by widget id.
+    hot_id: int              # widget under the pointer
+    active_id: int           # widget that owns the current press
+    focus_id: int            # widget with keyboard focus
+    clicked_id: int          # widget whose click completed this frame
+
+    # Hit rectangles: this frame's (being built) and last frame's (used to
+    # resolve pointer events before any widget code runs).
+    hits: list[int]
+    prev_hits: list[int]
+    id_clashes: int          # widgets that reused an id this frame (a bug)
+    # --- debug inspector (daomaiui.debug): nothing below is recorded unless `inspect` is on ---
+    inspect: bool
+    kind_ids: list[int]      # widgets of this frame and their kind, parallel
+    kinds: list[str]
+    label_ids: list[int]     # ids made from a label this frame, parallel
+    labels: list[str]
+    val_ids: list[int]       # widget state: id, key, value, "value is text", parallel
+    val_keys: list[str]
+    vals: list[str]
+    val_text: list[bool]
+    # --- ONO-0444: transform stack (xform_push / xform_pop; DESIGN.md 3.13) ---
+    xf_depth: int            # open transforms (0 inside a layer begun under one)
+    xf_slot: int             # slot of the transform in force, 0 = none; stored in
+                             #   the high bits of every hit rectangle's sense
+    xf_m: list[int]          # matrix in force and its inverse (12 ints)
+    xf_inv: list[int]        # this frame's slots: the inverse matrix, 6 ints each
+    xf_prev: list[int]       # last frame's slots (what pointer events are mapped through)
+    xf_stack: list[int]      # saved state, 21 ints per open transform / suspended layer
+    xf_lay: list[int]        # per open layer: 1 = it suspended a transform
+    xf_off: int              # offset in draw.ext of the XFORM block in force
+    xf_bx: int               # device clip where the outermost transform began
+    xf_by: int
+    xf_bw: int
+    xf_bh: int
+    xf_px: int               # the pointer in device pixels (pointer_x/y are
+    xf_py: int               #   local inside a transform)
+    # --- end ONO-0444 ---
+
+    id_stack: list[int]
+    layouts: list[int]
+    clips: list[int]
+    clip_x: int
+    clip_y: int
+    clip_w: int
+    clip_h: int
+
+    # Allocation result of the most recent `allocate`.
+    ax: int
+    ay: int
+    aw: int
+    ah: int
+
+    # Generic retained store: parallel lists (id, key) -> value.
+    mem_ids: list[int]
+    mem_keys: list[int]
+    mem_vals: list[int]
+
+    # Text editing: state of the focused text field (edit.owner = its id).
+    edit: UiTextEdit
+    edit_t0: int             # time of the last caret move (blink phase)
+
+    # Drag bookkeeping of the widget that owns the press (one at a time).
+    drag_ref_x: int
+    drag_ref_y: int
+    drag_grab: int
+
+    scrolls: list[int]       # open scroll areas (begin_scroll .. end_scroll)
+    wins: list[int]          # open windows (begin_window .. end_window)
+    next_w: int              # width for the next sizable widget, pixels; 0 = default
+
+    # Tooltip: which widget is being hovered and since when; what to paint
+    # on top at the end of the frame.
+    tip_id: int
+    tip_t0: int
+    tip_seen: bool
+    tip_show: bool
+    tip_text: str
+    tip_x: int
+    tip_y: int
+
+    # --- ONO-0477: the style sheet paints these parts instead of the core ---
+    # (dui_ui cannot call dui_css: the wrappers in dui_sheet / dui_views set
+    # these around the core call and paint the parts themselves.)
+    skin_bars: bool          # scroll bars are recorded in `bar_log`, not painted
+    bar_log: list[int]       # per bar: id, horizontal, tx, ty, tw, th, thumb pos, thumb len, state (1 hover, 2 pressed)
+    skin_popup: bool         # `_popup_begin` paints no panel (the caller paints it)
+    skin_pad: int            # with skin_popup: the panel's padding in pixels (-1: the core's)
+    # --- end ONO-0477 ---
+
+    # Layers: the layer being emitted into, the layers it is nested in, the
+    # draw-list segments of this frame, and the layer key / owner (window or
+    # popup id, 0 for plain content) of every hit rectangle, parallel to
+    # `hits` and `prev_hits` (one entry per rectangle).
+    lay_key: int
+    lay_owner: int
+    lay_stack: list[int]
+    segs: list[int]
+    hit_keys: list[int]
+    hit_owners: list[int]
+    prev_hit_keys: list[int]
+    prev_hit_owners: list[int]
+    hot_key: int             # layer of what is under the pointer (0 when nothing is)
+    z_next: int              # next free place in the window stacking order
+    front_id: int            # window pressed this frame: it comes to the front
+
+    # Popup (one open at a time): its id, the rectangle it is anchored to,
+    # its least width; the popup a press outside just closed (so the click
+    # that follows on its own button does not reopen it).
+    popup_id: int
+    popup_ax: int
+    popup_ay: int
+    popup_aw: int
+    popup_ah: int
+    popup_min_w: int
+    popup_menu: bool         # opened by `begin_menu` (hovering another menu switches to it)
+    popup_seen: bool         # the open popup was submitted this frame
+    popup_closed_id: int
+    popup_fresh: bool        # consumed on the first submission after opening
+    popup_just_opened: bool  # true on the first submitted frame
+    pops: list[int]          # popups being submitted (begin_popup .. end_popup)
+
+    # Gestures.
+    dragging: bool           # the current press has moved past style.drag_threshold_pt
+    dbl_id: int              # widget double-clicked by a press of this frame
+    last_press_ok: bool      # the fields below describe a press a double click can follow
+    last_press_t: int
+    last_press_x: int
+    last_press_y: int
+    last_press_id: int
+    edit_word: bool          # the text field's current press began as a double click
+
+    # ---- [ONO-0401] interaction layer ----
+    # This frame's raw event batch, copied from `UiInput` (records of
+    # DUI_EV_STRIDE ints; text events index `event_texts`). For application
+    # code that needs key up / auto-repeat / every button, whatever has focus.
+    events: list[int]
+    event_texts: list[str]
+    cancel_open: bool        # Escape went down this frame and nothing has used it yet (`take_cancel`)
+    escape_keep_id: int     # focused widget that claimed unmodified Escape last frame
+    escape_keep_next: int   # claim renewed during this frame, validated at end_frame
+    escape_local_id: int    # the recipient of this frame's routed Escape
+    ev_repaint: bool         # an event changed something painted (a popup closed): ask for a frame
+
+    # Primary press bookkeeping beyond `active_id`.
+    btn_down: bool           # primary button state while the event batch is being processed
+    active_sense: int        # sense flags of the widget that owns the press
+    active_seen: bool        # the owner of the press was submitted this frame
+    under_drag_id: int       # DRAG_THROUGH widget under the press, below its owner (0 = none)
+    under_drag_sense: int
+    press_id: int            # widget on which a primary press began this frame
+    release_id: int          # widget whose primary press ended this frame
+    drag_start_id: int       # widget whose press became a drag this frame
+    drag_end_id: int         # widget whose drag ended this frame
+    drag_last_x: int         # pointer position up to which drag deltas have been reported
+    drag_last_y: int
+    drag_dx: int             # the running drag: delta of this frame and total since the press
+    drag_dy: int
+    drag_tx: int
+    drag_ty: int
+    dend_dx: int             # the drag that ended this frame: last delta and total
+    dend_dy: int
+    dend_tx: int
+    dend_ty: int
+
+    # Secondary (right) and middle buttons: who owns the press, whose click
+    # completed this frame, and where (for context menus).
+    sec_active_id: int
+    mid_active_id: int
+    sec_clicked_id: int
+    mid_clicked_id: int
+    sec_x: int
+    sec_y: int
+
+    # Keyboard focus as widgets saw it (for gained_focus / lost_focus).
+    focus_seen_id: int       # widget that reported `focused` this frame
+    focus_prev_seen: int     # ... and on the previous frame
+
+    # Disabled scopes (`begin_disabled` .. `end_disabled`).
+    dis_depth: int           # > 0: inside a disabled scope
+    dis_stack: list[int]     # per open scope: 1 if it raised dis_depth, draw offset to fade from (-1: none)
+
+    # Animations (`animate_bool`, `animate_value`): records of
+    # _DUI_ANIM_STRIDE ints. An entry lives as long as its id is animated
+    # every frame; `end_frame` drops the ones not used in the frame.
+    anims: list[int]
+    anim_cursor: int         # where the next lookup starts (calls repeat in the same order)
+    anim_touched: int        # entries used this frame
+
+    # Modals (`open_modal`, `begin_modal`): ids of the open ones, bottom to
+    # top; the ones submitted this frame; the ones being submitted.
+    modals: list[int]
+    modals_seen: list[int]
+    mods: list[int]
+
+    # Rubber band of `drag_select`: the rectangle, valid while it returns
+    # True; its anchor relative to the area; what to paint in `end_frame`.
+    sel_x: int
+    sel_y: int
+    sel_w: int
+    sel_h: int
+    sel_ax: int
+    sel_ay: int
+    band_show: bool
+    band_key: int
+    band_cx: int
+    band_cy: int
+    band_cw: int
+    band_ch: int
+    popup_begun: bool        # the open popup has been submitted this frame (a second begin is refused)
+
+    # [ONO-0403] Rectangle (pixels) of the panel opened by the latest
+    # `begin_modal` / `begin_popup` / `begin_context_menu` that returned
+    # True, for chrome painted over it (dui_kit's dialog header).
+    cont_x: int
+    cont_y: int
+    cont_w: int
+    cont_h: int
+
+    # [ONO-0407] Virtualized grid / list (`grid_begin` .. `grid_end`): the
+    # index range to submit this frame and the grid's geometry (pixels).
+    grid_first: int          # first index to lay out (visible rows plus overscan)
+    grid_last: int           # one past the last
+    grid_cols: int
+    grid_rows: int
+    grid_x: int              # top-left of the grid's whole content, screen pixels
+    grid_y: int              #   (moves with the scroll offset)
+    grid_w: int
+    grid_h: int
+    grid_iw: int
+    grid_ih: int
+    grid_gap: int
+    grid_count: int
+    grid_open: bool
+    grid_item_open: bool
+    grid_laid: int           # items laid out by `grid_item` this frame (all grids)
+    grid_overscan: int       # rows laid out beyond the visible ones, each side (1)
+    grid_key_dy: int         # keyboard scrolling asked for in this grid, pixels
+    grid_sel_first: int      # `grid_select_range` result
+    grid_sel_last: int
+    # --- ONO-0448: retained text (`mem_str_get` / `mem_str_set`) ---
+    mstr_ids: list[int]
+    mstr_keys: list[int]
+    mstr_vals: list[str]
+    # --- end ONO-0448 ---
+
+    # --- ONO-0446: a focused widget that takes Tab itself (text area indent) ---
+    tab_keep_id: int         # Tab (without Ctrl) is delivered to this widget while it has the focus
+    tab_keep_seen: bool      # ... asked for again this frame (`keep_tab`); else dropped at end_frame
+    # --- ONO-0451: draw ranges a disabled scope must not fade (a `:disabled` rule painted them) ---
+    dis_keep: list[int]      # start, end pairs (draw command indices), cleared by the outermost end_disabled
+    # --- end ONO-0451 ---
+
+    def __init__(self):
+        # --- ONO-0451 ---
+        self.dis_keep = []
+        # --- end ONO-0451 ---
+        # --- ONO-0448 ---
+        self.mstr_ids = []
+        self.mstr_keys = []
+        self.mstr_vals = []
+        # --- end ONO-0448 ---
+        self.tab_keep_id = 0
+        self.tab_keep_seen = False
+        self.grid_first = 0
+        self.grid_last = 0
+        self.grid_cols = 1
+        self.grid_rows = 0
+        self.grid_x = 0
+        self.grid_y = 0
+        self.grid_w = 0
+        self.grid_h = 0
+        self.grid_iw = 0
+        self.grid_ih = 0
+        self.grid_gap = 0
+        self.grid_count = 0
+        self.grid_open = False
+        self.grid_item_open = False
+        self.grid_laid = 0
+        self.grid_overscan = 1
+        self.grid_key_dy = 0
+        self.grid_sel_first = 0
+        self.grid_sel_last = 0
+        self.cont_x = 0
+        self.cont_y = 0
+        self.cont_w = 0
+        self.cont_h = 0
+        self.events = []
+        self.event_texts = []
+        self.cancel_open = False
+        self.escape_keep_id = 0
+        self.escape_keep_next = 0
+        self.escape_local_id = 0
+        self.ev_repaint = False
+        self.btn_down = False
+        self.active_sense = 0
+        self.active_seen = False
+        self.under_drag_id = 0
+        self.under_drag_sense = 0
+        self.press_id = 0
+        self.release_id = 0
+        self.drag_start_id = 0
+        self.drag_end_id = 0
+        self.drag_last_x = 0
+        self.drag_last_y = 0
+        self.drag_dx = 0
+        self.drag_dy = 0
+        self.drag_tx = 0
+        self.drag_ty = 0
+        self.dend_dx = 0
+        self.dend_dy = 0
+        self.dend_tx = 0
+        self.dend_ty = 0
+        self.sec_active_id = 0
+        self.mid_active_id = 0
+        self.sec_clicked_id = 0
+        self.mid_clicked_id = 0
+        self.sec_x = 0
+        self.sec_y = 0
+        self.focus_seen_id = 0
+        self.focus_prev_seen = 0
+        self.dis_depth = 0
+        self.dis_stack = []
+        self.anims = []
+        self.anim_cursor = 0
+        self.anim_touched = 0
+        self.modals = []
+        self.modals_seen = []
+        self.mods = []
+        self.sel_x = 0
+        self.sel_y = 0
+        self.sel_w = 0
+        self.sel_h = 0
+        self.sel_ax = 0
+        self.sel_ay = 0
+        self.band_show = False
+        self.band_key = 0
+        self.band_cx = 0
+        self.band_cy = 0
+        self.band_cw = 0
+        self.band_ch = 0
+        self.popup_begun = False
+        self.lay_key = 0
+        self.lay_owner = 0
+        self.lay_stack = []
+        self.segs = []
+        self.hit_keys = []
+        self.hit_owners = []
+        self.prev_hit_keys = []
+        self.prev_hit_owners = []
+        self.hot_key = 0
+        self.z_next = 0
+        self.front_id = 0
+        self.popup_id = 0
+        self.popup_ax = 0
+        self.popup_ay = 0
+        self.popup_aw = 0
+        self.popup_ah = 0
+        self.popup_min_w = 0
+        self.popup_menu = False
+        self.popup_seen = False
+        self.popup_closed_id = 0
+        self.popup_fresh = False
+        self.popup_just_opened = False
+        self.pops = []
+        self.dragging = False
+        self.dbl_id = 0
+        self.last_press_ok = False
+        self.last_press_t = 0
+        self.last_press_x = 0
+        self.last_press_y = 0
+        self.last_press_id = 0
+        self.edit_word = False
+        self.modifiers = 0
+        self.press_started = False
+        self.press_x = 0
+        self.press_y = 0
+        self.key_ev = []
+        self.key_strs = []
+        self.edit = UiTextEdit()
+        self.edit_t0 = 0
+        self.drag_ref_x = 0
+        self.drag_ref_y = 0
+        self.drag_grab = 0
+        self.scrolls = []
+        self.wins = []
+        self.next_w = 0
+        self.tip_id = 0
+        self.tip_t0 = 0
+        self.tip_seen = False
+        self.tip_show = False
+        self.tip_text = ""
+        self.tip_x = 0
+        self.tip_y = 0
+        self.skin_bars = False       # ONO-0477
+        self.bar_log = []            # ONO-0477
+        self.skin_popup = False      # ONO-0477
+        self.skin_pad = -1           # ONO-0477
+        self.style = UiStyle()
+        self.draw = UiDrawList()
+        self.out = UiOutput()
+        self.last = UiResponse()
+        self.frame_no = 0
+        self.in_frame = False
+        self.time_ms = 0
+        self.dt_ms = 0
+        self.screen_w = 0
+        self.screen_h = 0
+        self.scale_permille = 1000
+        self.font = 16
+        self.pointer_x = 0
+        self.pointer_y = 0
+        self.pointer_present = False
+        self.pointer_down = False
+        self.wheel_x = 0
+        self.wheel_y = 0
+        self._wheel_samples = []
+        self.text_in = ""
+        self.key_activate = False
+        self.key_cancel = False
+        self.hot_id = 0
+        self.active_id = 0
+        self.focus_id = 0
+        self.clicked_id = 0
+        self.hits = []
+        self.prev_hits = []
+        self.inspect = False
+        self.kind_ids = []
+        self.kinds = []
+        self.label_ids = []
+        self.labels = []
+        self.val_ids = []
+        self.val_keys = []
+        self.vals = []
+        self.val_text = []
+        # --- ONO-0444 ---
+        self.xf_depth = 0
+        self.xf_slot = 0
+        self.xf_m = [65536, 0, 0, 65536, 0, 0, 65536, 0, 0, 65536, 0, 0]
+        self.xf_inv = []
+        self.xf_prev = []
+        self.xf_stack = []
+        self.xf_lay = []
+        self.xf_off = 0
+        self.xf_bx = 0
+        self.xf_by = 0
+        self.xf_bw = 0
+        self.xf_bh = 0
+        self.xf_px = 0
+        self.xf_py = 0
+        # --- end ONO-0444 ---
+        self.id_clashes = 0
+        self.id_stack = []
+        self.layouts = []
+        self.clips = []
+        self.clip_x = 0
+        self.clip_y = 0
+        self.clip_w = 0
+        self.clip_h = 0
+        self.ax = 0
+        self.ay = 0
+        self.aw = 0
+        self.ah = 0
+        self.mem_ids = []
+        self.mem_keys = []
+        self.mem_vals = []
+
+    # ------------------------------------------------------------ units ---
+
+    def px(self, pt: int) -> int:
+        """Points -> physical pixels at the current scale (rounded)."""
+        return (pt * self.scale_permille + 500) // 1000
+
+    # ------------------------------------------------- frame lifecycle ---
