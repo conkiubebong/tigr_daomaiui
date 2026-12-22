@@ -18,6 +18,7 @@ class UiEvents(UiModals):
             if kind == DUI_EV_POINTER_MOVE:
                 self._on_move(a, b)
             elif kind == DUI_EV_POINTER_DOWN:
+                self.focus_visible = False
                 if a == DUI_BTN_PRIMARY:
                     self._on_press(b, c)
                 elif a == DUI_BTN_SECONDARY or a == DUI_BTN_MIDDLE:
@@ -31,6 +32,7 @@ class UiEvents(UiModals):
                 self.wheel_x += a
                 self.wheel_y += b
             elif kind == DUI_EV_KEY_DOWN:
+                self.focus_visible = True
                 # --- ONO-0446: Tab goes to a focused widget that asked for it ---
                 tab_keeper = self.tab_keep_id != 0 and self.focus_id == self.tab_keep_id
                 tab_kept = a == DUI_KEY_TAB and tab_keeper and (b & DUI_MOD_CTRL) == 0

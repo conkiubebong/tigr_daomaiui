@@ -5,7 +5,7 @@ from daomaiui.inputs._shared.part_color import _din_part_color
 from daomaiui.inputs._shared.restore_last import _din_restore_last
 from daomaiui.inputs._shared.sbegin import _din_sbegin
 from daomaiui.inputs._shared.sbox import _din_sbox
-from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.send import _din_send_field
 from daomaiui.inputs._shared.sfont import _din_sfont
 from daomaiui.inputs._shared.sh import _din_sh
 from daomaiui.inputs._shared.spad import _din_spad
@@ -335,7 +335,7 @@ def din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str 
     if not sty:
         ui.paint_stroke(x * 256, y * 256, w * 256, h * 256, r, 256, DUI_STROKE_INSIDE, bc)
     _din_restore_last(ui, wid, x, y, w, h, hovered, pressed, False, focused, enabled)
-    _din_send(ui, sty)
+    _din_send_field(ui, sty)
     ui.font = saved_font
     o.changed = doc.changed
     o.focused = focused

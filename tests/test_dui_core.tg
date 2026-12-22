@@ -296,7 +296,7 @@ def test_pointer():
     check_b("press: takes keyboard focus", app.save_focused, True)
     s = find_text(ui, "Save")
     check_i("press: active fill", ui.draw.color(s - 1), ui.style.col_widget_active)
-    check_i("press: focus ring drawn", count_color(ui, ui.style.col_focus), 1)
+    check_i("press: no focus ring for a mouse press (focus-visible)", count_color(ui, ui.style.col_focus), 0)
 
     frame(ui, inp, app)
     check_b("hold: pressed", app.save_pressed, True)

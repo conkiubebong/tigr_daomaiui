@@ -5,7 +5,7 @@ from daomaiui.inputs._shared.restore_last import _din_restore_last
 from daomaiui.inputs._shared.row_h import _din_row_h
 from daomaiui.inputs._shared.sbegin import _din_sbegin
 from daomaiui.inputs._shared.sbox import _din_sbox
-from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.send import _din_send_field
 from daomaiui.inputs._shared.sfont import _din_sfont
 from daomaiui.inputs.line_edit import _DIN_SLOT_PART
 from daomaiui.theme.style_sheet import DSS_BG, DSS_CHECKED, DSS_COLOR, DSS_DISABLED, DSS_FOCUS, DSS_HOVER, dss_box_end, dss_color, dss_get, dss_is_set, dss_rule_count
@@ -135,7 +135,7 @@ def din_pin_input(ui: Ui, label: str, code: str, n: int, secret: bool, cls: str 
     if tw > 0:
         ui.paint_text(x + fw + gap, y + (bh - th) // 2, shown, font, tcol)
     _din_restore_last(ui, wid, x, y, fw, bh, hovered, pressed, False, focused, enabled)
-    _din_send(ui, sty)
+    _din_send_field(ui, sty)
     ui.font = saved_font
     ui.last.set_changed(v != code)
     ui.last.set_submitted(len(v) == n and len(before) < n)

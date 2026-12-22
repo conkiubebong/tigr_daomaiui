@@ -310,6 +310,13 @@ class UiInteract(UiPaint):
             self.out.set_cursor(DUI_CURSOR_HAND)
 
     def _focus_ring(self):
+        # Like CSS :focus-visible: a click gives focus too, but the ring is for keyboard users.
+        # (Text fields keep theirs always: see _focus_ring_field.)
+        if not self.focus_visible:
+            return
+        self._focus_ring_field()
+
+    def _focus_ring_field(self):
         if self.last.focused and self.style.kit_look:
             rk = self.px(self.style.radius_pt)
             self._kit_ring(self.last.x, self.last.y, self.last.w, self.last.h, rk)
@@ -321,9 +328,15 @@ class UiInteract(UiPaint):
             r = self.px(self.style.radius_pt)
             self.draw.rect_stroke(self.last.x - bw, self.last.y - bw, self.last.w + 2 * bw, self.last.h + 2 * bw, self.style.col_focus, r + bw, bw)
 
+    def focus_ring_field(self):
+        """The focus outline of a text-entry widget: drawn whenever it has focus, click or key
+        (a field you clicked is the one you type in, so the ring is information, not decoration)."""
+        self._focus_ring_field()
+
     def focus_ring(self):
         """Draw the standard keyboard-focus outline around `self.last` if it
-        has focus (for custom widgets; the built-in ones do this already)."""
+        has focus and the last input was a key (for custom widgets; the built-in ones do this
+        already). Text-entry widgets use ocus_ring_field."""
         self._focus_ring()
 
     def mod_ctrl(self) -> bool:

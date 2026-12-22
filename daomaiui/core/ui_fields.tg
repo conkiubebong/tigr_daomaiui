@@ -413,7 +413,7 @@ class UiFields(UiScroll):
         self.pop_clip()
         if tw > 0:
             self.draw.text(x + fw + gap, ty, tw, th, self.style.col_text, shown, self.font)
-        self._focus_ring()
+        self._focus_ring_field()
         self.last.set_changed(value != text)
         self.last.set_submitted(submitted)
         return value

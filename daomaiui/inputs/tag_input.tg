@@ -7,7 +7,7 @@ from daomaiui.inputs._shared.restore_last import _din_restore_last
 from daomaiui.inputs._shared.row_h import _din_row_h
 from daomaiui.inputs._shared.sbegin import _din_sbegin
 from daomaiui.inputs._shared.sbox import _din_sbox
-from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.send import _din_send_field
 from daomaiui.inputs._shared.sfont import _din_sfont
 from daomaiui.inputs._shared.sstate import _din_sstate
 from daomaiui.inputs._shared.str_get import _din_str_get
@@ -265,7 +265,7 @@ def din_tag_input(ui: Ui, label: str, tags: list[str], o: DinTagOpts, cls: str =
     if tw > 0:
         ui.paint_text(x + fw + gap, y + (row_h - th) // 2, shown, font, tcol)
     _din_restore_last(ui, wid, x, y, fw, h, hovered, pressed, False, focused, enabled)
-    _din_send(ui, sty)
+    _din_send_field(ui, sty)
     ui.font = saved_font
     o.changed = changed
     o.focused = focused

@@ -9,7 +9,7 @@ from daomaiui.inputs._shared.restore_last import _din_restore_last
 from daomaiui.inputs._shared.row_h import _din_row_h
 from daomaiui.inputs._shared.sbegin import _din_sbegin
 from daomaiui.inputs._shared.sbox import _din_sbox
-from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.send import _din_send_field
 from daomaiui.inputs._shared.sfont import _din_sfont
 from daomaiui.inputs._shared.sh import _din_sh
 from daomaiui.inputs._shared.spad import _din_spad
@@ -274,7 +274,7 @@ def _din_line_edit_t(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str, tn
     if tw > 0:
         ui.paint_text(x + fw + gap, ty, shown, font, tcol)
     _din_restore_last(ui, wid, x, y, fw, h, hovered, pressed, False, focused, enabled)
-    _din_send(ui, sty)
+    _din_send_field(ui, sty)
     ui.font = saved_font
     if o.show_message and shown_state != DIN_STATE_ACCEPTABLE:
         msg = _din_line_message(o, st)

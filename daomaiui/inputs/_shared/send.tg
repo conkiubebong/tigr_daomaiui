@@ -7,3 +7,11 @@ def _din_send(ui: Ui, sty: bool):
         dss_box_end(ui)
     else:
         ui.focus_ring()
+
+
+def _din_send_field(ui: Ui, sty: bool):
+    """End of a text-entry widget: like _din_send, but the focus ring shows after a click too."""
+    if sty:
+        dss_box_end(ui)
+    else:
+        ui.focus_ring_field()

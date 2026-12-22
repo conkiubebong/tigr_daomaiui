@@ -1,0 +1,67 @@
+# Headless test: the focus ring of buttons and boxes shows only after a key press
+# (like CSS :focus-visible); a mouse click that gives focus draws no ring.
+# Run: daomai run --path . tests/test_focus_visible.tg
+
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_KEY_TAB
+from daomaiui.core.context import Ui
+
+
+def check_b(label: str, got: bool, want: bool):
+    assert got == want, label + " got " + str(got)
+    print(label + ": OK (" + str(got) + ")")
+
+
+def check_i(label: str, got: int, want: int):
+    assert got == want, label + " got " + str(got) + " want " + str(want)
+    print(label + ": OK (" + str(got) + ")")
+
+
+def frame(ui: Ui, inp: UiInput):
+    inp.time_ms = inp.time_ms + 16
+    ui.begin_frame(inp)
+    ui.button("Go")
+    ui.checkbox("Opt", False)
+    ui.end_frame()
+    inp.frame_done()
+
+
+def main():
+    ui = Ui()
+    inp = UiInput()
+    inp.screen_w = 320
+    inp.screen_h = 200
+    frame(ui, inp)
+    frame(ui, inp)
+    base = ui.draw.count()
+    check_b("starts hidden", ui.focus_visible, False)
+    # click the first button: it gets focus, no ring
+    inp.pointer_move(30, 20)
+    frame(ui, inp)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    frame(ui, inp)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    frame(ui, inp)
+    frame(ui, inp)
+    check_b("click: focus_visible stays off", ui.focus_visible, False)
+    check_i("click: no ring commands", ui.draw.count(), base)
+    # a key press turns the ring on for the widget that has focus
+    inp.key(DUI_KEY_TAB, True)
+    inp.key(DUI_KEY_TAB, False)
+    frame(ui, inp)
+    frame(ui, inp)
+    check_b("tab: focus_visible on", ui.focus_visible, True)
+    check_b("tab: ring drawn (more commands)", ui.draw.count() > base, True)
+    # the next mouse press hides it again
+    inp.pointer_move(30, 20)
+    frame(ui, inp)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    frame(ui, inp)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    frame(ui, inp)
+    frame(ui, inp)
+    check_b("click after tab: ring hidden again", ui.focus_visible, False)
+    check_i("click after tab: back to base", ui.draw.count(), base)
+    print("PASS test_focus_visible")
+
+
+main()
