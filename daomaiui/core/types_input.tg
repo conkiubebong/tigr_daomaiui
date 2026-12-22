@@ -1,0 +1,180 @@
+# Input side of the contract: event kinds, pointer buttons, modifiers, key codes and UiInput.
+
+# ---------------------------------------------------------------- input ---
+
+# Event record: 4 ints [kind, a, b, c] appended to UiInput.events.
+DUI_EV_STRIDE = 4
+DUI_EV_POINTER_MOVE = 1    # a=x, b=y
+DUI_EV_POINTER_DOWN = 2    # a=button, b=x, c=y
+DUI_EV_POINTER_UP = 3      # a=button, b=x, c=y
+DUI_EV_POINTER_LEAVE = 4   # pointer left the surface / last touch lifted
+DUI_EV_WHEEL = 5           # a=dx, b=dy (pixels; positive dy scrolls content up)
+DUI_EV_KEY_DOWN = 6        # a=key, b=modifiers, c=1 if auto-repeat
+DUI_EV_KEY_UP = 7          # a=key, b=modifiers
+DUI_EV_TEXT = 8            # a=index into UiInput.texts (committed text)
+DUI_EV_IME_PREEDIT = 9     # a=index into texts, b=selection start, c=selection end
+DUI_EV_IME_COMMIT = 10     # a=index into texts
+DUI_EV_TOUCH_DOWN = 11     # a=touch id, b=x, c=y
+DUI_EV_TOUCH_MOVE = 12     # a=touch id, b=x, c=y
+DUI_EV_TOUCH_UP = 13       # a=touch id, b=x, c=y
+DUI_EV_FOCUS = 14          # a=1 window gained focus, 0 lost
+
+# Pointer buttons (event field) and their bit in UiInput.buttons.
+DUI_BTN_PRIMARY = 0
+DUI_BTN_SECONDARY = 1
+DUI_BTN_MIDDLE = 2
+
+# Modifier bits.
+DUI_MOD_SHIFT = 1
+DUI_MOD_CTRL = 2
+DUI_MOD_ALT = 4
+DUI_MOD_CMD = 8
+
+# Keys. Letters and digits use their upper-case ASCII code (65..90, 48..57);
+# named keys use the values below. Back ends translate OS key codes to these.
+DUI_KEY_TAB = 1
+DUI_KEY_ENTER = 2
+DUI_KEY_SPACE = 3
+DUI_KEY_ESCAPE = 4
+DUI_KEY_BACKSPACE = 5
+DUI_KEY_DELETE = 6
+DUI_KEY_LEFT = 7
+DUI_KEY_RIGHT = 8
+DUI_KEY_UP = 9
+DUI_KEY_DOWN = 10
+DUI_KEY_HOME = 11
+DUI_KEY_END = 12
+DUI_KEY_PAGE_UP = 13
+DUI_KEY_PAGE_DOWN = 14
+DUI_KEY_F1 = 301           # F1..F12 = 301..312
+DUI_KEY_F13 = 313          # F13..F24 = 313..324 (no VK for F25+ exists on Windows)
+DUI_KEY_SEMICOLON = 325    # the physical key, unshifted glyph named: ; = , - . / ` [ \ ] '
+DUI_KEY_EQUALS = 326
+DUI_KEY_COMMA = 327
+DUI_KEY_MINUS = 328
+DUI_KEY_PERIOD = 329
+DUI_KEY_SLASH = 330
+DUI_KEY_BACKTICK = 331
+DUI_KEY_LBRACKET = 332
+DUI_KEY_BACKSLASH = 333
+DUI_KEY_RBRACKET = 334
+DUI_KEY_QUOTE = 335
+
+
+class UiInput:
+    """What a back end hands to `Ui.begin_frame` once per frame.
+
+    The scalar fields are the state at the end of the frame's event batch;
+    `events` is the ordered batch itself. Back ends should only call the
+    methods below (they keep the two views consistent) and then
+    `frame_done()` after `begin_frame` has consumed the batch."""
+
+    screen_w: int
+    screen_h: int
+    scale_permille: int      # 1000 = 100 % (96 dpi); 1500 = 150 %
+    time_ms: int             # monotonic clock
+    focused: bool            # the surface has keyboard focus
+    pointer_x: int
+    pointer_y: int
+    pointer_present: bool    # False: no mouse over the surface / no touch down
+    buttons: int             # bit (1 << DUI_BTN_*) set while that button is down
+    modifiers: int           # DUI_MOD_* bits
+    events: list[int]
+    texts: list[str]
+    wheel_samples: list[int]
+
+    def __init__(self):
+        self.screen_w = 800
+        self.screen_h = 600
+        self.scale_permille = 1000
+        self.time_ms = 0
+        self.focused = True
+        self.pointer_x = 0
+        self.pointer_y = 0
+        self.pointer_present = False
+        self.buttons = 0
+        self.modifiers = 0
+        self.events = []
+        self.texts = []
+        self.wheel_samples = []
+
+    def push_event(self, kind: int, a: int, b: int, c: int):
+        self.events.append(kind)
+        self.events.append(a)
+        self.events.append(b)
+        self.events.append(c)
+        if kind == DUI_EV_WHEEL:
+            self.wheel_samples.append(self.pointer_x)
+            self.wheel_samples.append(self.pointer_y)
+            self.wheel_samples.append(a)
+            self.wheel_samples.append(b)
+            self.wheel_samples.append(self.modifiers)
+            self.wheel_samples.append(1 if self.pointer_present else 0)
+
+    def pointer_move(self, x: int, y: int):
+        self.pointer_x = x
+        self.pointer_y = y
+        self.pointer_present = True
+        self.push_event(DUI_EV_POINTER_MOVE, x, y, 0)
+
+    def pointer_button(self, button: int, down: bool):
+        bit = 1 << button
+        if down:
+            self.buttons = self.buttons | bit
+            self.push_event(DUI_EV_POINTER_DOWN, button, self.pointer_x, self.pointer_y)
+        else:
+            if (self.buttons & bit) != 0:
+                self.buttons = self.buttons - bit
+            self.push_event(DUI_EV_POINTER_UP, button, self.pointer_x, self.pointer_y)
+
+    def pointer_leave(self):
+        self.pointer_present = False
+        self.push_event(DUI_EV_POINTER_LEAVE, 0, 0, 0)
+
+    def wheel(self, dx: int, dy: int):
+        self.push_event(DUI_EV_WHEEL, dx, dy, 0)
+
+    def key(self, key: int, down: bool):
+        if down:
+            self.push_event(DUI_EV_KEY_DOWN, key, self.modifiers, 0)
+        else:
+            self.push_event(DUI_EV_KEY_UP, key, self.modifiers, 0)
+
+    def text(self, s: str):
+        self.texts.append(s)
+        self.push_event(DUI_EV_TEXT, len(self.texts) - 1, 0, 0)
+
+    def ime_preedit(self, s: str, sel_start: int, sel_end: int):
+        self.texts.append(s)
+        self.push_event(DUI_EV_IME_PREEDIT, len(self.texts) - 1, sel_start, sel_end)
+
+    def ime_commit(self, s: str):
+        self.texts.append(s)
+        self.push_event(DUI_EV_IME_COMMIT, len(self.texts) - 1, 0, 0)
+
+    def touch_down(self, touch_id: int, x: int, y: int):
+        """Raw touch event plus pointer emulation for the first finger."""
+        self.push_event(DUI_EV_TOUCH_DOWN, touch_id, x, y)
+        if touch_id == 0:
+            self.pointer_move(x, y)
+            self.pointer_button(DUI_BTN_PRIMARY, True)
+
+    def touch_move(self, touch_id: int, x: int, y: int):
+        self.push_event(DUI_EV_TOUCH_MOVE, touch_id, x, y)
+        if touch_id == 0:
+            self.pointer_move(x, y)
+
+    def touch_up(self, touch_id: int, x: int, y: int):
+        self.push_event(DUI_EV_TOUCH_UP, touch_id, x, y)
+        if touch_id == 0:
+            self.pointer_move(x, y)
+            self.pointer_button(DUI_BTN_PRIMARY, False)
+            self.pointer_leave()
+
+    def frame_done(self):
+        """Drop the consumed event batch; the scalar state persists."""
+        e: list[int] = []
+        self.events = e
+        t: list[str] = []
+        self.texts = t
+        self.wheel_samples = []

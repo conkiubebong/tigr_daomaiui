@@ -1,0 +1,250 @@
+# Platform output and widget response: cursors, IME state, UiOutput and UiResponse.
+
+# ------------------------------------------------------ platform output ---
+
+DUI_CURSOR_ARROW = 0
+DUI_CURSOR_HAND = 1
+DUI_CURSOR_TEXT = 2
+DUI_CURSOR_RESIZE_H = 3
+DUI_CURSOR_RESIZE_V = 4
+DUI_CURSOR_NONE = 5
+DUI_CURSOR_RESIZE_NWSE = 6   # diagonal resize, top-left <-> bottom-right
+DUI_CURSOR_RESIZE_NESW = 7   # diagonal resize, top-right <-> bottom-left
+DUI_CURSOR_GRAB = 8          # something that can be dragged (open hand)
+DUI_CURSOR_GRABBING = 9      # while it is being dragged (closed hand)
+DUI_CURSOR_NOT_ALLOWED = 10  # the action is not available here
+DUI_CURSOR_MOVE = 11         # move in any direction (four arrows)
+DUI_CURSOR_COPY = 12         # a click copies (arrow with a plus)
+DUI_CURSOR_HELP = 13         # arrow with a question mark
+DUI_CURSOR_COUNT = 14        # number of cursor kinds (for back-end tables)
+
+DUI_REPAINT_NEVER = -1   # nothing changes until new input arrives
+
+
+class UiOutput:
+    """Requests from the core to the back end, valid after `Ui.end_frame`."""
+
+    cursor: int              # DUI_CURSOR_* (set by widgets through `Ui.set_cursor`)
+    repaint_after_ms: int   # DUI_REPAINT_NEVER, 0 = next frame, n = within n ms
+    copy_requested: bool     # put `copy_text` on the clipboard
+    copy_text: str
+    paste_requested: bool    # deliver the clipboard as a DUI_EV_TEXT next frame
+    ime_wanted: bool         # a text field has focus: enable IME / show the
+                             #   soft keyboard; False: hide it
+    ime_x: int               # caret rectangle, for placing the candidate
+    ime_y: int               #   window and keeping it clear of the keyboard
+    ime_w: int
+    ime_h: int
+    open_url: str            # non-empty: open in the system browser
+    wants_pointer: bool      # the UI is using the pointer (host app should not)
+    wants_keyboard: bool     # a widget has keyboard focus
+
+    def __init__(self):
+        self.cursor = 0
+        self.repaint_after_ms = -1
+        self.copy_requested = False
+        self.copy_text = ""
+        self.paste_requested = False
+        self.ime_wanted = False
+        self.ime_x = 0
+        self.ime_y = 0
+        self.ime_w = 0
+        self.ime_h = 0
+        self.open_url = ""
+        self.wants_pointer = False
+        self.wants_keyboard = False
+
+    def reset(self):
+        self.cursor = DUI_CURSOR_ARROW
+        self.repaint_after_ms = DUI_REPAINT_NEVER
+        self.copy_requested = False
+        self.copy_text = ""
+        self.paste_requested = False
+        self.ime_wanted = False
+        self.ime_x = 0
+        self.ime_y = 0
+        self.ime_w = 0
+        self.ime_h = 0
+        self.open_url = ""
+        self.wants_pointer = False
+        self.wants_keyboard = False
+
+    def set_cursor(self, cursor: int):
+        """Pointer shape wanted this frame (`DUI_CURSOR_*`). The last call
+        of the frame wins; `reset` (every `begin_frame`) goes back to the
+        arrow."""
+        self.cursor = cursor
+
+    def set_wants(self, pointer: bool, keyboard: bool):
+        self.wants_pointer = pointer
+        self.wants_keyboard = keyboard
+
+    def set_ime(self, x: int, y: int, w: int, h: int):
+        """A text field has focus: ask for the IME / soft keyboard, with the
+        caret rectangle (physical pixels) for placing the candidate window."""
+        self.ime_wanted = True
+        self.ime_x = x
+        self.ime_y = y
+        self.ime_w = w
+        self.ime_h = h
+
+    def request_copy(self, text: str):
+        """Ask the back end to put `text` on the clipboard."""
+        self.copy_requested = True
+        self.copy_text = text
+
+    def request_paste(self):
+        """Ask the back end to deliver the clipboard as `UiInput.text(s)`
+        in the next frame."""
+        self.paste_requested = True
+
+    def request_repaint(self, after_ms: int):
+        """Keep the smallest requested delay."""
+        if self.repaint_after_ms < 0 or after_ms < self.repaint_after_ms:
+            self.repaint_after_ms = after_ms
+
+
+# ------------------------------------------------------------- response ---
+
+class UiResponse:
+    """Interaction result of the most recent widget (`ui.last`)."""
+
+    id: int
+    x: int
+    y: int
+    w: int
+    h: int
+    hovered: bool
+    pressed: bool            # primary button held and the press began on it
+    clicked: bool            # press + release on it, or keyboard activation
+    changed: bool            # the widget changed the value it edits
+    focused: bool            # has keyboard focus
+    submitted: bool          # text field: Enter was pressed in it this frame
+    double_clicked: bool     # the press that began this frame was the second of a double click on it
+    dragged: bool            # it owns the press and the pointer has moved past the drag threshold
+
+    # [ONO-0401]
+    enabled: bool            # False inside a disabled scope: every flag above and below is False then,
+                             #   except `contains_pointer`
+    contains_pointer: bool   # the pointer is over its visible part and nothing lies above it there
+                             #   (unlike `hovered`: also while disabled or while another widget is pressed)
+    rel_x: int               # pointer position relative to the widget's top-left corner, pixels
+    rel_y: int               #   (meaningful while `contains_pointer` or `pressed`)
+    secondary_clicked: bool  # secondary (right) button pressed and released on it
+    middle_clicked: bool     # middle button pressed and released on it
+    press_began: bool        # the primary press began on it this frame
+    released: bool           # the primary button went up this frame and it owned the press
+                             #   (wherever the pointer was: with `clicked`, on it; after a drag, see drag_released)
+    drag_started: bool       # this frame its press became a drag (`dragged` turns True)
+    drag_released: bool      # this frame the button went up at the end of its drag
+    drag_dx: int             # pointer travel accounted to this frame of the drag, pixels. The first
+    drag_dy: int             #   drag frame includes the travel since the press, so the deltas of one
+                             #   drag always add up to drag_total_*
+    drag_total_x: int        # pointer position minus press position, pixels (valid while dragged
+    drag_total_y: int        #   and on the frame of drag_released)
+    gained_focus: bool       # has keyboard focus now and did not on the previous frame
+    lost_focus: bool         # had keyboard focus on the previous frame and has not now
+
+    def __init__(self):
+        self.enabled = True
+        self.contains_pointer = False
+        self.rel_x = 0
+        self.rel_y = 0
+        self.secondary_clicked = False
+        self.middle_clicked = False
+        self.press_began = False
+        self.released = False
+        self.drag_started = False
+        self.drag_released = False
+        self.drag_dx = 0
+        self.drag_dy = 0
+        self.drag_total_x = 0
+        self.drag_total_y = 0
+        self.gained_focus = False
+        self.lost_focus = False
+        self.double_clicked = False
+        self.dragged = False
+        self.submitted = False
+        self.id = 0
+        self.x = 0
+        self.y = 0
+        self.w = 0
+        self.h = 0
+        self.hovered = False
+        self.pressed = False
+        self.clicked = False
+        self.changed = False
+        self.focused = False
+
+    def reset(self, wid: int, x: int, y: int, w: int, h: int):
+        self.id = wid
+        self.x = x
+        self.y = y
+        self.w = w
+        self.h = h
+        self.hovered = False
+        self.pressed = False
+        self.clicked = False
+        self.changed = False
+        self.focused = False
+        self.submitted = False
+        self.double_clicked = False
+        self.dragged = False
+        self.enabled = True
+        self.contains_pointer = False
+        self.rel_x = 0
+        self.rel_y = 0
+        self.secondary_clicked = False
+        self.middle_clicked = False
+        self.press_began = False
+        self.released = False
+        self.drag_started = False
+        self.drag_released = False
+        self.drag_dx = 0
+        self.drag_dy = 0
+        self.drag_total_x = 0
+        self.drag_total_y = 0
+        self.gained_focus = False
+        self.lost_focus = False
+
+    def set_gesture(self, double_clicked: bool, dragged: bool):
+        self.double_clicked = double_clicked
+        self.dragged = dragged
+
+    def set_enabled(self, enabled: bool):
+        self.enabled = enabled
+
+    def set_pointer(self, contains_pointer: bool, rel_x: int, rel_y: int):
+        self.contains_pointer = contains_pointer
+        self.rel_x = rel_x
+        self.rel_y = rel_y
+
+    def set_buttons(self, secondary_clicked: bool, middle_clicked: bool, press_began: bool, released: bool):
+        self.secondary_clicked = secondary_clicked
+        self.middle_clicked = middle_clicked
+        self.press_began = press_began
+        self.released = released
+
+    def set_drag(self, started: bool, released: bool, dx: int, dy: int, total_x: int, total_y: int):
+        self.drag_started = started
+        self.drag_released = released
+        self.drag_dx = dx
+        self.drag_dy = dy
+        self.drag_total_x = total_x
+        self.drag_total_y = total_y
+
+    def set_focus_change(self, gained: bool, lost: bool):
+        self.gained_focus = gained
+        self.lost_focus = lost
+
+    def set_state(self, hovered: bool, pressed: bool, clicked: bool, focused: bool):
+        self.hovered = hovered
+        self.pressed = pressed
+        self.clicked = clicked
+        self.focused = focused
+
+    def set_changed(self, changed: bool):
+        self.changed = changed
+
+    def set_submitted(self, submitted: bool):
+        self.submitted = submitted

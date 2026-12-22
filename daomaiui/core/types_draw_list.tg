@@ -1,0 +1,391 @@
+# Draw side of the contract: draw command kinds and the UiDrawList that holds them.
+
+# ------------------------------------------------------------ draw list ---
+
+# Draw command record: 8 ints [kind, x, y, w, h, color, p1, p2] appended to
+# UiDrawList.cmds. Commands are painted in list order (later is on top).
+DUI_CMD_STRIDE = 8
+DUI_CMD_CLIP = 1     # x,y,w,h = new clip rect (absolute, already intersected
+                     #   with its parents); stays in force until the next CLIP
+DUI_CMD_RECT = 2     # x,y,w,h; color; p1=corner radius; p2=stroke width
+                     #   (p2 == 0: filled; p2 > 0: outline drawn inside the rect)
+DUI_CMD_LINE = 3     # x,y = start; w,h = END POINT x1,y1 (not a size); color;
+                     #   p1=thickness
+DUI_TEXT_BOOST_COVERAGE = 1 << 38  # above the fractional size bits in a font handle
+DUI_CMD_TEXT = 4     # x,y = top-left of the run; w,h = its measured size;
+                     #   color; p1=index into UiDrawList.strs; p2=font handle plus coverage flag
+                     #   (see dui_text: for the built-in font, the pixel scale)
+DUI_CMD_IMAGE = 5    # [ONO-0407] x,y,w,h = destination box in 24.8; color = tint
+                     #   (0xFFFFFFFF none; its alpha is the opacity); p1 = ext block
+                     #   [id, version, sx, sy, sw, sh, tl, tr, br, bl, sampling]
+                     #   (source rect 24.8 in image pixels, sw = 0: whole image;
+                     #   version written by UiImages.stamp); p2 = image id
+
+# [ONO-0403] Painter commands (PAINT_NOTES.md 7.2). Their geometry is 24.8
+# FIXED POINT (256 = one pixel), not whole pixels; parameters that do not fit
+# in p1 / p2 live in `UiDrawList.ext`, addressed by offset (offset 0 = none).
+# A gradient block in `ext` is [bx, by, bw, bh, deg, n, pos0, col0, ...]: the
+# gradient box (24.8), the CSS angle (24.8 degrees), n stops (pos 0..65536).
+# With a gradient the command's `color` is only an opacity (its alpha), so a
+# disabled scope's `fade_range` still fades it.
+DUI_CMD_RRECT = 6         # box; fill; p1 = ext [tl, tr, br, bl]; p2 = gradient block or 0
+DUI_CMD_RRECT_STROKE = 7  # box; stroke colour; p1 = ext [tl, tr, br, bl, width, align]; p2 = gradient or 0
+DUI_CMD_SHADOW = 8        # casting box; shadow colour; p1 = ext [tl, tr, br, bl, dx, dy, blur, spread];
+                          #   p2 = flags, bit 0: an opaque box of the same geometry is painted next
+DUI_CMD_ELLIPSE = 9       # bounding box; colour; p1 = stroke width (0 = filled); p2 = gradient or 0
+DUI_CMD_ARC = 10          # x, y = centre, w = radius, h = stroke width; colour; p1 = ext [a0, a1, cap]
+DUI_CMD_SWEEP = 11        # box of the rounded rectangle; colour; p1 = ext [r, width, t0, t1, cap]
+DUI_CMD_PATH = 12         # bounding box (culling only); colour; p1 = ext [flags, width, n, x0, y0, ...]; p2 = fill gradient or 0
+                          #   flags bit 0 = filled polygon, bit 1 = closed polyline, bit 2 = butt caps
+DUI_CMD_BLEND_BEGIN = 14  # device-space rectangle; p1 = opacity (0..255), p2 = opaque backdrop or -1
+DUI_CMD_BLEND_END = 15    # pair with the most recent blend begin
+DUI_PATH_FILL = 1
+DUI_PATH_CLOSED = 2
+DUI_PATH_BUTT = 4
+
+
+class UiDrawList:
+    """The frame's paint output. One text run = one str in `strs`; the
+    parameter blocks of the painter commands are in `ext` (ext[0] unused)."""
+
+    cmds: list[int]
+    strs: list[str]
+    ext: list[int]
+    text_coverage_boost: bool
+    blend_starts: list[int]
+
+    def __init__(self):
+        self.text_coverage_boost = False
+        self.blend_starts = []
+        self.cmds = []
+        self.strs = []
+        self.ext = []
+
+    def clear(self):
+        e: list[int] = []
+        self.cmds = e
+        t: list[str] = []
+        self.strs = t
+        x: list[int] = []
+        self.ext = x
+        self.blend_starts.clear()
+
+    def ext_at(self) -> int:
+        """Offset the next parameter block will get (never 0)."""
+        if len(self.ext) == 0:
+            self.ext.append(0)
+        return len(self.ext)
+
+    def ext_push(self, v: int):
+        self.ext.append(v)
+
+    def gradient(self, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int) -> int:
+        """Store a two-stop gradient block; returns its offset for the `grad`
+        argument of `rrect` / `rrect_stroke` / `ellipse`. All 24.8."""
+        at = self.ext_at()
+        self.ext.append(bx)
+        self.ext.append(by)
+        self.ext.append(bw)
+        self.ext.append(bh)
+        self.ext.append(deg)
+        self.ext.append(2)
+        self.ext.append(0)
+        self.ext.append(c0)
+        self.ext.append(65536)
+        self.ext.append(c1)
+        return at
+
+    def gradient_stops(self, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int]) -> int:
+        """Store a gradient block with any number of stops."""
+        at = self.ext_at()
+        n = len(pos)
+        self.ext.append(bx)
+        self.ext.append(by)
+        self.ext.append(bw)
+        self.ext.append(bh)
+        self.ext.append(deg)
+        self.ext.append(n)
+        i = 0
+        while i < n:
+            self.ext.append(pos[i])
+            self.ext.append(cols[i])
+            i += 1
+        return at
+
+    def rrect(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int, grad: int):
+        """Anti-aliased rounded rectangle, per-corner radii, 24.8."""
+        at = self.ext_at()
+        self.ext.append(tl)
+        self.ext.append(tr)
+        self.ext.append(br)
+        self.ext.append(bl)
+        self.push(DUI_CMD_RRECT, x, y, w, h, color, at, grad)
+
+    def rrect_stroke(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int, grad: int):
+        """Outline of a rounded rectangle; `align` = DUI_STROKE_INSIDE (0),
+        CENTER (1) or OUTSIDE (2) (dui_paint)."""
+        at = self.ext_at()
+        self.ext.append(tl)
+        self.ext.append(tr)
+        self.ext.append(br)
+        self.ext.append(bl)
+        self.ext.append(width)
+        self.ext.append(align)
+        self.push(DUI_CMD_RRECT_STROKE, x, y, w, h, color, at, grad)
+
+    def shadow(self, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, flags: int):
+        """One CSS box-shadow layer of the box (x, y, w, h, radii)."""
+        at = self.ext_at()
+        self.ext.append(tl)
+        self.ext.append(tr)
+        self.ext.append(br)
+        self.ext.append(bl)
+        self.ext.append(dx)
+        self.ext.append(dy)
+        self.ext.append(blur)
+        self.ext.append(spread)
+        self.push(DUI_CMD_SHADOW, x, y, w, h, color, at, flags)
+
+    def ellipse(self, x: int, y: int, w: int, h: int, width: int, color: int, grad: int):
+        """Ellipse in the box; `width` 0 = filled, else a centred stroke."""
+        self.push(DUI_CMD_ELLIPSE, x, y, w, h, color, width, grad)
+
+    def arc(self, cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int):
+        at = self.ext_at()
+        self.ext.append(a0)
+        self.ext.append(a1)
+        self.ext.append(cap)
+        self.push(DUI_CMD_ARC, cx, cy, r, width, color, at, 0)
+
+    def sweep(self, x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int):
+        at = self.ext_at()
+        self.ext.append(r)
+        self.ext.append(width)
+        self.ext.append(t0)
+        self.ext.append(t1)
+        self.ext.append(cap)
+        self.push(DUI_CMD_SWEEP, x, y, w, h, color, at, 0)
+
+    def path(self, xs: list[int], ys: list[int], width: int, flags: int, color: int, gradient: int = 0):
+        """Polyline (round joins and caps) or filled polygon, points 24.8."""
+        n = len(xs)
+        if n == 0:
+            return
+        at = self.ext_at()
+        self.ext.append(flags)
+        self.ext.append(width)
+        self.ext.append(n)
+        x0 = xs[0]
+        y0 = ys[0]
+        x1 = x0
+        y1 = y0
+        i = 0
+        while i < n:
+            px = xs[i]
+            py = ys[i]
+            self.ext.append(px)
+            self.ext.append(py)
+            if px < x0:
+                x0 = px
+            if px > x1:
+                x1 = px
+            if py < y0:
+                y0 = py
+            if py > y1:
+                y1 = py
+            i += 1
+        hw = width // 2 + 256
+        self.push(DUI_CMD_PATH, x0 - hw, y0 - hw, x1 - x0 + 2 * hw, y1 - y0 + 2 * hw, color, at, gradient)
+
+    def same_as(self, cmds: list[int], strs: list[str], ext: list[int]) -> bool:
+        """True when this list equals the given one (cmds, strs and ext):
+        a back end that keeps the last rendered list skips a frame with
+        an identical one."""
+        if len(cmds) != len(self.cmds) or len(strs) != len(self.strs) or len(ext) != len(self.ext):
+            return False
+        i = 0
+        n = len(cmds)
+        while i < n:
+            if cmds[i] != self.cmds[i]:
+                return False
+            i += 1
+        i = 0
+        n = len(ext)
+        while i < n:
+            if ext[i] != self.ext[i]:
+                return False
+            i += 1
+        i = 0
+        n = len(strs)
+        while i < n:
+            if strs[i] != self.strs[i]:
+                return False
+            i += 1
+        return True
+
+    def push(self, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int):
+        self.cmds.append(kind)
+        self.cmds.append(x)
+        self.cmds.append(y)
+        self.cmds.append(w)
+        self.cmds.append(h)
+        self.cmds.append(color)
+        self.cmds.append(p1)
+        self.cmds.append(p2)
+
+    def clip(self, x: int, y: int, w: int, h: int):
+        self.push(DUI_CMD_CLIP, x, y, w, h, 0, 0, 0)
+
+    def begin_blend(self, x: int, y: int, w: int, h: int, opacity: int, opaque_backdrop: int = -1):
+        """Composite subsequent software drawing as a layer over an opaque backdrop.
+
+        The rectangle is in device pixels. Keep child drawing inside it with
+        a clip when necessary. End in the same draw-list layer. Supply
+        the opaque backdrop color when all pixels already have that color;
+        the renderer can then skip saving a copy of the rectangle.
+        """
+        self.blend_starts.append(self.size())
+        self.push(DUI_CMD_BLEND_BEGIN, x, y, w, h, 0, max(0, min(255, opacity)), opaque_backdrop)
+
+    def end_blend(self):
+        """Finish the most recently opened software blend layer."""
+        assert len(self.blend_starts) > 0, "end_blend without begin_blend"
+        i = self.blend_starts.pop()
+        self.push(DUI_CMD_BLEND_END, self.cmds[i + 1], self.cmds[i + 2], self.cmds[i + 3], self.cmds[i + 4], 0, 0, 0)
+
+    def rect(self, x: int, y: int, w: int, h: int, color: int, radius: int):
+        self.push(DUI_CMD_RECT, x, y, w, h, color, radius, 0)
+
+    def rect_stroke(self, x: int, y: int, w: int, h: int, color: int, radius: int, width: int):
+        self.push(DUI_CMD_RECT, x, y, w, h, color, radius, width)
+
+    def line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int):
+        self.push(DUI_CMD_LINE, x0, y0, x1, y1, color, thickness, 0)
+
+    def text(self, x: int, y: int, w: int, h: int, color: int, s: str, font: int):
+        self.strs.append(s)
+        if self.text_coverage_boost and font >= 65536:
+            font = font | DUI_TEXT_BOOST_COVERAGE
+        self.push(DUI_CMD_TEXT, x, y, w, h, color, len(self.strs) - 1, font)
+
+    def image(self, x: int, y: int, w: int, h: int, tint: int, image: int):
+        """The whole of image `image` stretched over the PIXEL rectangle
+        (x, y, w, h), square corners, bilinear."""
+        self.image_ex(x * 256, y * 256, w * 256, h * 256, image, 0, 0, 0, 0, 0, 0, 0, 0, tint, 1)
+
+    def image_ex(self, x: int, y: int, w: int, h: int, image: int, sx: int, sy: int, sw: int, sh: int, tl: int, tr: int, br: int, bl: int, tint: int, sampling: int):
+        """[ONO-0407] IMAGE command: the source rectangle (sx, sy, sw, sh) of
+        image `image` (24.8 image pixels; sw = 0: all of it) into the box
+        (x, y, w, h) (24.8) with corner radii, tint and sampling (0 nearest,
+        1 bilinear). The version slot is filled by `UiImages.stamp`."""
+        at = self.ext_at()
+        self.ext.append(image)
+        self.ext.append(0)
+        self.ext.append(sx)
+        self.ext.append(sy)
+        self.ext.append(sw)
+        self.ext.append(sh)
+        self.ext.append(tl)
+        self.ext.append(tr)
+        self.ext.append(br)
+        self.ext.append(bl)
+        self.ext.append(sampling)
+        self.push(DUI_CMD_IMAGE, x, y, w, h, tint, at, image)
+
+    def size(self) -> int:
+        """Length of `cmds` in ints (count() * DUI_CMD_STRIDE)."""
+        return len(self.cmds)
+
+    def sort_segments(self, segs: list[int]):
+        """Reorder the commands by layer (DESIGN.md 5.3). `segs` holds
+        records of 2 ints, (layer key >= 0, offset into `cmds` where the
+        segment starts), in emission order: the first starts at 0, each
+        segment ends where the next begins and the last at the end of the
+        list. Segments are stably sorted by key, so segments of one layer
+        keep their order. `strs` and `ext` are untouched (commands index
+        them).
+        Every segment must begin with a CLIP command, because after sorting
+        it follows a different segment."""
+        n = len(segs) // 2
+        if n < 2:
+            return
+        total = len(self.cmds)
+        out: list[int] = []
+        last_key = -1
+        going = True
+        while going:
+            best = -1
+            i = 0
+            while i < n:
+                k = segs[2 * i]
+                if k > last_key and (best < 0 or k < best):
+                    best = k
+                i += 1
+            if best < 0:
+                going = False
+            else:
+                i = 0
+                while i < n:
+                    if segs[2 * i] == best:
+                        a = segs[2 * i + 1]
+                        b = total
+                        if i + 1 < n:
+                            b = segs[2 * i + 3]
+                        j = a
+                        while j < b:
+                            out.append(self.cmds[j])
+                            j += 1
+                    i += 1
+                last_key = best
+        self.cmds = out
+
+    def fade_range(self, start: int, end: int, alpha_permille: int):
+        """Multiply the alpha of every command's color in the offsets
+        `start` .. `end` of `cmds` (as returned by `size()`) by
+        `alpha_permille` / 1000. CLIP commands are left alone. Used for
+        disabled scopes: whatever was painted inside, by a built-in or a
+        custom widget, comes out faded."""
+        i = start
+        while i + DUI_CMD_STRIDE <= end:
+            if self.cmds[i] != DUI_CMD_CLIP:
+                c = self.cmds[i + 5]
+                a = (c >> 24) & 255
+                a = (a * alpha_permille + 500) // 1000
+                if a > 255:
+                    a = 255
+                if a < 0:
+                    a = 0
+                self.cmds[i + 5] = (c & 16777215) | (a << 24)
+            i += DUI_CMD_STRIDE
+
+    # Readers (for renderers and tests). `i` is a command index, not an offset.
+    def count(self) -> int:
+        return len(self.cmds) // DUI_CMD_STRIDE
+
+    def kind(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE]
+
+    def x(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 1]
+
+    def y(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 2]
+
+    def w(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 3]
+
+    def h(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 4]
+
+    def color(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 5]
+
+    def p1(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 6]
+
+    def p2(self, i: int) -> int:
+        return self.cmds[i * DUI_CMD_STRIDE + 7]
+
+    def text_of(self, i: int) -> str:
+        """The string of TEXT command `i`."""
+        return self.strs[self.cmds[i * DUI_CMD_STRIDE + 6]]
