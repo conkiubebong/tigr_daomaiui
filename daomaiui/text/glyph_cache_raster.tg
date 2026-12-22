@@ -1,0 +1,292 @@
+# Rasterizing a glyph outline into coverage cells (lines, quadratic curves, contours).
+
+from daomaiui.text.true_type import TtfOutline, dui_ttf_advance, dui_ttf_outline
+from daomaiui.text.glyph_cache_face import _DUI_GLYPH_FLAT, DUI_GLYPH_CACHE_SLOTS, DuiFace
+from daomaiui.text.glyph_cache_metrics import _dui_glyph_ceil_div
+
+
+# -------------------------------------------------------------- rasterizer ---
+
+def _dui_glyph_cell(fc: DuiFace, row_base: int, ex: int, fx2: int, d: int):
+    """Add a piece to cell `ex` of the row at `row_base`: `d` is its signed
+    height (1/256), `fx2` the sum of its two x offsets in the cell."""
+    if ex >= fc.rw:
+        return                           # on the right edge: covers nothing
+    if ex < 0:
+        fc.cover[row_base] += d
+        return
+    i = row_base + ex
+    fc.cover[i] += d
+    fc.area[i] += fx2 * d
+
+
+def _dui_glyph_row(fc: DuiFace, ey: int, xa: int, fya: int, xb: int, fyb: int, sign: int):
+    """A segment piece inside pixel row `ey`, from (xa, fya) to (xb, fyb);
+    x in 24.8, fy in 0..256 within the row."""
+    if xa > xb:
+        t = xa
+        xa = xb
+        xb = t
+        t = fya
+        fya = fyb
+        fyb = t
+        sign = 0 - sign
+    row_base = ey * fc.rw
+    ex = xa >> 8
+    ex_last = ex
+    if xb > xa:
+        ex_last = (xb - 1) >> 8
+    if ex == ex_last:
+        b = ex << 8
+        _dui_glyph_cell(fc, row_base, ex, (xa - b) + (xb - b), (fyb - fya) * sign)
+        return
+    dxx = xb - xa
+    dyy = fyb - fya
+    cxa = xa
+    cya = fya
+    while ex <= ex_last:
+        b = ex << 8
+        cxb = b + 256
+        cyb = fyb
+        if cxb >= xb:
+            cxb = xb
+        else:
+            cyb = fya + ((cxb - xa) * dyy) // dxx
+        d = (cyb - cya) * sign
+        if d != 0:
+            _dui_glyph_cell(fc, row_base, ex, (cxa - b) + (cxb - b), d)
+        cxa = cxb
+        cya = cyb
+        ex += 1
+
+
+def _dui_glyph_line(fc: DuiFace, x0: int, y0: int, x1: int, y1: int):
+    """Accumulate one straight edge, 24.8 coordinates, y down."""
+    fc.area2 += x0 * y1 - x1 * y0
+    if y0 == y1:
+        return
+    sign = 1
+    if y0 > y1:
+        t = x0
+        x0 = x1
+        x1 = t
+        t = y0
+        y0 = y1
+        y1 = t
+        sign = -1
+    dx = x1 - x0
+    dy = y1 - y0
+    ey = y0 >> 8
+    ey_last = (y1 - 1) >> 8
+    xa = x0
+    ya = y0
+    while ey <= ey_last:
+        top = ey << 8
+        yb = top + 256
+        xb = x1
+        if yb >= y1:
+            yb = y1
+        else:
+            xb = x0 + ((yb - y0) * dx) // dy
+        if ey >= 0 and ey < fc.rh:
+            _dui_glyph_row(fc, ey, xa, ya - top, xb, yb - top, sign)
+        xa = xb
+        ya = yb
+        ey += 1
+
+
+def _dui_glyph_quad(fc: DuiFace, x0: int, y0: int, cx: int, cy: int, x1: int, y1: int):
+    """Flatten a quadratic Bezier into n chords. The chord error of a
+    quadratic is |p0 - 2c + p1| / (4 n^2); n is the smallest count that
+    keeps it within 1/32 px (max-norm), at most 32."""
+    ddx = x0 - 2 * cx + x1
+    if ddx < 0:
+        ddx = 0 - ddx
+    ddy = y0 - 2 * cy + y1
+    if ddy < 0:
+        ddy = 0 - ddy
+    dd = ddx
+    if ddy > dd:
+        dd = ddy
+    n = 1
+    while n < 32 and n * n * _DUI_GLYPH_FLAT < dd:
+        n += 1
+    px = x0
+    py = y0
+    nn = n * n
+    half = nn // 2
+    i = 1
+    while i < n:
+        j = n - i
+        qx = (j * j * x0 + 2 * i * j * cx + i * i * x1 + half) // nn
+        qy = (j * j * y0 + 2 * i * j * cy + i * i * y1 + half) // nn
+        _dui_glyph_line(fc, px, py, qx, qy)
+        px = qx
+        py = qy
+        i += 1
+    _dui_glyph_line(fc, px, py, x1, y1)
+
+
+def _dui_glyph_contour(fc: DuiFace, sx: list[int], sy: list[int], on: list[int], s: int, e: int):
+    """Walk the closed contour made of points s..e (scaled, 24.8), expanding
+    implied on-curve midpoints between consecutive control points."""
+    n = e - s + 1
+    if n < 2:
+        return
+    # Start from an on-curve point when there is one.
+    k = -1
+    i = 0
+    while i < n and k < 0:
+        if on[s + i] != 0:
+            k = i
+        i += 1
+    startx = 0
+    starty = 0
+    first = 0
+    count = n
+    if k >= 0:
+        startx = sx[s + k]
+        starty = sy[s + k]
+        first = k + 1
+        count = n - 1
+    else:
+        startx = (sx[e] + sx[s]) >> 1
+        starty = (sy[e] + sy[s]) >> 1
+    curx = startx
+    cury = starty
+    pending = False
+    ctx = 0
+    cty = 0
+    j = 0
+    while j < count:
+        idx = s + ((first + j) % n)
+        x = sx[idx]
+        y = sy[idx]
+        if on[idx] != 0:
+            if pending:
+                _dui_glyph_quad(fc, curx, cury, ctx, cty, x, y)
+                pending = False
+            else:
+                _dui_glyph_line(fc, curx, cury, x, y)
+            curx = x
+            cury = y
+        else:
+            if pending:
+                mx = (ctx + x) >> 1
+                my = (cty + y) >> 1
+                _dui_glyph_quad(fc, curx, cury, ctx, cty, mx, my)
+                curx = mx
+                cury = my
+            ctx = x
+            cty = y
+            pending = True
+        j += 1
+    if pending:
+        _dui_glyph_quad(fc, curx, cury, ctx, cty, startx, starty)
+    else:
+        _dui_glyph_line(fc, curx, cury, startx, starty)
+
+
+def _dui_glyph_add_entry(fc: DuiFace, key: int, w: int, h: int, left: int, top: int, adv: int, off: int) -> int:
+    e = len(fc.keys)
+    fc.keys.append(key)
+    fc.e_w.append(w)
+    fc.e_h.append(h)
+    fc.e_left.append(left)
+    fc.e_top.append(top)
+    fc.e_adv.append(adv)
+    fc.e_off.append(off)
+    slot = (key * 40503 + (key >> 18) * 2971) & (DUI_GLYPH_CACHE_SLOTS - 1)
+    while fc.slots[slot] >= 0:
+        slot = (slot + 1) & (DUI_GLYPH_CACHE_SLOTS - 1)
+    fc.slots[slot] = e
+    return e
+
+
+def _dui_glyph_rasterize(fc: DuiFace, gid: int, size_64: int, phase: int, key: int) -> int:
+    """Rasterize glyph `gid` at `size_64` 26.6 pixels per em into the pool and add a
+    cache entry. A glyph with no outline, or one whose data is malformed,
+    becomes an empty (0 x 0) entry that still has its advance."""
+    upem = fc.font.units_per_em
+    half = upem // 2
+    adv = (dui_ttf_advance(fc.font, gid) * size_64 + half) // upem
+    out = TtfOutline()
+    ok = dui_ttf_outline(fc.font, gid, out)
+    npts = len(out.xs)
+    off = len(fc.pool)
+    fc.area2 = 0
+    if not ok or npts == 0:
+        return _dui_glyph_add_entry(fc, key, 0, 0, 0, 0, adv, off)
+    x_min = out.xs[0]
+    x_max = x_min
+    y_min = out.ys[0]
+    y_max = y_min
+    i = 1
+    while i < npts:
+        x = out.xs[i]
+        y = out.ys[i]
+        if x < x_min:
+            x_min = x
+        if x > x_max:
+            x_max = x
+        if y < y_min:
+            y_min = y
+        if y > y_max:
+            y_max = y
+        i += 1
+    # Pixel box that contains every scaled point (control points too, so
+    # the curves, which stay inside their control polygon).
+    units = upem * 64
+    shift = phase * 16 * upem
+    bx0 = (x_min * size_64 + shift) // units
+    bx1 = _dui_glyph_ceil_div(x_max * size_64 + shift, units)
+    by0 = (y_min * size_64) // units
+    by1 = _dui_glyph_ceil_div(y_max * size_64, units)
+    w = bx1 - bx0
+    h = by1 - by0
+    # A real glyph is a few em at most; anything larger is damaged data and
+    # is not worth a huge bitmap.
+    lim = (size_64 + 7) // 8 + 16
+    if w <= 0 or h <= 0 or w > lim or h > lim:
+        return _dui_glyph_add_entry(fc, key, 0, 0, 0, 0, adv, off)
+    # Scale to 24.8 bitmap coordinates, y down, origin at the box's top-left.
+    sx: list[int] = []
+    sy: list[int] = []
+    ox = bx0 * 256
+    oy = by1 * 256
+    i = 0
+    while i < npts:
+        sx.append((out.xs[i] * size_64 * 4 + half) // upem + phase * 64 - ox)
+        sy.append(oy - (out.ys[i] * size_64 * 4 + half) // upem)
+        i += 1
+    cells = w * h
+    while len(fc.cover) < cells:
+        fc.cover.append(0)
+        fc.area.append(0)
+    fc.rw = w
+    fc.rh = h
+    start = 0
+    for e in out.ends:
+        _dui_glyph_contour(fc, sx, sy, out.on, start, e)
+        start = e + 1
+    # Sweep: running cover gives the winding to the left of each cell.
+    i = 0
+    row = 0
+    while row < h:
+        acc = 0
+        col = 0
+        while col < w:
+            acc += fc.cover[i]
+            a = acc * 512 - fc.area[i]
+            fc.cover[i] = 0
+            fc.area[i] = 0
+            if a < 0:
+                a = 0 - a
+            v = (a * 255 + 65536) >> 17
+            if v > 255:
+                v = 255
+            fc.pool.append(v)
+            i += 1
+            col += 1
+        row += 1
+    return _dui_glyph_add_entry(fc, key, w, h, bx0, by1, adv, off)

@@ -1,0 +1,99 @@
+# DuiFace: a loaded font face with its glyph cache, and the cache limits.
+
+from daomaiui.text.font_size import DUI_FONT_MAX_PX
+from daomaiui.text.true_type import TtfFont, TTF_OK, dui_ttf_load_file, dui_ttf_load
+
+
+DUI_GLYPH_CACHE_SLOTS = 1024         # hash table size, a power of two
+DUI_GLYPH_CACHE_MAX = 512            # entries before the cache is dropped
+DUI_GLYPH_POOL_MAX = 1048576         # coverage bytes before the cache is dropped
+DUI_GLYPH_MAX_PX = DUI_FONT_MAX_PX              # largest supported pixel size
+_DUI_GLYPH_FLAT = 32                 # 4 * (curve tolerance in 1/256 px): 1/32 px
+
+
+class DuiFace:
+    font: TtfFont
+    # Glyph cache.
+    slots: list[int]         # hash table: entry index or -1
+    keys: list[int]          # size, glyph id, and quarter-pixel x phase
+    e_w: list[int]           # bitmap width in pixels
+    e_h: list[int]           # bitmap height in pixels
+    e_left: list[int]        # x of the bitmap's left column relative to the pen
+    e_top: list[int]         # rows from the bitmap's top row down to the baseline
+    e_adv: list[int]         # advance, 26.6 pixels
+    e_off: list[int]         # offset of the bitmap in `pool`, row-major
+    pool: list[int]          # coverage, 0..255 per pixel
+    hits: int
+    misses: int
+    resets: int
+    # Rasterizer scratch, rw * rh cells, all zero between glyphs.
+    cover: list[int]
+    area: list[int]
+    rw: int
+    rh: int
+    area2: int               # twice the signed outline area of the last glyph, 24.8^2
+
+    def __init__(self):
+        self.font = TtfFont()
+        self.slots = []
+        self.keys = []
+        self.e_w = []
+        self.e_h = []
+        self.e_left = []
+        self.e_top = []
+        self.e_adv = []
+        self.e_off = []
+        self.pool = []
+        self.hits = 0
+        self.misses = 0
+        self.resets = 0
+        self.cover = []
+        self.area = []
+        self.rw = 0
+        self.rh = 0
+        self.area2 = 0
+
+
+def _dui_glyph_cache_clear(fc: DuiFace):
+    s: list[int] = []
+    i = 0
+    while i < DUI_GLYPH_CACHE_SLOTS:
+        s.append(-1)
+        i += 1
+    k: list[int] = []
+    w: list[int] = []
+    h: list[int] = []
+    l: list[int] = []
+    t: list[int] = []
+    a: list[int] = []
+    o: list[int] = []
+    p: list[int] = []
+    fc.slots = s
+    fc.keys = k
+    fc.e_w = w
+    fc.e_h = h
+    fc.e_left = l
+    fc.e_top = t
+    fc.e_adv = a
+    fc.e_off = o
+    fc.pool = p
+
+
+def dui_face_load_file(path: str) -> DuiFace:
+    """Load a .ttf file as a face. Check `dui_face_ok` / `.font.err`."""
+    fc = DuiFace()
+    fc.font = dui_ttf_load_file(path)
+    _dui_glyph_cache_clear(fc)
+    return fc
+
+
+def dui_face_load(data: list[int]) -> DuiFace:
+    """Load a face from font bytes (copied). Check `dui_face_ok`."""
+    fc = DuiFace()
+    fc.font = dui_ttf_load(data)
+    _dui_glyph_cache_clear(fc)
+    return fc
+
+
+def dui_face_ok(fc: DuiFace) -> bool:
+    return fc.font.err == TTF_OK

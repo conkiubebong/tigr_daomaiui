@@ -1,0 +1,80 @@
+# The glyph cache: looking up or creating an entry and reading its size, bearing and coverage.
+
+from daomaiui.text.font_size import _dui_font_clamp_64
+from daomaiui.text.true_type import TTF_OK
+from daomaiui.text.glyph_cache_face import _dui_glyph_cache_clear, DUI_GLYPH_CACHE_MAX, DUI_GLYPH_CACHE_SLOTS, DUI_GLYPH_MAX_PX, DUI_GLYPH_POOL_MAX, DuiFace
+from daomaiui.text.glyph_cache_raster import _dui_glyph_rasterize
+
+
+# ------------------------------------------------------------------ cache ---
+
+def dui_glyph_get(fc: DuiFace, gid: int, px: int, phase: int = 0) -> int:
+    """Cache entry at `px` pixels per em and horizontal quarter-pixel phase, rasterizing
+    it on a miss. The index is valid until the next call that misses (a miss
+    may drop the whole cache); read the entry through the `dui_glyph_*`
+    accessors or the `e_*` columns of the face. Returns -1 when the face is
+    in an error state."""
+    return _dui_glyph_get_64(fc, gid, _dui_font_clamp_64(px * 64), phase)
+
+
+def _dui_glyph_get_64(fc: DuiFace, gid: int, size_64: int, phase: int) -> int:
+    if fc.font.err != TTF_OK:
+        return -1
+    if gid < 0 or gid >= fc.font.num_glyphs:
+        gid = 0
+    phase = phase & 3
+    # Keep the existing cache keys for whole sizes.
+    size_key = (size_64 >> 6) + (size_64 & 63) * (DUI_GLYPH_MAX_PX + 1)
+    key = (size_key * 65536 + gid) * 4 + phase
+    mask = DUI_GLYPH_CACHE_SLOTS - 1
+    slot = (key * 40503 + (key >> 18) * 2971) & mask
+    e = fc.slots[slot]
+    while e >= 0:
+        if fc.keys[e] == key:
+            fc.hits += 1
+            return e
+        slot = (slot + 1) & mask
+        e = fc.slots[slot]
+    fc.misses += 1
+    if len(fc.keys) >= DUI_GLYPH_CACHE_MAX or len(fc.pool) >= DUI_GLYPH_POOL_MAX:
+        _dui_glyph_cache_clear(fc)
+        fc.resets += 1
+    return _dui_glyph_rasterize(fc, gid, size_64, phase, key)
+
+
+def dui_glyph_width(fc: DuiFace, e: int) -> int:
+    return fc.e_w[e]
+
+
+def dui_glyph_height(fc: DuiFace, e: int) -> int:
+    return fc.e_h[e]
+
+
+def dui_glyph_left(fc: DuiFace, e: int) -> int:
+    return fc.e_left[e]
+
+
+def dui_glyph_top(fc: DuiFace, e: int) -> int:
+    return fc.e_top[e]
+
+
+def dui_glyph_advance_fx(fc: DuiFace, e: int) -> int:
+    return fc.e_adv[e]
+
+
+def dui_glyph_coverage(fc: DuiFace, e: int, x: int, y: int) -> int:
+    """Coverage 0..255 of pixel (x, y) of a cached bitmap; 0 outside it."""
+    if x < 0 or y < 0 or x >= fc.e_w[e] or y >= fc.e_h[e]:
+        return 0
+    return fc.pool[fc.e_off[e] + y * fc.e_w[e] + x]
+
+
+def dui_glyph_coverage_sum(fc: DuiFace, e: int) -> int:
+    n = fc.e_w[e] * fc.e_h[e]
+    o = fc.e_off[e]
+    total = 0
+    i = 0
+    while i < n:
+        total += fc.pool[o + i]
+        i += 1
+    return total

@@ -1,0 +1,60 @@
+# Line metrics of a face: ascent, descent, centre offset and line height.
+
+from daomaiui.text.font_size import _dui_font_clamp_64
+from daomaiui.text.true_type import TTF_OK
+from daomaiui.text.glyph_cache_face import DuiFace
+
+
+# ------------------------------------------------------------ line metrics ---
+
+def _dui_glyph_ceil_div(a: int, b: int) -> int:
+    return 0 - ((0 - a) // b)
+
+
+def dui_face_ascent(fc: DuiFace, px: int) -> int:
+    """Pixels from the top of a line to the baseline, rounded up."""
+    return _dui_face_ascent_64(fc, _dui_font_clamp_64(px * 64))
+
+
+def _dui_face_ascent_64(fc: DuiFace, size_64: int) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    return _dui_glyph_ceil_div(fc.font.ascent * size_64, fc.font.units_per_em * 64)
+
+
+def dui_face_descent(fc: DuiFace, px: int) -> int:
+    """Pixels from the baseline to the bottom of a line (positive)."""
+    return _dui_face_descent_64(fc, _dui_font_clamp_64(px * 64))
+
+
+def _dui_face_descent_64(fc: DuiFace, size_64: int) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    return _dui_glyph_ceil_div((0 - fc.font.descent) * size_64, fc.font.units_per_em * 64)
+
+
+def dui_face_center_offset_fx(fc: DuiFace, px: int) -> int:
+    """24.8 offset from a typographically centered line to its draw origin."""
+    return _dui_face_center_offset_64(fc, _dui_font_clamp_64(px * 64))
+
+
+def _dui_face_center_offset_64(fc: DuiFace, size_64: int) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    units = fc.font.units_per_em * 64
+    ascent = (fc.font.typo_ascent * size_64 + units // 2) // units
+    line = fc.font.typo_ascent + fc.font.typo_descent + fc.font.typo_gap
+    height = (line * size_64 + units // 2) // units
+    return (ascent - _dui_face_ascent_64(fc, size_64)) * 256 - height * 128
+
+
+def dui_face_line_height(fc: DuiFace, px: int) -> int:
+    """Baseline-to-baseline distance: ascent + descent + line gap."""
+    return _dui_face_line_height_64(fc, _dui_font_clamp_64(px * 64))
+
+
+def _dui_face_line_height_64(fc: DuiFace, size_64: int) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    gap = _dui_glyph_ceil_div(fc.font.line_gap * size_64, fc.font.units_per_em * 64)
+    return _dui_face_ascent_64(fc, size_64) + _dui_face_descent_64(fc, size_64) + gap

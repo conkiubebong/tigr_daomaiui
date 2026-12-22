@@ -1,0 +1,148 @@
+# Measuring and drawing text with one face: kerning, blitting glyph coverage, draw_text.
+
+from daomaiui.text.font_size import _dui_font_clamp_64
+from daomaiui.text.true_type import TTF_OK, dui_ttf_glyph_index, dui_ttf_advance, dui_ttf_kern
+from daomaiui.text.glyph_cache_entries import _dui_glyph_get_64
+from daomaiui.text.glyph_cache_face import DuiFace
+
+
+# ------------------------------------------------------------------- text ---
+
+def _dui_glyph_kern_fx(fc: DuiFace, left: int, right: int, size_64: int) -> int:
+    k = dui_ttf_kern(fc.font, left, right)
+    if k == 0:
+        return 0
+    return (k * size_64 + fc.font.units_per_em // 2) // fc.font.units_per_em
+
+
+def dui_glyph_measure_text_fx(fc: DuiFace, s: str, px: int) -> int:
+    """Advance of a single-line run in 26.6 pixels: glyph advances plus
+    pair kerning. Reads only hmtx/kern; it never rasterizes."""
+    return _dui_glyph_measure_text_64(fc, s, _dui_font_clamp_64(px * 64))
+
+
+def _dui_glyph_measure_text_64(fc: DuiFace, s: str, size_64: int) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    upem = fc.font.units_per_em
+    half = upem // 2
+    pen = 0
+    prev = -1
+    for ch in s:
+        g = dui_ttf_glyph_index(fc.font, ord(ch))
+        if prev >= 0:
+            pen += _dui_glyph_kern_fx(fc, prev, g, size_64)
+        pen += (dui_ttf_advance(fc.font, g) * size_64 + half) // upem
+        prev = g
+    return pen
+
+
+def dui_glyph_measure_text(fc: DuiFace, s: str, px: int) -> int:
+    """Advance width of a single-line run in whole pixels (rounded). This is
+    the value `dui_glyph_draw_text` returns for the same arguments."""
+    return (dui_glyph_measure_text_fx(fc, s, px) + 32) >> 6
+
+
+def _dui_glyph_blit(fc: DuiFace, e: int, pix: list[int], pw: int, cx0: int, cy0: int, cx1: int, cy1: int, gx: int, gy: int, color: int, boost_coverage: bool):
+    """Blend one cached bitmap, top-left at (gx, gy), into `pix` with
+    straight-alpha source-over, clipped to [cx0, cx1) x [cy0, cy1)."""
+    w = fc.e_w[e]
+    h = fc.e_h[e]
+    off = fc.e_off[e]
+    ca = (color >> 24) & 255
+    if ca == 0:
+        return
+    sr = (color >> 16) & 255
+    sg = (color >> 8) & 255
+    sb = color & 255
+    x0 = 0
+    if gx < cx0:
+        x0 = cx0 - gx
+    x1 = w
+    if gx + w > cx1:
+        x1 = cx1 - gx
+    y0 = 0
+    if gy < cy0:
+        y0 = cy0 - gy
+    y1 = h
+    if gy + h > cy1:
+        y1 = cy1 - gy
+    y = y0
+    while y < y1:
+        src = off + y * w + x0
+        dst = (gy + y) * pw + gx + x0
+        x = x0
+        while x < x1:
+            c = fc.pool[src]
+            if c != 0:
+                # 2c - c² increases edge coverage without changing the outline.
+                if boost_coverage:
+                    c = (c * (510 - c) + 127) // 255
+                a = c
+                if ca != 255:
+                    a = (c * ca + 127) // 255
+                if a == 255:
+                    pix[dst] = 0xFF000000 | (color & 0xFFFFFF)
+                elif a != 0:
+                    d = pix[dst]
+                    na = 255 - a
+                    r = (sr * a + ((d >> 16) & 255) * na + 127) // 255
+                    g = (sg * a + ((d >> 8) & 255) * na + 127) // 255
+                    b = (sb * a + (d & 255) * na + 127) // 255
+                    pix[dst] = 0xFF000000 | (r << 16) | (g << 8) | b
+            src += 1
+            dst += 1
+            x += 1
+        y += 1
+
+
+def dui_glyph_draw_text(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, baseline: int, s: str, px: int, color: int) -> int:
+    """Draw a single-line run into a framebuffer and return its advance in
+    pixels.
+
+    `pix` is `pw` x `ph` pixels, one int each, 0xAARRGGBB, row-major (the
+    layout of `UiFramebuffer.pix`). [cx0, cx1) x [cy0, cy1) is the clip
+    rectangle. The pen starts at x; `baseline` is the y of the baseline,
+    which lies on the boundary between pixel rows `baseline - 1` and
+    `baseline` (a flat-bottomed letter's last inked row is `baseline - 1`).
+    A line whose top is at `y` uses `baseline = y + dui_face_ascent(fc, px)`. `px` is pixels per em;
+    `color` is 0xAARRGGBB, its alpha scales the coverage.
+
+    One glyph per code point in string order, pair kerning from `kern`,
+    code points without a glyph draw the font's .notdef box."""
+    return _dui_glyph_draw_text_64(fc, pix, pw, ph, cx0, cy0, cx1, cy1, x, baseline, s, _dui_font_clamp_64(px * 64), color)
+
+
+def _dui_glyph_draw_text_64(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, baseline: int, s: str, size_64: int, color: int, boost_coverage: bool = False) -> int:
+    if fc.font.err != TTF_OK:
+        return 0
+    if cx0 < 0:
+        cx0 = 0
+    if cy0 < 0:
+        cy0 = 0
+    if cx1 > pw:
+        cx1 = pw
+    if cy1 > ph:
+        cy1 = ph
+    if len(pix) < pw * ph:
+        cy1 = cy0                        # inconsistent target: draw nothing
+    pen = 0
+    prev = -1
+    for ch in s:
+        g = dui_ttf_glyph_index(fc.font, ord(ch))
+        if prev >= 0:
+            pen += _dui_glyph_kern_fx(fc, prev, g, size_64)
+        cp = ord(ch)
+        # Whole-pixel placement for ideographs and kana keeps large text
+        # repertoires from filling the cache with four copies of each glyph.
+        quarter_x = (pen + 8) >> 4
+        if (0x3040 <= cp and cp <= 0x30FF) or (0x3400 <= cp and cp <= 0x4DBF) or (0x4E00 <= cp and cp <= 0x9FFF) or (0x2B740 <= cp and cp <= 0x2B81F):
+            quarter_x = ((pen + 32) >> 6) * 4
+        e = _dui_glyph_get_64(fc, g, size_64, quarter_x & 3)
+        if fc.e_w[e] > 0 and cy1 > cy0 and cx1 > cx0:
+            gx = x + (quarter_x >> 2) + fc.e_left[e]
+            gy = baseline - fc.e_top[e]
+            _dui_glyph_blit(fc, e, pix, pw, cx0, cy0, cx1, cy1, gx, gy, color, boost_coverage)
+        pen += fc.e_adv[e]
+        prev = g
+    return (pen + 32) >> 6
