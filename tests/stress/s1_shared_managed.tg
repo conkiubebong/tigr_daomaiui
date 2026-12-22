@@ -1,0 +1,106 @@
+﻿"""Stress: N native threads mutate shared MANAGED DaoMaiUI state while the main
+thread runs a frame loop. argv: mode threads iters. Prints a one-line verdict
+(no output hash that depends on scheduling). Modes:
+  store   WebStateStore.set from all threads        (web bridge state)
+  list    append to one shared list[int]
+  input   UiInput.pointer_move/key/text from threads (event queue)
+  repaint Ui.request_repaint from threads            (repaint request)
+  label   a shared str rewritten by threads, drawn by frames (text updates)
+"""
+import mem
+import sys
+from tigr_thread import spawn, join, Thread
+from daomaiui import Ui, UiInput, dcl_push_button
+from daomaiui.web.state import WebStateStore
+
+ITERS: int = 1000
+MODE: int = 0
+CTL: int = 0          # raw block: [0]=done counter, [8]=start gate
+store = WebStateStore()
+shared: list[int] = []
+inp = UiInput()
+ui = Ui()
+label: str = "init"
+
+
+@callback("C")
+def worker(tid: int) -> int:
+    global label
+    while int(mem.atomic_load(CTL + 8)) == 0:
+        pass
+    i: int = 0
+    while i < ITERS:
+        if MODE == 0:
+            store.set("k" + str(tid % 16), str(i))
+        elif MODE == 1:
+            shared.append(i)
+        elif MODE == 2 or MODE == 5:
+            if i % 3 == 0:
+                inp.pointer_move(i % 300, tid)
+            elif i % 3 == 1:
+                inp.key(65 + (tid % 20), True)
+            else:
+                inp.text("t" + str(tid))
+        elif MODE == 3:
+            ui.request_repaint(i % 7)
+        elif MODE == 6:
+            ui.out.request_copy("c" + str(tid) + ":" + str(i))
+        else:
+            label = "worker " + str(tid) + " iter " + str(i)
+        i += 1
+    mem.atomic_add(CTL, 1)
+    return 0
+
+
+def main() -> int:
+    global MODE, ITERS, CTL, label
+    mode: str = sys.argv[1]
+    n: int = int(sys.argv[2])
+    ITERS = int(sys.argv[3])
+    names: list[str] = ["store", "list", "input", "repaint", "label", "input2", "copy"]
+    MODE = names.index(mode)
+    CTL = mem.alloc(16)
+    mem.atomic_store(CTL, 0)
+    mem.atomic_store(CTL + 8, 0)
+    ths: list[Thread] = []
+    i: int = 0
+    while i < n:
+        ths.append(spawn(callback_address(worker), i))
+        i += 1
+    mem.atomic_store(CTL + 8, 1)
+    frames: int = 0
+    while int(mem.atomic_load(CTL)) < n:
+        # the UI thread: a normal frame loop touching the same objects
+        fin: UiInput = UiInput()
+        if MODE == 2:
+            # swap the global batch out the way UiWindow._drain does
+            batch = inp
+            inp = fin
+            ui.begin_frame(batch)
+        else:
+            ui.begin_frame(fin)
+        dcl_push_button(ui, label, 0, False)
+        ui.end_frame()
+        frames += 1
+    for t in ths:
+        join(t)
+    mem.free(CTL)
+    ok: bool = True
+    detail: str = ""
+    if MODE == 0:
+        ok = store.revision == n * ITERS
+        detail = "revision=" + str(store.revision) + " expect=" + str(n * ITERS) + " keys=" + str(len(store.keys))
+    elif MODE == 1:
+        ok = len(shared) == n * ITERS
+        detail = "len=" + str(len(shared)) + " expect=" + str(n * ITERS)
+    elif MODE == 2 or MODE == 5:
+        ok = len(inp.events) % 4 == 0
+        detail = "events=" + str(len(inp.events))
+    else:
+        detail = "frames=" + str(frames)
+    print(mode + " threads=" + str(n) + " iters=" + str(ITERS) + " " + ("OK " if ok else "CORRUPT ") + detail)
+    return 0 if ok else 3
+
+
+sys.exit(main())
+

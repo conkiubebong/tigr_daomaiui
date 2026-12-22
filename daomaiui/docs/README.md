@@ -13,6 +13,7 @@ Start with the [quick start](quick-start.md).
 - [Shared views](web.md): one semantic view tree for native and Web
 - [Fonts, icons and images](fonts-icons-images.md)
 - [Debug inspector](debug-inspector.md): read the screen of a running app, over HTTP or MCP.
+- [Threads](threading.md): one UI thread; worker threads reach it through the command queue.
 
 ## Platforms and help
 

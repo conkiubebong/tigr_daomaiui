@@ -1,0 +1,75 @@
+"""Worker-thread entry points of the Windows back end, exercised from one
+thread: the queue delivers commands in order through `poll`, a frame request
+and an application command wake the loop, and a closed window refuses pushes.
+The many-thread behaviour is in tests/stress (needs tigr_thread)."""
+
+from daomaiui.core.types import UiInput, DUI_EV_KEY_DOWN, DUI_EV_KEY_UP, DUI_EV_TEXT
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.platform.win32_threads import dui_post_command, dui_post_repaint, dui_post_raw
+from daomaiui.platform.cmd_queue import DUI_CMDQ_TEXT_CP, DUI_CMDQ_USER
+
+win = UiWindow()
+win.set_no_activate(True)
+if not win.open("cmd queue test", 200, 120):
+    print("SKIP: no window could be created in this session")
+    print("WIN32 COMMAND QUEUE PASSED")
+else:
+    q: int = win.command_queue()
+    hwnd: int = win.hwnd()
+    assert q != 0 and hwnd != 0
+
+    # Events and text arrive in the order they were queued.
+    assert dui_post_command(q, hwnd, DUI_EV_KEY_DOWN, 65, 1, 2)
+    assert dui_post_command(q, hwnd, DUI_CMDQ_TEXT_CP, 233, 0, 0)
+    assert dui_post_command(q, hwnd, DUI_EV_KEY_UP, 65, 3, 4)
+    inp = UiInput()
+    assert win.poll(inp, 0)
+    assert len(inp.events) >= 12
+    k: int = len(inp.events) - 12          # key down, text, key up: 4 ints each
+    assert inp.events[k] == DUI_EV_KEY_DOWN and inp.events[k + 1] == 65 and inp.events[k + 2] == 1 and inp.events[k + 3] == 2
+    assert inp.events[k + 4] == DUI_EV_TEXT and inp.events[k + 5] == 0
+    assert inp.events[k + 8] == DUI_EV_KEY_UP and inp.events[k + 9] == 65 and inp.events[k + 10] == 3 and inp.events[k + 11] == 4
+    assert len(inp.texts) == 1 and inp.texts[0] == chr(233)
+
+    # A frame request ends a blocked poll at once (no event, but a frame runs).
+    assert dui_post_repaint(q, hwnd)
+    inp2 = UiInput()
+    start: int = win.time_ms()
+    assert win.poll(inp2, 5000)
+    assert win.time_ms() - start < 2000
+
+    # An application command stops the drain until it is taken, in order.
+    assert dui_post_command(q, hwnd, DUI_CMDQ_USER + 7, 11, 22, 33)
+    assert dui_post_command(q, hwnd, DUI_EV_KEY_DOWN, 66, 0, 0)
+    inp3 = UiInput()
+    start = win.time_ms()
+    assert win.poll(inp3, 5000)
+    assert win.time_ms() - start < 2000
+    assert len(inp3.events) == 0
+    cmd: list[int] = []
+    assert win.take_command(cmd)
+    assert cmd[0] == DUI_CMDQ_USER + 7 and cmd[1] == 11 and cmd[2] == 22 and cmd[3] == 33
+    assert not win.take_command(cmd)
+    inp4 = UiInput()
+    assert win.poll(inp4, 0)
+    assert len(inp4.events) >= 4 and inp4.events[len(inp4.events) - 4] == DUI_EV_KEY_DOWN
+
+    # A full queue refuses instead of losing or overwriting.
+    accepted: int = 0
+    while dui_post_command(q, hwnd, DUI_CMDQ_USER, accepted, 0, 0) and accepted < 100000:
+        accepted += 1
+    assert accepted == 4096
+    assert not dui_post_command(q, hwnd, DUI_CMDQ_USER, 0, 0, 0)
+    n: int = 0
+    while win.take_command(cmd):
+        assert cmd[1] == n
+        n += 1
+    assert n == 4096
+
+    # After close nothing is accepted, and the queue memory is still valid.
+    win.close()
+    assert not dui_post_command(q, hwnd, DUI_EV_KEY_DOWN, 1, 0, 0)
+    assert not dui_post_raw(hwnd, 0, 0, 0)
+    win.release_queue()
+    assert win.command_queue() == 0
+    print("WIN32 COMMAND QUEUE PASSED")

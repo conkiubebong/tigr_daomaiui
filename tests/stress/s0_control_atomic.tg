@@ -1,0 +1,38 @@
+﻿import mem
+import sys
+from tigr_thread import spawn, join, Thread
+
+# CONTROL: raw atomics across N threads. Expected: exact counts, always.
+ROUNDS: int = 20000
+
+
+@callback("C")
+def worker(block: int) -> int:
+    i: int = 0
+    while i < ROUNDS:
+        mem.atomic_add(block, 1)
+        i += 1
+    return 0
+
+
+def main() -> int:
+    n: int = 8
+    if len(sys.argv) > 1:
+        n = int(sys.argv[1])
+    block: int = mem.alloc(8)
+    mem.atomic_store(block, 0)
+    ths: list[Thread] = []
+    i: int = 0
+    while i < n:
+        ths.append(spawn(callback_address(worker), block))
+        i += 1
+    for t in ths:
+        join(t)
+    value: int = int(mem.atomic_load(block))
+    mem.free(block)
+    print("threads=" + str(n) + " count=" + str(value) + " expect=" + str(n * ROUNDS))
+    return 0 if value == n * ROUNDS else 1
+
+
+sys.exit(main())
+

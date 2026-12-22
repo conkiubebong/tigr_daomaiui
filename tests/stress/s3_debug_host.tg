@@ -1,0 +1,46 @@
+﻿"""Host for the debug-server load test. argv: port token seconds
+Runs a window-less frame loop and serves the inspector like an app would
+(UiDebugServer.poll_frame once per turn). Reports frame count and the largest
+gap between two turns of the loop (a stall of the UI thread)."""
+import sys
+import time
+from tigr_net import now_ms
+from daomaiui import Ui, UiInput, dcl_push_button
+from daomaiui.debug.server import UiDebugServer
+from daomaiui.render.raster import UiFramebuffer, dui_render
+
+port: int = int(sys.argv[1])
+token: str = sys.argv[2]
+secs: int = int(sys.argv[3])
+ui = Ui()
+fb = UiFramebuffer()
+fb.resize(320, 240)
+srv = UiDebugServer(port, token)
+if not srv.ok:
+    print("LISTEN FAILED")
+    sys.exit(9)
+print("READY " + str(srv.port))
+t_end: int = now_ms() + secs * 1000
+frames: int = 0
+maxgap: int = 0
+last: int = now_ms()
+actions: int = 0
+while now_ms() < t_end:
+    inp = UiInput()
+    inp.screen_w = 320
+    inp.screen_h = 240
+    ui.begin_frame(inp)
+    dcl_push_button(ui, "Save " + str(frames), 0, False)
+    ui.end_frame()
+    dui_render(fb, ui.draw)
+    srv.poll_frame(ui, fb)
+    while srv.take_action() != "":
+        actions += 1
+    frames += 1
+    n: int = now_ms()
+    if n - last > maxgap:
+        maxgap = n - last
+    last = n
+    time.sleep(0.002)
+srv.close()
+print("DONE frames=" + str(frames) + " max_turn_gap_ms=" + str(maxgap) + " actions=" + str(actions))

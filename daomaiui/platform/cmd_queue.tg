@@ -1,0 +1,173 @@
+"""Thread-safe command queue: the one supported way for worker threads to
+hand work to the UI thread.
+
+Tigr threads (`mem.thread_create`) must not touch managed objects (`Ui`,
+`UiInput`, `WebStateStore`, lists, strings) that another thread can reach:
+reference counts are not atomic (docs/ffi.md, "What is and is not
+thread-safe"). This queue therefore lives in raw memory and carries only
+integers; a worker holds nothing but the queue's address.
+
+It is a bounded multi-producer / single-consumer ring (sequence-number
+protocol; no lock, no spin on a lost race beyond a CAS retry). Producers
+never block: `dui_cmdq_push` returns False when the ring is full.
+
+    q = dui_cmdq_create(1024)          # UI thread, before spawning workers
+    ...worker:  dui_cmdq_push(q, DUI_EV_KEY_DOWN, 65, 0, 0)
+    ...UI loop: dui_cmdq_drain(q, inp, 256) # once per frame, before begin_frame
+    dui_cmdq_destroy(q)                # after every worker was joined
+
+A command is four integers (kind, a, b, c). `kind` is a `DUI_EV_*` value for
+`dui_cmdq_drain`; `DUI_CMDQ_USER` and above is left to the application (use
+`dui_cmdq_pop` to read those). Text travels as one command per code point
+(`DUI_CMDQ_TEXT_CP`)."""
+
+import mem
+from daomaiui.core.types import UiInput
+
+DUI_CMDQ_USER = 1000        # first kind the application may define
+DUI_CMDQ_TEXT_CP = 999      # a = Unicode code point of committed text
+DUI_CMDQ_REPAINT = 998      # no payload: wake the loop and run a frame
+
+_HEAD = 0                   # consumer position (UI thread only)
+_TAIL = 8                   # next position a producer claims
+_CAP = 16
+_CLOSED = 24                # non-zero once the window is closed: push refuses
+_WAKE = 32                  # 1 while a wake-up message is on its way to the UI thread
+_HDR = 64
+_SLOT = 40                  # seq, kind, a, b, c
+
+
+def dui_cmdq_create(capacity: int) -> int:
+    """Allocate a queue for `capacity` commands (rounded up to a power of
+    two, at least 2). Returns its address (0 when out of memory)."""
+    cap = 2
+    while cap < capacity:
+        cap = cap * 2
+    q = mem.alloc(_HDR + cap * _SLOT)
+    if q == 0:
+        return 0
+    mem.atomic_store(q + _HEAD, 0)
+    mem.atomic_store(q + _TAIL, 0)
+    mem.atomic_store(q + _CAP, cap)
+    mem.atomic_store(q + _CLOSED, 0)
+    mem.atomic_store(q + _WAKE, 0)
+    i = 0
+    while i < cap:
+        mem.atomic_store(q + _HDR + i * _SLOT, i)
+        i += 1
+    mem.fence()
+    return q
+
+
+def dui_cmdq_destroy(q: int):
+    """Free the queue. Every producer must have been joined first."""
+    if q != 0:
+        mem.free(q)
+
+
+def dui_cmdq_push(q: int, kind: int, a: int, b: int, c: int) -> bool:
+    """Append one command. Safe from any thread, any number at once.
+    False when the ring is full or the queue was closed (the command was NOT
+    queued: retry or drop)."""
+    if int(mem.atomic_load(q + _CLOSED)) != 0:
+        return False
+    cap = int(mem.atomic_load(q + _CAP))
+    while True:
+        pos = int(mem.atomic_load(q + _TAIL))
+        slot = q + _HDR + (pos & (cap - 1)) * _SLOT
+        seq = int(mem.atomic_load(slot))
+        diff = seq - pos
+        if diff == 0:
+            if int(mem.atomic_cas(q + _TAIL, pos, pos + 1)) == pos:
+                mem.atomic_store(slot + 8, kind)
+                mem.atomic_store(slot + 16, a)
+                mem.atomic_store(slot + 24, b)
+                mem.atomic_store(slot + 32, c)
+                mem.fence()
+                mem.atomic_store(slot, pos + 1)     # publish to the consumer
+                return True
+        elif diff < 0:
+            return False                            # full
+        # diff > 0: another producer claimed this position first; reload
+
+
+def dui_cmdq_close(q: int):
+    """Make every later `dui_cmdq_push` return False. The memory stays valid,
+    so a worker that is still running can not touch freed memory; free it with
+    `dui_cmdq_destroy` once every worker was joined."""
+    if q != 0:
+        mem.atomic_store(q + _CLOSED, 1)
+
+
+def dui_cmdq_open(q: int):
+    """Accept pushes again (a window that is opened a second time)."""
+    if q != 0:
+        mem.atomic_store(q + _CLOSED, 0)
+
+
+def dui_cmdq_wake_needed(q: int) -> bool:
+    """Any thread, after a successful push. True for exactly one caller until
+    the UI thread calls `dui_cmdq_wake_done`: that caller sends the wake-up,
+    so a burst of commands costs one window message, not one each."""
+    return int(mem.atomic_cas(q + _WAKE, 0, 1)) == 0
+
+
+def dui_cmdq_wake_done(q: int):
+    """UI thread, before it drains: the next push asks for a new wake-up."""
+    mem.atomic_store(q + _WAKE, 0)
+
+
+def dui_cmdq_peek_kind(q: int) -> int:
+    """UI thread only. Kind of the oldest command, or -1 when empty."""
+    cap = int(mem.atomic_load(q + _CAP))
+    pos = int(mem.atomic_load(q + _HEAD))
+    slot = q + _HDR + (pos & (cap - 1)) * _SLOT
+    if int(mem.atomic_load(slot)) != pos + 1:
+        return -1
+    return int(mem.atomic_load(slot + 8))
+
+
+def dui_cmdq_pop(q: int, out: list[int]) -> bool:
+    """UI thread only. Take the oldest command into `out` (cleared, then
+    kind, a, b, c). False when the queue is empty."""
+    cap = int(mem.atomic_load(q + _CAP))
+    pos = int(mem.atomic_load(q + _HEAD))
+    slot = q + _HDR + (pos & (cap - 1)) * _SLOT
+    if int(mem.atomic_load(slot)) != pos + 1:
+        return False
+    out.clear()
+    out.append(int(mem.atomic_load(slot + 8)))
+    out.append(int(mem.atomic_load(slot + 16)))
+    out.append(int(mem.atomic_load(slot + 24)))
+    out.append(int(mem.atomic_load(slot + 32)))
+    mem.fence()
+    mem.atomic_store(slot, pos + cap)               # give the slot back
+    mem.atomic_store(q + _HEAD, pos + 1)
+    return True
+
+
+def dui_cmdq_drain(q: int, inp: UiInput, limit: int) -> int:
+    """UI thread only. Move up to `limit` queued commands into `inp` as
+    contract events (`inp.push_event`); `DUI_CMDQ_TEXT_CP` commands become
+    `inp.text`. Returns how many commands were taken. Commands of kind
+    `DUI_CMDQ_USER` and above are left for `dui_cmdq_pop`: drain stops at
+    one so the application sees it in order."""
+    cmd: list[int] = []
+    n = 0
+    while n < limit:
+        pos = int(mem.atomic_load(q + _HEAD))
+        cap = int(mem.atomic_load(q + _CAP))
+        slot = q + _HDR + (pos & (cap - 1)) * _SLOT
+        if int(mem.atomic_load(slot)) != pos + 1:
+            return n
+        if int(mem.atomic_load(slot + 8)) >= DUI_CMDQ_USER:
+            return n
+        dui_cmdq_pop(q, cmd)
+        if cmd[0] == DUI_CMDQ_TEXT_CP:
+            inp.text(chr(cmd[1]))
+        elif cmd[0] == DUI_CMDQ_REPAINT:
+            pass                                    # the wake-up is the effect
+        else:
+            inp.push_event(cmd[0], cmd[1], cmd[2], cmd[3])
+        n += 1
+    return n

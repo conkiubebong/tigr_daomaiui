@@ -1,0 +1,114 @@
+﻿"""Stress the Win32 entry path. Main thread owns the window and runs the real
+poll loop. N worker threads inject input. argv: mode threads iters
+  raw   PostMessageW(hwnd,...) straight from the threads; hwnd travels as a
+        plain int in raw memory (no managed object shared)  -- OS queue as MPSC
+  obj   threads call the shared UiWindow.post(..) method (managed object shared)
+  wheel threads call shared UiWindow.post_wheel (allocates a managed list/call)
+  after threads call shared UiWindow.post_after (shared later_* fields + SetTimer)
+Verdict: delivered KEY_DOWN events vs. successful posts.
+"""
+import mem
+import sys
+from tigr_thread import spawn, join, Thread
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.platform.win32_api import PostMessageW
+from daomaiui.core.types import UiInput, DUI_EV_KEY_DOWN
+
+ITERS: int = 1000
+MODE: int = 0
+CTL: int = 0      # [0]=done  [8]=gate  [16]=posts ok  [24]=posts failed  [32]=hwnd
+win = UiWindow()
+
+
+@callback("C")
+def worker(tid: int) -> int:
+    while int(mem.atomic_load(CTL + 8)) == 0:
+        pass
+    hwnd: int = int(mem.atomic_load(CTL + 32))
+    i: int = 0
+    while i < ITERS:
+        ok: bool = False
+        if MODE == 0:
+            ok = int(PostMessageW(hwnd, u32(256), 65 + (tid % 20), 1)) != 0
+        elif MODE == 1:
+            ok = win.post(256, 65 + (tid % 20), 1)
+        elif MODE == 2:
+            ok = win.post_wheel(10, 10, 120)
+        else:
+            win.post_after(1, 256, 65, 1)
+            ok = True
+        if ok:
+            mem.atomic_add(CTL + 16, 1)
+        else:
+            mem.atomic_add(CTL + 24, 1)
+        i += 1
+    mem.atomic_add(CTL, 1)
+    return 0
+
+
+def main() -> int:
+    global MODE, ITERS, CTL
+    mode: str = sys.argv[1]
+    n: int = int(sys.argv[2])
+    ITERS = int(sys.argv[3])
+    names: list[str] = ["raw", "obj", "wheel", "after"]
+    MODE = names.index(mode)
+    CTL = mem.alloc(64)
+    i: int = 0
+    while i < 8:
+        mem.atomic_store(CTL + i * 8, 0)
+        i += 1
+    if not win.open("stress", 200, 120):
+        print("OPEN FAILED")
+        return 9
+    win.set_synthetic_only(True)
+    mem.atomic_store(CTL + 32, win.hwnd())
+    ths: list[Thread] = []
+    i = 0
+    while i < n:
+        ths.append(spawn(callback_address(worker), i))
+        i += 1
+    mem.atomic_store(CTL + 8, 1)
+    keys: int = 0
+    wheels: int = 0
+    polls: int = 0
+    quiet: int = 0
+    while quiet < 20:
+        inp = UiInput()
+        win.poll(inp, 2)
+        polls += 1
+        j: int = 0
+        got: int = 0
+        while j + 3 < len(inp.events):
+            if inp.events[j] == DUI_EV_KEY_DOWN:
+                keys += 1
+                got += 1
+            elif inp.events[j] == 5:
+                wheels += 1
+                got += 1
+            j += 4
+        if got == 0 and int(mem.atomic_load(CTL)) >= n:
+            quiet += 1
+        else:
+            quiet = 0
+    for t in ths:
+        join(t)
+    okc: int = int(mem.atomic_load(CTL + 16))
+    bad: int = int(mem.atomic_load(CTL + 24))
+    win.close()
+    mem.free(CTL)
+    exp: int = n * ITERS
+    delivered: int = keys + wheels
+    verdict: str = "OK"
+    rc: int = 0
+    if MODE == 3:
+        verdict = "INFO"
+    elif delivered != okc:
+        verdict = "LOST_OR_DUP"
+        rc = 3
+    print(mode + " threads=" + str(n) + " iters=" + str(ITERS) + " " + verdict + " posted_ok=" + str(okc) + " post_failed=" + str(bad) + " delivered=" + str(delivered) + " attempted=" + str(exp))
+    return rc
+
+
+sys.exit(main())
+

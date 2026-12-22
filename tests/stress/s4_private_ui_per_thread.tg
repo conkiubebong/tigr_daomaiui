@@ -1,0 +1,118 @@
+﻿"""Each thread owns a PRIVATE Ui/UiInput/UiFramebuffer (nothing shared by the
+caller) and runs the same frames. Only module-level singletons (_DFX effects
+stack, _DIN_STRS line-edit strings, _DK_CARDS, _DUI_FONTS, ...) are shared.
+Per thread: din_line_edit must return the thread's own text and the draw list
+checksum must equal the single-thread baseline. argv: threads frames"""
+import mem
+import sys
+from tigr_thread import spawn, join, Thread
+from daomaiui import Ui, UiInput, dcl_push_button
+from daomaiui.inputs.line_edit import DinLineOpts, din_line_edit
+from daomaiui.render.raster import UiFramebuffer, dui_render
+from daomaiui.theme.style_sheet import dss_widget, dss_state
+from daomaiui.text.labels import dui_text_width
+from daomaiui.core.context import DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_HOVER
+
+FRAMES: int = 200
+USE_EDIT: bool = True
+USE_BTN: bool = True
+USE_RENDER: bool = True
+PROBE: int = 0   # 1 make_id, 2 font/px, 3 allocate, 4 dss_widget, 5 interact
+CTL: int = 0     # [0]=done [8]=gate [16]=text mismatches [24]=checksum mismatches [32]=baseline checksum
+
+
+def one_thread_pass(tid: int) -> list[int]:
+    ui = Ui()
+    fb = UiFramebuffer()
+    fb.resize(160, 80)
+    opts = DinLineOpts()
+    mine: str = "T" + str(tid)
+    wrong: int = 0
+    sums: int = 0
+    f: int = 0
+    while f < FRAMES:
+        inp = UiInput()
+        inp.screen_w = 160
+        inp.screen_h = 80
+        inp.time_ms = f * 16
+        ui.begin_frame(inp)
+        got: str = mine
+        if USE_EDIT:
+            got = din_line_edit(ui, "##field", mine, opts)
+        if got != mine:
+            wrong += 1
+        if PROBE == 1:
+            ui.make_id("Save")
+        if PROBE == 2:
+            pf = ui.font_of(ui.style.font_button_pt, False)
+            dui_text_width("Save", pf)
+            ui.px(ui.style.control_h_pt)
+        if PROBE == 3:
+            ui.allocate(40, 20)
+        if PROBE == 4:
+            pid = ui.make_id("Save")
+            dss_widget(ui, "push-button", "", "Save", pid, dss_state(ui, pid, False))
+        if PROBE == 5:
+            pid2 = ui.make_id("Save")
+            ui.allocate(40, 20)
+            ui.interact(pid2, ui.ax, ui.ay, 40, 20, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "button")
+        if USE_BTN:
+            dcl_push_button(ui, "Save", 0, False)
+        ui.end_frame()
+        if USE_RENDER:
+            dui_render(fb, ui.draw)
+        sums = (sums * 31 + len(ui.draw.cmds)) % 1000003
+        f += 1
+    return [wrong, sums]
+
+
+@callback("C")
+def worker(tid: int) -> int:
+    while int(mem.atomic_load(CTL + 8)) == 0:
+        pass
+    r: list[int] = one_thread_pass(tid)
+    if r[0] != 0:
+        mem.atomic_add(CTL + 16, 1)
+    if r[1] != int(mem.atomic_load(CTL + 32)):
+        mem.atomic_add(CTL + 24, 1)
+    mem.atomic_add(CTL, 1)
+    return 0
+
+
+def main() -> int:
+    global CTL, USE_EDIT, USE_BTN, USE_RENDER, PROBE
+    n: int = int(sys.argv[1])
+    what: str = sys.argv[2]
+    pn: list[str] = ["id", "font", "alloc", "dss", "interact"]
+    if what in pn:
+        PROBE = pn.index(what) + 1
+    USE_EDIT = what == "all" or what == "edit"
+    USE_BTN = what == "all" or what == "btn"
+    USE_RENDER = what == "all" or what == "render" or what == "btn_render"
+    if what == "btn_render":
+        USE_BTN = True
+    CTL = mem.alloc(64)
+    i: int = 0
+    while i < 8:
+        mem.atomic_store(CTL + i * 8, 0)
+        i += 1
+    base: list[int] = one_thread_pass(0)          # single-thread baseline
+    mem.atomic_store(CTL + 32, base[1])
+    ths: list[Thread] = []
+    i = 0
+    while i < n:
+        ths.append(spawn(callback_address(worker), i))
+        i += 1
+    mem.atomic_store(CTL + 8, 1)
+    for t in ths:
+        join(t)
+    bad_text: int = int(mem.atomic_load(CTL + 16))
+    bad_sum: int = int(mem.atomic_load(CTL + 24))
+    mem.free(CTL)
+    ok: bool = bad_text == 0 and bad_sum == 0 and base[0] == 0
+    print("private-Ui " + what + " threads=" + str(n) + " frames=" + str(FRAMES) + " baseline_wrong=" + str(base[0]) + " " + ("OK" if ok else "CROSSTALK") + " threads_wrong_text=" + str(bad_text) + " threads_wrong_checksum=" + str(bad_sum))
+    return 0 if ok else 3
+
+
+sys.exit(main())
+

@@ -1,0 +1,16 @@
+﻿"""Host for the web-bridge liveness test: serve_once in a loop and log how long each call blocked."""
+from tigr_net import now_ms
+from daomaiui.web.bridge import WebMcpBridge
+
+def reply(command: str) -> str:
+    return "{\"ok\":true}"
+
+bridge = WebMcpBridge(18790, "tok", "")
+print("READY")
+i: int = 0
+while i < 4:
+    t0: int = now_ms()
+    r: bool = bridge.serve_once(reply)
+    print("serve_once#" + str(i) + " ok=" + str(r) + " blocked_ms=" + str(now_ms() - t0))
+    i += 1
+bridge.close()

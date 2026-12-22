@@ -1,0 +1,51 @@
+﻿"""Bisect: threads only MEASURE text (no Ui at all). argv: threads font(0=builtin)"""
+import mem
+import sys
+from tigr_thread import spawn, join, Thread
+from daomaiui.text.labels import dui_text_advance, dui_text_height
+
+CTL: int = 0
+FONT: int = 0
+
+
+@callback("C")
+def worker(tid: int) -> int:
+    while int(mem.atomic_load(CTL + 8)) == 0:
+        pass
+    i: int = 0
+    bad: int = 0
+    base: int = dui_text_advance("Save", FONT)
+    while i < 3000:
+        s: str = "Save" + str(i % 10) + str(tid)
+        w: int = dui_text_advance(s, FONT)
+        if dui_text_advance("Save", FONT) != base or w <= 0:
+            bad += 1
+        i += 1
+    mem.atomic_add(CTL + 16, bad)
+    mem.atomic_add(CTL, 1)
+    return 0
+
+
+def main() -> int:
+    global CTL, FONT
+    n: int = int(sys.argv[1])
+    FONT = int(sys.argv[2])
+    CTL = mem.alloc(64)
+    i: int = 0
+    while i < 8:
+        mem.atomic_store(CTL + i * 8, 0)
+        i += 1
+    ths: list[Thread] = []
+    i = 0
+    while i < n:
+        ths.append(spawn(callback_address(worker), i))
+        i += 1
+    mem.atomic_store(CTL + 8, 1)
+    for t in ths:
+        join(t)
+    bad: int = int(mem.atomic_load(CTL + 16))
+    print("measure threads=" + str(n) + " font=" + str(FONT) + " wrong_results=" + str(bad))
+    return 0 if bad == 0 else 3
+
+
+sys.exit(main())

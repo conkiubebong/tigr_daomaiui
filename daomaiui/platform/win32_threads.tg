@@ -1,0 +1,36 @@
+# Thread-safe entry points of the Windows back end: what a worker thread may
+# call. Both take only integers (a queue address and a window handle), never a
+# managed object. See docs/threading.md.
+
+from daomaiui.platform.win32_api import PostMessageW
+from daomaiui.platform.cmd_queue import dui_cmdq_push, dui_cmdq_wake_needed, DUI_CMDQ_REPAINT
+
+
+def dui_post_command(q: int, hwnd: int, kind: int, a: int, b: int, c: int) -> bool:
+    """Queue one command for the UI thread and wake its `poll`. Safe from any
+    thread, any number at once; `q` is `UiWindow.command_queue()` and `hwnd`
+    is `UiWindow.hwnd()`, both read on the UI thread before the workers start.
+    False when the queue is full or closed: the command was not queued (retry
+    or drop). An accepted command is never lost, unlike a raw `PostMessageW`."""
+    if not dui_cmdq_push(q, kind, a, b, c):
+        return False
+    # WM_NULL wakes a blocked `poll`; the window procedure ignores it. One
+    # wake-up covers a whole burst (the flag is cleared before each drain), so
+    # many workers never flood the OS message queue. A failed post is harmless:
+    # the command is queued and the next poll delivers it.
+    if dui_cmdq_wake_needed(q):
+        PostMessageW(hwnd, u32(0), 0, 0)
+    return True
+
+
+def dui_post_repaint(q: int, hwnd: int) -> bool:
+    """Ask the UI thread to run a frame (a worker finished something and the
+    screen must show it). Safe from any thread."""
+    return dui_post_command(q, hwnd, DUI_CMDQ_REPAINT, 0, 0, 0)
+
+
+def dui_post_raw(hwnd: int, msg: int, wp: int, lp: int) -> bool:
+    """Post a raw Win32 message from any thread. The OS queue is the only
+    buffer (about 10000 messages, shared with the user's input): False means
+    the message was dropped. Prefer `dui_post_command`."""
+    return int(PostMessageW(hwnd, u32(msg), wp, lp)) != 0

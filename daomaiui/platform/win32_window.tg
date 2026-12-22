@@ -11,6 +11,7 @@ from daomaiui.platform.win32_input import dui_win32_scale, dui_win32_translate, 
 from daomaiui.platform.win32_present import _dui_win32_present_bits, _dui_win32_present_bits_rects, _dui_win32_probe_rect, _dui_win32_convert_rect, _dui_win32_convert, _dui_win32_probe_direct, _dui_win32_probe_set_rect, _dui_win32_present_direct, _dui_win32_bmi, _dui_win32_present_direct_rects, _dui_win32_ensure_bits
 from daomaiui.platform.win32_proc import _dui_win32_register, _dui_win32_create, dui_win32_timerproc, _dui_win32_apply_ime, _dui_win32_outer
 from daomaiui.platform.win32_system import dui_win32_wide_buffer, dui_win32_ticks_per_second, dui_win32_ticks
+from daomaiui.platform.cmd_queue import dui_cmdq_create, dui_cmdq_close, dui_cmdq_open, dui_cmdq_destroy, dui_cmdq_drain, dui_cmdq_peek_kind, dui_cmdq_pop, dui_cmdq_wake_done, DUI_CMDQ_USER
 
 
 # ----------------------------------------------------------------- window ---
@@ -19,6 +20,7 @@ class UiWindow:
     """The Win32 back end (DESIGN.md 7.1). One instance per process."""
 
     is_open: bool
+    cmdq: int                # address of the thread-safe command queue (0 = none yet)
     no_activate: bool        # show the window without taking the keyboard focus
     t0: int                  # performance-counter value at `open`
     freq: int                # performance-counter ticks per second
@@ -72,6 +74,7 @@ class UiWindow:
         self.last_area = 0
         self.last_rects = 0
         self.is_open = False
+        self.cmdq = 0
         self.no_activate = False
         self.t0 = 0
         self.freq = 1
@@ -140,10 +143,19 @@ class UiWindow:
             ShowWindow(hwnd, i32(4))         # SW_SHOWNOACTIVATE
         else:
             ShowWindow(hwnd, i32(1))         # SW_SHOWNORMAL
+        if self.cmdq == 0:
+            self.cmdq = dui_cmdq_create(4096)
+        else:
+            dui_cmdq_open(self.cmdq)
         self.is_open = True
         return True
+
     def close(self):
-        """Destroy the window. Safe to call twice."""
+        """Destroy the window. Safe to call twice. Worker threads that still
+        push commands get False from then on; free the queue with
+        `release_queue` once they were joined."""
+        if self.cmdq != 0:
+            dui_cmdq_close(self.cmdq)
         hwnd = _DUI_W32.hwnd
         if hwnd != 0:
             DestroyWindow(hwnd)
@@ -156,6 +168,48 @@ class UiWindow:
     def hwnd(self) -> int:
         """The native window handle (for tests and platform-specific code)."""
         return _DUI_W32.hwnd
+
+    # ------------------------------------------------- worker threads ---
+
+    def command_queue(self) -> int:
+        """Address of the queue worker threads use to reach this window
+        (0 before `open`). Read it on the UI thread and hand the integer to
+        the workers with `hwnd()`; they call `dui_post_command` from
+        daomaiui.platform.win32_threads. Nothing else of the UI may be
+        touched from another thread (docs/threading.md)."""
+        return self.cmdq
+
+    def take_command(self, out: list[int]) -> bool:
+        """UI thread. Next application command (kind >= `DUI_CMDQ_USER`)
+        into `out` as [kind, a, b, c]; False when none is waiting. `poll`
+        returns as soon as one is waiting and delivers no later command
+        before it was taken, so call this in a loop once per frame."""
+        if self.cmdq == 0:
+            return False
+        if dui_cmdq_peek_kind(self.cmdq) < DUI_CMDQ_USER:
+            return False
+        return dui_cmdq_pop(self.cmdq, out)
+
+    def release_queue(self):
+        """Free the command queue. Only after `close` and after every worker
+        thread that holds its address was joined."""
+        if self.cmdq != 0:
+            dui_cmdq_destroy(self.cmdq)
+            self.cmdq = 0
+
+    def _drain_commands(self, inp: UiInput) -> int:
+        """Move the queued commands below `DUI_CMDQ_USER` into `inp`; the
+        count includes commands that only ask for a frame."""
+        if self.cmdq == 0:
+            return 0
+        dui_cmdq_wake_done(self.cmdq)
+        return dui_cmdq_drain(self.cmdq, inp, 256)
+
+    def _command_waiting(self) -> bool:
+        """An application command is at the head of the queue."""
+        if self.cmdq == 0:
+            return False
+        return dui_cmdq_peek_kind(self.cmdq) >= DUI_CMDQ_USER
 
     def set_title(self, title: str):
         wt: list[u16] = title.encode_utf16z()
@@ -234,9 +288,10 @@ class UiWindow:
         while waiting:
             self._pump()
             made += self._drain(inp)
+            made += self._drain_commands(inp)
             if _DUI_W32.close_requested or _DUI_W32.destroyed:
                 waiting = False
-            elif made > 0 or _DUI_W32.dirty or self.paste_pending or wait_ms == 0:
+            elif made > 0 or _DUI_W32.dirty or self.paste_pending or wait_ms == 0 or self._command_waiting():
                 waiting = False
             else:
                 ms = _DUI_W32_INFINITE
@@ -267,7 +322,8 @@ class UiWindow:
     def post(self, msg: int, wp: int, lp: int) -> bool:
         """Post a message to this window's own queue. It then travels the
         path a real message takes (`PeekMessageW` -> `TranslateMessage` ->
-        `DispatchMessageW` -> the window procedure -> `poll`). For tests."""
+        `DispatchMessageW` -> the window procedure -> `poll`). For tests.
+        UI thread only: a worker thread uses `dui_post_command`."""
         if _DUI_W32.hwnd == 0:
             return False
         return int(PostMessageW(_DUI_W32.hwnd, u32(msg), wp, lp)) != 0
@@ -283,7 +339,8 @@ class UiWindow:
     def post_wheel(self, x: int, y: int, delta: int) -> bool:
         """Post a vertical wheel message for client position (x, y); a real
         one carries screen coordinates, so they are converted here. Marked
-        with `DUI_W32_SYNTHETIC`."""
+        with `DUI_W32_SYNTHETIC`. UI thread only (it builds a managed list);
+        a worker queues a wheel event with `dui_post_command`."""
         pt: list[i32] = [i32(x), i32(y)]
         ClientToScreen(_DUI_W32.hwnd, pt)
         sx = int(pt[0])
@@ -300,7 +357,8 @@ class UiWindow:
     def post_after(self, ms: int, msg: int, wp: int, lp: int):
         """Post a message to this window's queue ms milliseconds from now
         (a one-shot system timer; one pending message at a time). Lets a
-        single-threaded test wake a poll that is blocked. For tests."""
+        single-threaded test wake a poll that is blocked. For tests. UI
+        thread only: the pending slot is shared and not locked."""
         _DUI_W32.later_msg = msg
         _DUI_W32.later_wp = wp
         _DUI_W32.later_lp = lp

@@ -12,6 +12,7 @@ Install with `daomai install tigr_daomaiui`. Imports: `daomaiui` and its subpack
 | --- | --- | --- |
 | Lay out widgets and collect per-frame input and draw commands | `Ui`, `UiInput`, `dct_row_begin`, `dct_row_end` | `daomaiui/core/context.tg`, `daomaiui/core/types.tg`, `daomaiui/containers/row.tg` |
 | Build buttons, line editors, message dialogs and tables | `dcl_push_button`, `din_line_edit`, `ddl_message`, `dvw_table_begin` | `daomaiui/widgets/push_button.tg`, `daomaiui/inputs/line_edit.tg`, `daomaiui/dialogs/message.tg`, `daomaiui/views/table.tg` |
+| Feed the UI thread from worker threads without sharing any object | `dui_post_command`, `dui_post_repaint`, `UiWindow.command_queue`, `UiWindow.take_command`, `dui_cmdq_create`, `dui_cmdq_push`, `dui_cmdq_drain` | `daomaiui/platform/cmd_queue.tg`, `daomaiui/platform/win32_threads.tg`, `daomaiui/platform/win32_window.tg` |
 | Rasterize drawing commands into a framebuffer or present them in a native window | `UiFramebuffer`, `dui_render`, `dui_render_region`, `UiWindow` | `daomaiui/render/raster.tg`, `daomaiui/platform/win32.tg`, `daomaiui/platform/linux_x11.tg`, `daomaiui/platform/macos.tg` |
 | Load fonts into named families with a per-code-point fallback chain, and draw icon-font (Lucide) glyphs | `dui_font_family`, `dui_font_family_add`, `dui_icon_font_load`, `dui_icon_name`, `dui_lucide_cp` | `daomaiui/text/font_registry.tg`, `daomaiui/kit/icon_font.tg`, `daomaiui/kit/icons_lucide.tg` |
 | Decode a PNG (via `tigr_image`) into a kit image store | `dui_image_load_png`, `dui_image_load_png_bytes` | `daomaiui/render/images_png.tg` |
@@ -300,6 +301,7 @@ display is available.
 - `daomaiui/kit/toast.tg`
 - `daomaiui/platform/linux_x11.tg`
 - `daomaiui/platform/macos.tg`
+- `daomaiui/platform/cmd_queue.tg`
 - `daomaiui/platform/win32.tg`
 - `daomaiui/platform/win32_api.tg`
 - `daomaiui/platform/win32_constants.tg`
@@ -308,6 +310,7 @@ display is available.
 - `daomaiui/platform/win32_proc.tg`
 - `daomaiui/platform/win32_state.tg`
 - `daomaiui/platform/win32_system.tg`
+- `daomaiui/platform/win32_threads.tg`
 - `daomaiui/platform/win32_window.tg`
 - `daomaiui/render/animation.tg`
 - `daomaiui/render/damage.tg`
