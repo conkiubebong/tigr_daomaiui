@@ -1,0 +1,122 @@
+# Tab helpers: pointer test, key modifiers, tab ids and sizes, and the closed / moved / added results.
+
+from daomaiui.containers._shared.row_h import _dct_row_h
+from daomaiui.containers._shared.st import _dct_st
+from daomaiui.containers._shared.style import _dct_style
+from daomaiui.containers.constants import DCT_TABS_CLOSABLE, DCT_TAB_BOTTOM, DCT_TAB_LEFT, DCT_TAB_RIGHT
+from daomaiui.containers.shared_state import _DCT_K_C, _DCT_K_D, _DCT_K_E, _DCT_K_F, _DCT_ROOT
+from daomaiui.theme.style_sheet import dss_font, dss_outer_h, dss_outer_w
+from daomaiui.kit.constants import DK_ICON_NONE
+from daomaiui.text.labels import dui_hash_int, dui_hash_str, dui_text_height, dui_text_width
+from daomaiui.core.types import DUI_EV_KEY_DOWN, DUI_EV_STRIDE, DUI_MOD_ALT, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.context import Ui
+
+
+def _dct_pointer_over(ui: Ui, x: int, y: int, w: int, h: int) -> bool:
+    """The pointer is in the rectangle (and its clip) on the layer being
+    emitted into, whatever widget of that layer is under it."""
+    if not ui.pointer_present or ui.hot_key != ui.lay_key:
+        return False
+    px_ = ui.pointer_x
+    py = ui.pointer_y
+    if px_ < x or py < y or px_ >= x + w or py >= y + h:
+        return False
+    if px_ < ui.clip_x or py < ui.clip_y:
+        return False
+    return px_ < ui.clip_x + ui.clip_w and py < ui.clip_y + ui.clip_h
+
+def _dct_key_mod(ui: Ui, key: int, mods: int) -> int:
+    """Key-down events of `key` with exactly the modifiers `mods` (of
+    Shift, Ctrl, Alt)."""
+    c = 0
+    i = 0
+    n = len(ui.events)
+    while i < n:
+        if ui.events[i] == DUI_EV_KEY_DOWN and ui.events[i + 1] == key:
+            m = ui.events[i + 2] & (DUI_MOD_SHIFT | DUI_MOD_CTRL | DUI_MOD_ALT)
+            if m == mods:
+                c += 1
+        i += DUI_EV_STRIDE
+    return c
+
+def _dct_tab_ids(tid: int, titles: list[str]) -> list[int]:
+    """Tab ids from the titles (a repeated title counts its repeats), so a
+    tab keeps its id - and its press - when the application moves it."""
+    ids: list[int] = []
+    n = len(titles)
+    i = 0
+    while i < n:
+        t = titles[i]
+        k = 0
+        j = 0
+        while j < i:
+            if titles[j] == t:
+                k += 1
+            j += 1
+        ids.append(dui_hash_int(dui_hash_str(tid, t), k))
+        i += 1
+    return ids
+
+def _dct_tab_bar_h(ui: Ui) -> int:
+    return _dct_row_h(ui) + ui.px(6)
+
+def _dct_tab_extent(ui: Ui, titles: list[str], icons: list[int], flags: int) -> int:
+    """Width of the widest tab of a vertical strip."""
+    pad = ui.px(10)
+    best = ui.px(48)
+    n = len(titles)
+    i = 0
+    while i < n:
+        t = titles[i]
+        s = 2 * pad + dui_text_width(t, ui.font)
+        if i < len(icons) and icons[i] != DK_ICON_NONE:
+            s += ui.px(14) + ui.px(6)
+        if (flags & DCT_TABS_CLOSABLE) != 0:
+            s += ui.px(6) + ui.px(16)
+        if s > best:
+            best = s
+        i += 1
+    return best
+
+def dct_tab_closed(ui: Ui) -> int:
+    """After a tab bar call: the index whose close button (or middle click)
+    asked to close it this frame, else -1. The application removes it."""
+    return ui.mem_get(_DCT_ROOT, _DCT_K_C, -1)
+
+def dct_tab_moved_from(ui: Ui) -> int:
+    """After a tab bar call: the index of the tab dragged past a neighbour
+    this frame, else -1; `dct_tab_moved_to` is where it goes. The
+    application swaps the two (the returned current index already
+    follows)."""
+    return ui.mem_get(_DCT_ROOT, _DCT_K_D, -1)
+
+def dct_tab_moved_to(ui: Ui) -> int:
+    return ui.mem_get(_DCT_ROOT, _DCT_K_E, -1)
+
+def dct_tab_added(ui: Ui) -> bool:
+    """After a tab bar call: True when its "+" button was clicked."""
+    return ui.mem_get(_DCT_ROOT, _DCT_K_F, 0) != 0
+
+def _dct_pos_name(position: int) -> str:
+    if position == DCT_TAB_BOTTOM:
+        return "bottom"
+    if position == DCT_TAB_LEFT:
+        return "left"
+    if position == DCT_TAB_RIGHT:
+        return "right"
+    return "top"
+
+def _dct_tab_size(ui: Ui, titles: list[str], icons: list[int], i: int, tab_id: int, vertical: bool, closable: bool, selected: bool) -> int:
+    """--- ONO-0453 --- The main-axis size of tab `i` when the sheet styles
+    `tab-bar::tab` (padding, border, font, `width` / `min-width` ...), else -1."""
+    if not _dct_style(ui, "tab-bar::tab", "", titles[i], tab_id, _dct_st(ui, tab_id, selected)):
+        return -1
+    tfont = dss_font(ui)
+    if vertical:
+        return dss_outer_h(ui, dui_text_height(tfont))
+    s = dui_text_width(titles[i], tfont)
+    if i < len(icons) and icons[i] != DK_ICON_NONE:
+        s += ui.px(14) + ui.px(6)
+    if closable:
+        s += ui.px(6) + ui.px(16)
+    return dss_outer_w(ui, s)

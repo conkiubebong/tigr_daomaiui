@@ -1,0 +1,189 @@
+# Tab bar, tab pages and the tab widget that combines them.
+
+from daomaiui.containers._shared.base import _dct_base
+from daomaiui.containers._shared.cls import _dct_cls
+from daomaiui.containers._shared.drop import _dct_drop
+from daomaiui.containers._shared.g import _dct_g
+from daomaiui.containers._shared.height import _dct_height
+from daomaiui.containers._shared.lay import _dct_lay
+from daomaiui.containers._shared.line import _dct_line
+from daomaiui.containers._shared.push import _dct_push
+from daomaiui.containers._shared.region_close import _dct_region_close
+from daomaiui.containers._shared.region_open import _dct_region_open
+from daomaiui.containers._shared.scope_begin import _dct_scope_begin
+from daomaiui.containers._shared.scope_end import _dct_scope_end
+from daomaiui.containers._shared.style import _dct_style
+from daomaiui.containers._shared.width import _dct_width
+from daomaiui.containers.constants import DCT_TAB_BOTTOM, DCT_TAB_LEFT, DCT_TAB_RIGHT, DCT_TAB_TOP
+from daomaiui.containers.shared_state import _DCT_M_PAGE, _DCT_M_TABW
+from daomaiui.theme.style_sheet import DSS_HEIGHT, dss_begin, dss_box_begin, dss_box_end, dss_content_h, dss_content_w, dss_content_x, dss_content_y, dss_is_set, dss_px, dss_rule_count, dss_styled
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.text.labels import dui_hash_str
+from daomaiui.core.context import Ui
+from daomaiui.containers.tabs_helpers import _dct_pos_name, _dct_tab_bar_h, _dct_tab_extent
+from daomaiui.containers.tabs_strip import _dct_tabs
+
+
+def dct_tab_bar(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, cls: str) -> int:
+    """A tab bar across the width left: pass the titles, per-tab icons
+    (`DK_ICON_*`; an empty list: none) and marks (`DCT_TAB_MODIFIED`,
+    `DCT_TAB_NO_CLOSE`; empty: none), the current index and `DCT_TABS_*`
+    flags; returns the new current index. A press selects a tab; the
+    focused tab takes Left / Right / Home / End; with `DCT_TABS_CTRL_TAB`
+    Ctrl+Tab / Ctrl+Shift+Tab cycle. `DCT_TABS_CLOSABLE`: a close button
+    per tab and a middle click close (`dct_tab_closed`); `DCT_TABS_MOVABLE`:
+    drag a tab along the bar (`dct_tab_moved_from` / `_to`); `DCT_TABS_ADD`:
+    a "+" button (`dct_tab_added`); `DCT_TABS_MENU`: a list of every tab.
+    When the tabs do not fit, scroll buttons and the list appear and the
+    wheel scrolls; the current tab is kept in view. The application owns
+    the lists and applies closes and moves. Sizing: exact in the first
+    frame (tab sizes come from the titles)."""
+    tid = ui.make_id(label)
+    w = ui.available_width()
+    h = _dct_tab_bar_h2(ui, tid, cls, DCT_TAB_TOP)
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    return _dct_tabs(ui, tid, titles, icons, marks, current, flags, DCT_TAB_TOP, x, y, w, h, cls)
+
+def _dct_tab_bar_h2(ui: Ui, tid: int, cls: str, position: int) -> int:
+    """Height of a horizontal tab bar: the row and 6 px, or the `height` of
+    a `tab-bar` rule."""
+    if dss_rule_count() > 0:
+        dss_begin(ui, "tab-bar", _dct_cls(cls, _dct_pos_name(position)), "bar", tid, 0)
+        if dss_styled() and dss_is_set(DSS_HEIGHT):
+            return dss_px(ui, DSS_HEIGHT)
+    return _dct_tab_bar_h(ui)
+
+def dct_tab_page_begin(ui: Ui, label: str, h_pt: int, cls: str):
+    """The page under a `dct_tab_bar`: a panel as wide as the layout and
+    `h_pt` high (`DCT_FILL` / 0: the room below); content is laid out
+    vertically inside its padding, clipped to it, and `DCT_FILL` heights
+    inside end at its bottom. Close with `dct_tab_page_end`. Exact in the
+    first frame."""
+    pid = ui.make_id(label)
+    x = _dct_lay(ui, 3)
+    y = _dct_lay(ui, 4)
+    w = ui.available_width()
+    h = _dct_height(ui, h_pt)
+    _dct_page_open(ui, pid, x, y, w, h, DCT_TAB_TOP, True, "tab-page", cls)
+
+def _dct_page_open(ui: Ui, pid: int, x: int, y: int, w: int, h: int, position: int, framed: bool, ptype: str, cls: str):
+    r = ui.px(ui.style.radius_pt)
+    fill = ui.style.col_panel
+    line = _dct_line(ui)
+    # --- ONO-0453: the sheet paints the page (`tab-page`, `tab-widget::pane`)
+    psty = _dct_style(ui, ptype, cls, "pane", pid, 0)
+    if psty:
+        dss_box_begin(ui, x, y, w, h)
+        cx0 = dss_content_x()
+        cy0 = dss_content_y()
+        cw0 = dss_content_w()
+        ch0 = dss_content_h()
+        _dct_scope_begin(ptype, cls, "pane")
+        ui.push_id_int(pid)
+        old0 = _dct_region_open(ui, cx0, cy0, cw0, ch0, True)
+        rec0: list[int] = [pid, x, y, w, h, old0, 1, 1]
+        _dct_push(ui, rec0, _DCT_M_PAGE)
+        return
+    _dct_scope_begin(ptype, cls, "pane")
+    if framed:
+        tl = 0
+        tr = r
+        br = r
+        bl = r
+        if position == DCT_TAB_BOTTOM:
+            tl = r
+            bl = 0
+        elif position == DCT_TAB_LEFT:
+            tl = 0
+            tr = r
+        elif position == DCT_TAB_RIGHT:
+            tl = r
+            tr = 0
+        ui.paint_rrect4(x * 256, y * 256, w * 256, h * 256, tl * 256, tr * 256, br * 256, bl * 256, fill)
+        ui.paint_stroke4(x * 256, y * 256, w * 256, h * 256, tl * 256, tr * 256, br * 256, bl * 256, 256, DUI_STROKE_INSIDE, line)
+    pad = ui.px(8)
+    ui.push_id_int(pid)
+    old = _dct_region_open(ui, x + pad, y + pad, w - 2 * pad, h - 2 * pad, True)
+    rec: list[int] = [pid, x, y, w, h, old, 0, 1]
+    _dct_push(ui, rec, _DCT_M_PAGE)
+
+def _dct_page_close(ui: Ui):
+    pb = _dct_base(ui, _DCT_M_PAGE)
+    pid = _dct_g(ui, pb)
+    x = _dct_g(ui, pb + 1)
+    y = _dct_g(ui, pb + 2)
+    w = _dct_g(ui, pb + 3)
+    h = _dct_g(ui, pb + 4)
+    old = _dct_g(ui, pb + 5)
+    psty = _dct_g(ui, pb + 6)
+    _dct_drop(ui, _DCT_M_PAGE)
+    _dct_region_close(ui, old, True)
+    ui.pop_id()
+    _dct_scope_end()
+    if psty != 0:
+        dss_box_end(ui)
+    ui.last.reset(pid, x, y, w, h)
+
+def dct_tab_page_end(ui: Ui):
+    _dct_page_close(ui)
+    w = ui.last.w
+    h = ui.last.h
+    ui.allocate(w, h)
+
+def dct_tab_widget_begin(ui: Ui, label: str, titles: list[str], icons: list[int], marks: list[int], current: int, flags: int, position: int, w_pt: int, h_pt: int, cls: str) -> int:
+    """A tab bar and its page in one rectangle `w_pt` x `h_pt` (`DCT_FILL`
+    / 0: the room there is), the bar on side `position` (`DCT_TAB_TOP /
+    BOTTOM / LEFT / RIGHT`; a side bar is as wide as its widest tab).
+    Returns the current index (as `dct_tab_bar`); then submit the current
+    page's content and call `dct_tab_widget_end`. Ids inside are scoped by
+    the widget. Exact in the first frame."""
+    wid = ui.make_id(label)
+    x = _dct_lay(ui, 3)
+    y = _dct_lay(ui, 4)
+    w = _dct_width(ui, w_pt)
+    h = _dct_height(ui, h_pt)
+    _dct_scope_begin("tab-widget", _dct_cls(cls, _dct_pos_name(position)), label)
+    bh = _dct_tab_bar_h2(ui, dui_hash_str(wid, "##bar"), "", position)
+    bx = x
+    by = y
+    bw = w
+    bht = bh
+    px_ = x
+    py = y + bh
+    pw = w
+    ph = h - bh
+    if position == DCT_TAB_BOTTOM:
+        by = y + h - bh
+        py = y
+    elif position == DCT_TAB_LEFT or position == DCT_TAB_RIGHT:
+        bw = _dct_tab_extent(ui, titles, icons, flags)
+        if bw > w // 3:
+            bw = w // 3
+        bht = h
+        pw = w - bw
+        ph = h
+        py = y
+        if position == DCT_TAB_LEFT:
+            px_ = x + bw
+        else:
+            bx = x + w - bw
+    v = _dct_tabs(ui, dui_hash_str(wid, "##bar"), titles, icons, marks, current, flags, position, bx, by, bw, bht, "")
+    rec: list[int] = [wid, x, y, w, h]
+    _dct_push(ui, rec, _DCT_M_TABW)
+    _dct_page_open(ui, wid, px_, py, pw, ph, position, True, "tab-widget::pane", "")
+    return v
+
+def dct_tab_widget_end(ui: Ui):
+    _dct_page_close(ui)
+    tb = _dct_base(ui, _DCT_M_TABW)
+    wid = _dct_g(ui, tb)
+    x = _dct_g(ui, tb + 1)
+    y = _dct_g(ui, tb + 2)
+    w = _dct_g(ui, tb + 3)
+    h = _dct_g(ui, tb + 4)
+    _dct_drop(ui, _DCT_M_TABW)
+    _dct_scope_end()
+    ui.allocate(w, h)
+    ui.last.reset(wid, x, y, w, h)

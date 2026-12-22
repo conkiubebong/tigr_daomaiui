@@ -1,0 +1,126 @@
+# Painting one tab and the strip buttons (scroll, add, menu), and the tab marks.
+
+from daomaiui.containers._shared.arrow import _dct_arrow
+from daomaiui.containers._shared.hover import _dct_hover
+from daomaiui.containers._shared.rect import _dct_rect
+from daomaiui.containers._shared.rrect import _dct_rrect
+from daomaiui.containers._shared.st import _dct_st
+from daomaiui.containers._shared.style import _dct_style
+from daomaiui.containers._shared.text import _dct_text
+from daomaiui.containers.constants import DCT_TAB_BOTTOM, DCT_TAB_LEFT, DCT_TAB_RIGHT, DCT_TAB_TOP
+from daomaiui.theme.style_sheet import DSS_HOVER, dss_box_begin, dss_box_end, dss_color, dss_content_h, dss_content_w, dss_content_x, dss_content_y, dss_font
+from daomaiui.kit.constants import DK_ICON_NONE, DK_ICON_PLUS
+from daomaiui.kit.icon import dk_icon
+from daomaiui.text.layout import dui_text_ellipsis
+from daomaiui.core.context import DUI_SENSE_CLICK, DUI_SENSE_HOVER, Ui
+
+
+def _dct_tab_mark(marks: list[int], i: int, bit: int) -> bool:
+    if i >= len(marks):
+        return False
+    return (marks[i] & bit) != 0
+
+def _dct_tab_button(ui: Ui, bid: int, x: int, y: int, bs: int, cross: int, vertical: bool, kind: int) -> bool:
+    """A small button of the tab bar: kind 0 forward, 1 back, 2 menu, 4 add."""
+    w = bs
+    h = cross
+    if vertical:
+        w = cross
+        h = bs
+    bsty = _dct_style(ui, "tab-bar::button", "", "button", bid, _dct_st(ui, bid, False))
+    if bsty:
+        dss_box_begin(ui, x + 2, y + 2, w - 4, h - 4)
+    ui.interact(bid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK, "button")
+    clicked = ui.last.clicked
+    ink = ui.style.col_text_dim
+    if bsty:
+        ink = dss_color(ui)
+    elif ui.last.hovered or ui.last.pressed:
+        _dct_rrect(ui, x + 2, y + 2, w - 4, h - 4, ui.px(4), _dct_hover(ui))
+        ink = ui.style.col_text
+    cx = x + w // 2
+    cy = y + h // 2
+    s = ui.px(10)
+    if kind == 4:
+        dk_icon(ui, DK_ICON_PLUS, cx * 256, cy * 256, ui.px(14) * 256, ink)
+    elif kind == 2:
+        _dct_arrow(ui, cx, cy, s, 2, ink)
+    elif vertical:
+        _dct_arrow(ui, cx, cy, s, 3 - kind, ink)
+    else:
+        _dct_arrow(ui, cx, cy, s, kind, ink)
+    if bsty:
+        dss_box_end(ui)
+    return clicked
+
+def _dct_tab_paint(ui: Ui, titles: list[str], icons: list[int], marks: list[int], i: int, x: int, y: int, w: int, h: int, selected: bool, hovered: bool, position: int, closable: bool, tab_id: int):
+    pad = ui.px(10)
+    isz = ui.px(14)
+    gap = ui.px(6)
+    cb = ui.px(16)
+    tst = _dct_st(ui, tab_id, selected)
+    if hovered:
+        tst = tst | DSS_HOVER
+    if _dct_style(ui, "tab-bar::tab", "", titles[i], tab_id, tst):
+        # --- ONO-0453: the sheet paints the tab (`:checked` is the current one)
+        dss_box_begin(ui, x, y, w, h)
+        sink = dss_color(ui)
+        sfont = dss_font(ui)
+        stx = dss_content_x()
+        scy = dss_content_y()
+        sch = dss_content_h()
+        sroom = dss_content_x() + dss_content_w()
+        if i < len(icons) and icons[i] != DK_ICON_NONE:
+            dk_icon(ui, icons[i], (stx * 256) + isz * 128, (scy * 256) + sch * 128, isz * 256, sink)
+            stx += isz + gap
+        if closable:
+            sroom -= gap + cb
+        _dct_text(ui, stx, scy, sch, dui_text_ellipsis(titles[i], sfont, sroom - stx), sfont, sink)
+        dss_box_end(ui)
+        return
+    r = ui.px(ui.style.radius_pt)
+    t2 = ui.px(2)
+    if t2 < 1:
+        t2 = 1
+    if selected:
+        fill = ui.style.col_panel
+        tl = r
+        tr = r
+        br = 0
+        bl = 0
+        if position == DCT_TAB_BOTTOM:
+            tl = 0
+            tr = 0
+            br = r
+            bl = r
+        elif position == DCT_TAB_LEFT:
+            tr = 0
+            bl = r
+        elif position == DCT_TAB_RIGHT:
+            tl = 0
+            br = r
+        ui.paint_rrect4(x * 256, y * 256, w * 256, h * 256, tl * 256, tr * 256, br * 256, bl * 256, fill)
+        acc_col = ui.style.col_accent
+        if position == DCT_TAB_TOP:
+            _dct_rect(ui, x + r, y, w - 2 * r, t2, acc_col)
+        elif position == DCT_TAB_BOTTOM:
+            _dct_rect(ui, x + r, y + h - t2, w - 2 * r, t2, acc_col)
+        elif position == DCT_TAB_LEFT:
+            _dct_rect(ui, x, y + r, t2, h - 2 * r, acc_col)
+        else:
+            _dct_rect(ui, x + w - t2, y + r, t2, h - 2 * r, acc_col)
+    elif hovered:
+        _dct_rrect(ui, x + 1, y + 2, w - 2, h - 4, r, _dct_hover(ui))
+    ink = ui.style.col_text_dim
+    if selected or hovered:
+        ink = ui.style.col_text
+    tx = x + pad
+    if i < len(icons) and icons[i] != DK_ICON_NONE:
+        dk_icon(ui, icons[i], (tx * 256) + isz * 128, (y * 256) + h * 128, isz * 256, ink)
+        tx += isz + gap
+    room = x + w - pad - tx
+    if closable:
+        room -= gap + cb
+    t = titles[i]
+    s = dui_text_ellipsis(t, ui.font, room)
+    _dct_text(ui, tx, y, h, s, ui.font, ink)
