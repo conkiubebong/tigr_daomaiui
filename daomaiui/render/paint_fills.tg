@@ -1,0 +1,235 @@
+# Filled shapes: rectangles, rounded rectangles, ellipses, circles, triangles and polygons.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_constants import _DP_D180, _DP_D360, _DP_D270, _DP_D90
+from daomaiui.render.paint_path import _dp_to, _dp_arc, _dp_begin, _dp_sweep, _dp_close, _dp_move
+from daomaiui.render.paint_target import _dp_set_color
+
+
+# ------------------------------------------------------- rounded rectangles ---
+
+def _dp_fit_radii(pt: DuiPainter, w: int, h: int, tl: int, tr: int, br: int, bl: int):
+    """CSS corner overlap rule: when two radii on one side add up to more
+    than the side, all four are scaled by the same factor. Result in q_*."""
+    if tl < 0:
+        tl = 0
+    if tr < 0:
+        tr = 0
+    if br < 0:
+        br = 0
+    if bl < 0:
+        bl = 0
+    fn = 1
+    fd = 1
+    s = tl + tr
+    if s > w and w * fd < fn * s:
+        fn = w
+        fd = s
+    s = bl + br
+    if s > w and w * fd < fn * s:
+        fn = w
+        fd = s
+    s = tl + bl
+    if s > h and h * fd < fn * s:
+        fn = h
+        fd = s
+    s = tr + br
+    if s > h and h * fd < fn * s:
+        fn = h
+        fd = s
+    if fd != 1:
+        tl = (tl * fn) // fd
+        tr = (tr * fn) // fd
+        br = (br * fn) // fd
+        bl = (bl * fn) // fd
+    pt.q_tl = tl
+    pt.q_tr = tr
+    pt.q_br = br
+    pt.q_bl = bl
+
+
+def _dp_rrect_path(pt: DuiPainter, x0: int, y0: int, x1: int, y1: int, tl: int, tr: int, br: int, bl: int, rev: bool):
+    """Outline of a rounded rectangle, clockwise on screen, or the other way
+    round when `rev` (the inner edge of a stroke)."""
+    if not rev:
+        _dp_move(pt, x0 + tl, y0)
+        _dp_to(pt, x1 - tr, y0)
+        if tr > 0:
+            _dp_arc(pt, x1 - tr, y0 + tr, tr, 0, 0, tr, _DP_D270, _DP_D360, tr)
+        _dp_to(pt, x1, y1 - br)
+        if br > 0:
+            _dp_arc(pt, x1 - br, y1 - br, br, 0, 0, br, 0, _DP_D90, br)
+        _dp_to(pt, x0 + bl, y1)
+        if bl > 0:
+            _dp_arc(pt, x0 + bl, y1 - bl, bl, 0, 0, bl, _DP_D90, _DP_D180, bl)
+        _dp_to(pt, x0, y0 + tl)
+        if tl > 0:
+            _dp_arc(pt, x0 + tl, y0 + tl, tl, 0, 0, tl, _DP_D180, _DP_D270, tl)
+        _dp_close(pt)
+    else:
+        _dp_move(pt, x0 + tl, y0)
+        if tl > 0:
+            _dp_arc(pt, x0 + tl, y0 + tl, tl, 0, 0, tl, _DP_D270, _DP_D180, tl)
+        _dp_to(pt, x0, y1 - bl)
+        if bl > 0:
+            _dp_arc(pt, x0 + bl, y1 - bl, bl, 0, 0, bl, _DP_D180, _DP_D90, bl)
+        _dp_to(pt, x1 - br, y1)
+        if br > 0:
+            _dp_arc(pt, x1 - br, y1 - br, br, 0, 0, br, _DP_D90, 0, br)
+        _dp_to(pt, x1, y0 + tr)
+        if tr > 0:
+            _dp_arc(pt, x1 - tr, y0 + tr, tr, 0, 0, tr, _DP_D360, _DP_D270, tr)
+        _dp_close(pt)
+
+
+def _dp_rrect4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int):
+    if w <= 0 or h <= 0:
+        return
+    if not _dp_begin(pt, x, y, x + w, y + h):
+        return
+    _dp_set_color(pt, color)
+    _dp_fit_radii(pt, w, h, tl, tr, br, bl)
+    _dp_rrect_path(pt, x, y, x + w, y + h, pt.q_tl, pt.q_tr, pt.q_br, pt.q_bl, False)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_rrect4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, color: int):
+    """Fill a rounded rectangle with one radius per corner (top-left,
+    top-right, bottom-right, bottom-left). Edges may be fractional."""
+    _dp_rrect4(pt, pix, x, y, w, h, tl, tr, br, bl, color)
+    pt.pmode = 0
+
+
+def dui_paint_rrect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, color: int):
+    """Fill a rounded rectangle, the same radius on all corners."""
+    _dp_rrect4(pt, pix, x, y, w, h, r, r, r, r, color)
+    pt.pmode = 0
+
+
+def dui_paint_rect(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, color: int):
+    """Fill a rectangle. Fractional edges cover their pixels in proportion."""
+    _dp_rrect4(pt, pix, x, y, w, h, 0, 0, 0, 0, color)
+    pt.pmode = 0
+
+
+# ---------------------------------------------------------- circles and arcs ---
+
+def _dp_ellipse_path(pt: DuiPainter, cx: int, cy: int, rx: int, ry: int, rev: bool):
+    r = rx
+    if ry > r:
+        r = ry
+    _dp_move(pt, cx + rx, cy)
+    if rev:
+        _dp_arc(pt, cx, cy, rx, 0, 0, ry, _DP_D360, 0, r)
+    else:
+        _dp_arc(pt, cx, cy, rx, 0, 0, ry, 0, _DP_D360, r)
+    _dp_close(pt)
+
+
+def _dp_ellipse(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, color: int):
+    if rx <= 0 or ry <= 0:
+        return
+    if not _dp_begin(pt, cx - rx, cy - ry, cx + rx, cy + ry):
+        return
+    _dp_set_color(pt, color)
+    _dp_ellipse_path(pt, cx, cy, rx, ry, False)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_ellipse(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, color: int):
+    """Fill an ellipse with centre (cx, cy) and radii rx, ry."""
+    _dp_ellipse(pt, pix, cx, cy, rx, ry, color)
+    pt.pmode = 0
+
+
+def dui_paint_circle(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, color: int):
+    """Fill a circle."""
+    _dp_ellipse(pt, pix, cx, cy, r, r, color)
+    pt.pmode = 0
+
+
+def _dp_polygon(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], color: int):
+    n = len(xs)
+    if len(ys) < n:
+        n = len(ys)
+    if n < 3:
+        return
+    bx0 = xs[0]
+    bx1 = xs[0]
+    by0 = ys[0]
+    by1 = ys[0]
+    i = 1
+    while i < n:
+        if xs[i] < bx0:
+            bx0 = xs[i]
+        if xs[i] > bx1:
+            bx1 = xs[i]
+        if ys[i] < by0:
+            by0 = ys[i]
+        if ys[i] > by1:
+            by1 = ys[i]
+        i += 1
+    if not _dp_begin(pt, bx0, by0, bx1, by1):
+        return
+    _dp_set_color(pt, color)
+    _dp_move(pt, xs[0], ys[0])
+    i = 1
+    while i < n:
+        _dp_to(pt, xs[i], ys[i])
+        i += 1
+    _dp_close(pt)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_polygon(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], color: int):
+    """Fill the closed polygon through the points (xs[i], ys[i]). Exact for
+    convex and other simple polygons, either orientation. For a polygon that
+    crosses itself the rule is |winding| clamped to 1: lobes of either
+    orientation are filled, a region wound twice the same way is filled once."""
+    _dp_polygon(pt, pix, xs, ys, color)
+    pt.pmode = 0
+
+
+def dui_paint_triangle(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, x2: int, y2: int, color: int):
+    """Fill a triangle (arrow heads, chevron wedges)."""
+    bx0 = x0
+    if x1 < bx0:
+        bx0 = x1
+    if x2 < bx0:
+        bx0 = x2
+    bx1 = x0
+    if x1 > bx1:
+        bx1 = x1
+    if x2 > bx1:
+        bx1 = x2
+    by0 = y0
+    if y1 < by0:
+        by0 = y1
+    if y2 < by0:
+        by0 = y2
+    by1 = y0
+    if y1 > by1:
+        by1 = y1
+    if y2 > by1:
+        by1 = y2
+    if _dp_begin(pt, bx0, by0, bx1, by1):
+        _dp_set_color(pt, color)
+        _dp_move(pt, x0, y0)
+        _dp_to(pt, x1, y1)
+        _dp_to(pt, x2, y2)
+        _dp_close(pt)
+        _dp_sweep(pt, pix)
+    pt.pmode = 0
+
+
+# ------------------------------------------- part of a rounded-rect outline ---
+
+def _dp_tpush(pt: DuiPainter, x: int, y: int):
+    n = pt.t_n
+    if n < len(pt.t_x):
+        pt.t_x[n] = x
+        pt.t_y[n] = y
+    else:
+        pt.t_x.append(x)
+        pt.t_y.append(y)
+    pt.t_n = n + 1

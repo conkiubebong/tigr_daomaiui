@@ -1,0 +1,487 @@
+# Blurred box shadows: kernels, masks and cached rows.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_constants import _DP_SHADOW_KEY, DUI_PAINT_BLUR_MAX, _DP_SHADOW_POOL_MAX
+from daomaiui.render.paint_color import dui_color_over
+from daomaiui.render.paint_fills import _dp_rrect4, _dp_rrect_path, _dp_fit_radii
+from daomaiui.render.paint_gradient import _dp_span_solid
+from daomaiui.render.paint_path import _dp_begin, _dp_sweep
+from daomaiui.render.paint_target import _dp_set_color
+
+
+# ------------------------------------------------------------------ shadows ---
+
+def _dp_spread_radius(r: int, spread: int) -> int:
+    """Corner radius of a box shadow's shape (CSS Backgrounds 3): r + spread,
+    reduced smoothly when r < spread so that a sharp corner stays sharp."""
+    if spread <= 0:
+        v = r + spread
+        if v < 0:
+            return 0
+        return v
+    if r >= spread:
+        return r + spread
+    q = (r * 65536) // spread - 65536    # r / spread - 1, in -1..0
+    m3 = (((q * q) >> 16) * q) >> 16
+    return r + (spread * (65536 + m3)) // 65536
+
+
+def _dp_blur_kernel(pt: DuiPainter, blur: int):
+    """Choose the kernel that stands for a Gaussian of sigma = blur / 2 (the
+    CSS definition of a blur radius): three box blurs of odd widths k_d1..3,
+    the widest triple (d, d, d), (d, d, d+2) or (d, d+2, d+2) whose variance
+    does not exceed sigma^2, then a 3-tap pass (k_w, 1 - 2 k_w, k_w) for the
+    remaining variance (side weight at most 1/3)."""
+    if blur > DUI_PAINT_BLUR_MAX:
+        blur = DUI_PAINT_BLUR_MAX
+    v12 = 3 * blur * blur                # 12 * sigma^2 in px^2, scaled by 65536
+    d = 1
+    while 3 * ((d + 2) * (d + 2) - 1) * 65536 <= v12:
+        d += 2
+    s = 3 * (d * d - 1)
+    pt.k_d1 = d
+    pt.k_d2 = d
+    pt.k_d3 = d
+    if (s + 8 * d + 8) * 65536 <= v12:
+        pt.k_d2 = d + 2
+        pt.k_d3 = d + 2
+        s = s + 8 * d + 8
+    elif (s + 4 * d + 4) * 65536 <= v12:
+        pt.k_d3 = d + 2
+        s = s + 4 * d + 4
+    rem = v12 - s * 65536
+    wgt = rem // 24
+    if wgt > 21845:
+        wgt = 21845
+    if rem * 32 < v12:
+        wgt = 0                          # under 3 % of the variance: not worth two passes
+    pt.k_w = wgt
+
+
+def _dp_box_1d(src: list[int], dst: list[int], start: int, stride: int, n: int, half: int):
+    """dst[i] = sum of src[i - half .. i + half] along one row or column of n
+    elements (zero outside), by a sliding window."""
+    s = 0
+    lim = half
+    if lim >= n:
+        lim = n - 1
+    i = start
+    k = 0
+    while k <= lim:
+        s += src[i]
+        i += stride
+        k += 1
+    ia = start + (half + 1) * stride
+    ir = start - half * stride
+    end = start + n * stride
+    o = start
+    while o < end:
+        dst[o] = s
+        if ia < end:
+            s += src[ia]
+        if ir >= start:
+            s -= src[ir]
+        ia += stride
+        ir += stride
+        o += stride
+
+
+def _dp_tap3_1d(src: list[int], dst: list[int], start: int, stride: int, n: int, wgt: int):
+    """dst = src convolved with (wgt, 65536 - 2 wgt, wgt) / 65536 along one
+    row or column, zero outside."""
+    mid = 65536 - 2 * wgt
+    prev = 0
+    cur = src[start]
+    o = start
+    k = 0
+    while k < n:
+        nxt = 0
+        if k + 1 < n:
+            nxt = src[o + stride]
+        dst[o] = (wgt * (prev + nxt) + mid * cur + 32768) >> 16
+        prev = cur
+        cur = nxt
+        o += stride
+        k += 1
+
+
+def _dp_shadow_cache_clear(pt: DuiPainter):
+    k: list[int] = []
+    p: list[int] = []
+    pt.sh_keys = k
+    pt.sh_pool = p
+
+
+def _dp_grow_zero(buf: list[int], n: int):
+    """Make `buf` at least n long and zero its first n elements."""
+    have = len(buf)
+    i = 0
+    while i < n:
+        if i < have:
+            buf[i] = 0
+        else:
+            buf.append(0)
+        i += 1
+
+
+def _dp_shadow_mask(pt: DuiPainter, pix: list[int], tl: int, tr: int, br: int, bl: int, fx: int, fy: int, sw: int, sh: int, e: int) -> int:
+    """Blurred coverage of a rounded rectangle of size (sw, sh) placed at
+    (e + fx / 256, e + fy / 256) in a mask of
+    (ceil(fx + sw) + 2e) x (ceil(fy + sh) + 2e) pixels, with the kernel in
+    k_*. Returns the offset of the mask (one 0..255 value per pixel,
+    row-major) in `sh_pool`; masks are cached."""
+    d1 = pt.k_d1
+    d2 = pt.k_d2
+    d3 = pt.k_d3
+    wgt = pt.k_w
+    nk = len(pt.sh_keys)
+    i = 0
+    while i < nk:
+        if pt.sh_keys[i] == tl and pt.sh_keys[i + 1] == tr and pt.sh_keys[i + 2] == br and pt.sh_keys[i + 3] == bl:
+            if pt.sh_keys[i + 4] == fx and pt.sh_keys[i + 5] == fy and pt.sh_keys[i + 6] == sw and pt.sh_keys[i + 7] == sh:
+                if pt.sh_keys[i + 8] == d1 and pt.sh_keys[i + 9] == d2 and pt.sh_keys[i + 10] == d3 and pt.sh_keys[i + 11] == wgt:
+                    pt.sh_hits += 1
+                    return pt.sh_keys[i + 12]
+        i += _DP_SHADOW_KEY
+    pt.sh_misses += 1
+    wr = ((fx + sw + 255) >> 8) + 2 * e
+    hr = ((fy + sh + 255) >> 8) + 2 * e
+    need = wr * hr
+    if len(pt.sh_pool) + need > _DP_SHADOW_POOL_MAX:
+        _dp_shadow_cache_clear(pt)
+    # 1. Coverage of the shape, 0..255, in `mask`.
+    _dp_grow_zero(pt.mask, need)
+    _dp_grow_zero(pt.ba, need)
+    _dp_grow_zero(pt.bb, need)
+    scx0 = pt.cx0
+    scy0 = pt.cy0
+    scx1 = pt.cx1
+    scy1 = pt.cy1
+    spm = pt.pmode
+    pt.cx0 = 0
+    pt.cy0 = 0
+    pt.cx1 = wr
+    pt.cy1 = hr
+    pt.m_x0 = 0
+    pt.m_y0 = 0
+    pt.m_w = wr
+    pt.m_h = hr
+    pt.emode = 1
+    x0 = e * 256 + fx
+    y0 = e * 256 + fy
+    if _dp_begin(pt, x0, y0, x0 + sw, y0 + sh):
+        _dp_rrect_path(pt, x0, y0, x0 + sw, y0 + sh, tl, tr, br, bl, False)
+        _dp_sweep(pt, pix)
+    pt.emode = 0
+    pt.pmode = spm
+    pt.cx0 = scx0
+    pt.cy0 = scy0
+    pt.cx1 = scx1
+    pt.cy1 = scy1
+    # 2. Three box sums along the rows. Rows above and below the shape are
+    #    zero and stay zero; the rows between the corner bands are all the
+    #    same, so one is computed and copied.
+    h1 = (d1 - 1) // 2
+    h2 = (d2 - 1) // 2
+    h3 = (d3 - 1) // 2
+    rt = tl
+    if tr > rt:
+        rt = tr
+    rb = bl
+    if br > rb:
+        rb = br
+    ma = e + ((fy + rt + 255) >> 8)      # first row of the identical middle rows
+    mb = e + ((fy + sh - rb) >> 8)       # one past the last
+    row = e
+    while row < hr - e:
+        base = row * wr
+        if row > ma and row < mb:
+            src = ma * wr
+            k = 0
+            while k < wr:
+                pt.ba[base + k] = pt.ba[src + k]
+                k += 1
+        else:
+            _dp_box_1d(pt.mask, pt.ba, base, 1, wr, h1)
+            _dp_box_1d(pt.ba, pt.bb, base, 1, wr, h2)
+            _dp_box_1d(pt.bb, pt.ba, base, 1, wr, h3)
+        row += 1
+    # 3. Three box sums down every column: ba -> bb -> ba -> bb.
+    col = 0
+    while col < wr:
+        _dp_box_1d(pt.ba, pt.bb, col, wr, hr, h1)
+        _dp_box_1d(pt.bb, pt.ba, col, wr, hr, h2)
+        _dp_box_1d(pt.ba, pt.bb, col, wr, hr, h3)
+        col += 1
+    # 4. Normalize, the 3-tap pass if any, and store 0..255.
+    off = len(pt.sh_pool)
+    nn = d1 * d2 * d3
+    nn = nn * nn
+    half = nn // 2
+    if wgt == 0:
+        i = 0
+        while i < need:
+            v = (pt.bb[i] + half) // nn
+            pt.sh_pool.append(v)
+            i += 1
+    else:
+        i = 0
+        while i < need:
+            pt.ba[i] = (pt.bb[i] * 256 + half) // nn
+            i += 1
+        row = 0
+        while row < hr:
+            _dp_tap3_1d(pt.ba, pt.bb, row * wr, 1, wr, wgt)
+            row += 1
+        col = 0
+        while col < wr:
+            _dp_tap3_1d(pt.bb, pt.ba, col, wr, hr, wgt)
+            col += 1
+        i = 0
+        while i < need:
+            v = (pt.ba[i] + 128) >> 8
+            pt.sh_pool.append(v)
+            i += 1
+    pt.sh_keys.append(tl)
+    pt.sh_keys.append(tr)
+    pt.sh_keys.append(br)
+    pt.sh_keys.append(bl)
+    pt.sh_keys.append(fx)
+    pt.sh_keys.append(fy)
+    pt.sh_keys.append(sw)
+    pt.sh_keys.append(sh)
+    pt.sh_keys.append(d1)
+    pt.sh_keys.append(d2)
+    pt.sh_keys.append(d3)
+    pt.sh_keys.append(wgt)
+    pt.sh_keys.append(off)
+    pt.sh_keys.append(wr)
+    pt.sh_keys.append(hr)
+    pt.sh_keys.append(0)
+    return off
+
+
+def _dp_alpha_run(pix: list[int], pool: list[int], i: int, src: int, n: int, rgb: int, ca: int, dst_alpha: bool):
+    """Blend a solid colour through n mask values pool[src..] over pix[i..]."""
+    sr = (rgb >> 16) & 255
+    sg = (rgb >> 8) & 255
+    sb = rgb & 255
+    end = i + n
+    while i < end:
+        m = pool[src]
+        if m != 0:
+            a = m
+            if ca != 255:
+                a = (m * ca + 127) // 255
+            if a != 0:
+                d = pix[i]
+                if dst_alpha:
+                    v = dui_color_over(d, (a << 24) | rgb)
+                    pix[i] = v
+                elif a == 255:
+                    pix[i] = 0xFF000000 | rgb
+                else:
+                    na = 255 - a
+                    r = (sr * a + ((d >> 16) & 255) * na + 127) // 255
+                    g = (sg * a + ((d >> 8) & 255) * na + 127) // 255
+                    b = (sb * a + (d & 255) * na + 127) // 255
+                    pix[i] = 0xFF000000 | (r << 16) | (g << 8) | b
+        src += 1
+        i += 1
+
+
+def _dp_shadow_row(pt: DuiPainter, pix: list[int], y: int, xa: int, xb: int, base: int, ox: int, mxs: int, cutx: int):
+    """Blend the pixels [xa, xb) of row y from the mask row at `base`. Mask
+    column `mxs` stands for the cutx + 1 destination columns from ox + mxs."""
+    z1 = ox + mxs
+    z2 = z1 + cutx + 1
+    b = xb
+    if b > z1:
+        b = z1
+    if b > xa:
+        _dp_alpha_run(pix, pt.sh_pool, y * pt.w + xa, base + (xa - ox), b - xa, pt.prgb, pt.pa, pt.dst_alpha)
+    a = xa
+    if a < z1:
+        a = z1
+    b = xb
+    if b > z2:
+        b = z2
+    if b > a:
+        m = pt.sh_pool[base + mxs]
+        if m > 0:
+            _dp_span_solid(pt, pix, y, a, b, m)
+    a = xa
+    if a < z2:
+        a = z2
+    if xb > a:
+        _dp_alpha_run(pix, pt.sh_pool, y * pt.w + a, base + (a - ox - cutx), xb - a, pt.prgb, pt.pa, pt.dst_alpha)
+
+
+def _dp_shadow(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool):
+    if ((color >> 24) & 255) == 0 or w <= 0 or h <= 0:
+        return
+    sx0 = x + dx - spread
+    sy0 = y + dy - spread
+    sw = w + 2 * spread
+    sh = h + 2 * spread
+    if sw <= 0 or sh <= 0:
+        return
+    _dp_fit_radii(pt, w, h, tl, tr, br, bl)
+    btl = pt.q_tl
+    btr = pt.q_tr
+    bbr = pt.q_br
+    bbl = pt.q_bl
+    _dp_fit_radii(pt, sw, sh, _dp_spread_radius(btl, spread), _dp_spread_radius(btr, spread), _dp_spread_radius(bbr, spread), _dp_spread_radius(bbl, spread))
+    tl = pt.q_tl
+    tr = pt.q_tr
+    br = pt.q_br
+    bl = pt.q_bl
+    if blur < 32:
+        # No visible blur: the shape itself.
+        keep = pt.pmode
+        pt.pmode = 0
+        _dp_rrect4(pt, pix, sx0, sy0, sw, sh, tl, tr, br, bl, color)
+        pt.pmode = keep
+        return
+    _dp_blur_kernel(pt, blur)
+    e = (pt.k_d1 + pt.k_d2 + pt.k_d3 - 3) // 2
+    if pt.k_w > 0:
+        e += 1
+    ox = (sx0 >> 8) - e
+    oy = (sy0 >> 8) - e
+    fx = sx0 - ((sx0 >> 8) << 8)
+    fy = sy0 - ((sy0 >> 8) << 8)
+    wf = ((fx + sw + 255) >> 8) + 2 * e
+    hf = ((fy + sh + 255) >> 8) + 2 * e
+    # Clip early: nothing to do when the shadow's box misses the clip.
+    if ox >= pt.cx1 or oy >= pt.cy1 or ox + wf <= pt.cx0 or oy + hf <= pt.cy0:
+        return
+    # Nine-slice reduction. Output columns [mxs, mxs + cutx] are identical
+    # (they see only the straight part of the top and bottom edges), so the
+    # mask is built for a shape that is cutx pixels narrower; same for rows.
+    rl = tl
+    if bl > rl:
+        rl = bl
+    rr = tr
+    if br > rr:
+        rr = br
+    rt = tl
+    if tr > rt:
+        rt = tr
+    rb = bl
+    if br > rb:
+        rb = br
+    mxs = 2 * e + ((fx + rl + 255) >> 8)
+    cutx = (e + ((fx + sw - rr) >> 8)) - e - mxs - 1
+    mys = 2 * e + ((fy + rt + 255) >> 8)
+    cuty = (e + ((fy + sh - rb) >> 8)) - e - mys - 1
+    if cutx < 0 or not pt.sh_reduce:
+        cutx = 0
+    if cuty < 0 or not pt.sh_reduce:
+        cuty = 0
+    off = _dp_shadow_mask(pt, pix, tl, tr, br, bl, fx, fy, sw - cutx * 256, sh - cuty * 256, e)
+    wr = wf - cutx
+    # The part an opaque box will cover: everything but its four corner squares.
+    pt.oc_ay0 = 0
+    pt.oc_ay1 = 0
+    pt.oc_by0 = 0
+    pt.oc_by1 = 0
+    if occluded:
+        cl = btl
+        if bbl > cl:
+            cl = bbl
+        cr = btr
+        if bbr > cr:
+            cr = bbr
+        ct = btl
+        if btr > ct:
+            ct = btr
+        cb = bbl
+        if bbr > cb:
+            cb = bbr
+        pt.oc_ax0 = (x + 255) >> 8
+        pt.oc_ax1 = (x + w) >> 8
+        pt.oc_ay0 = (y + ct + 255) >> 8
+        pt.oc_ay1 = (y + h - cb) >> 8
+        pt.oc_bx0 = (x + cl + 255) >> 8
+        pt.oc_bx1 = (x + w - cr) >> 8
+        pt.oc_by0 = (y + 255) >> 8
+        pt.oc_by1 = (y + h) >> 8
+    _dp_set_color(pt, color)
+    spm = pt.pmode
+    pt.pmode = 0
+    ya = oy
+    if ya < pt.cy0:
+        ya = pt.cy0
+    yb = oy + hf
+    if yb > pt.cy1:
+        yb = pt.cy1
+    xa = ox
+    if xa < pt.cx0:
+        xa = pt.cx0
+    xb = ox + wf
+    if xb > pt.cx1:
+        xb = pt.cx1
+    yy = ya
+    while yy < yb:
+        j = yy - oy
+        rrow = j
+        if j >= mys:
+            if j <= mys + cuty:
+                rrow = mys
+            else:
+                rrow = j - cuty
+        base = off + rrow * wr
+        s0 = xb
+        s1 = xb
+        if yy >= pt.oc_ay0 and yy < pt.oc_ay1:
+            s0 = pt.oc_ax0
+            s1 = pt.oc_ax1
+        elif yy >= pt.oc_by0 and yy < pt.oc_by1:
+            s0 = pt.oc_bx0
+            s1 = pt.oc_bx1
+        if s1 <= s0 or s0 >= xb or s1 <= xa:
+            _dp_shadow_row(pt, pix, yy, xa, xb, base, ox, mxs, cutx)
+        else:
+            if s0 > xa:
+                _dp_shadow_row(pt, pix, yy, xa, s0, base, ox, mxs, cutx)
+            if s1 < xb:
+                _dp_shadow_row(pt, pix, yy, s1, xb, base, ox, mxs, cutx)
+        yy += 1
+    pt.pmode = spm
+
+
+def dui_paint_shadow4(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool):
+    """One layer of a CSS `box-shadow` for the rounded rectangle
+    (x, y, w, h, radii): offset (dx, dy), blur radius `blur`, spread distance
+    `spread`, colour `color`. Call it once per layer, first layer of the CSS
+    list LAST, then draw the box itself.
+
+    The shadow's shape is the box grown by `spread` (radii as CSS defines),
+    moved by the offset and blurred with a Gaussian of standard deviation
+    blur / 2, approximated by three box blurs. `blur` is limited to
+    DUI_PAINT_BLUR_MAX. A solid colour only; an armed gradient is ignored
+    and stays armed.
+
+    `occluded` = True promises that an opaque box will be painted over
+    (x, y, w, h) afterwards: the pixels it is sure to cover are skipped. That
+    changes the result only if the promise is broken. (CSS itself never shows
+    an outer shadow under its box; with `occluded` = False the whole shadow
+    is painted, as egui does.)"""
+    _dp_shadow(pt, pix, x, y, w, h, tl, tr, br, bl, dx, dy, blur, spread, color, occluded)
+
+
+def dui_paint_shadow(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, spread: int, color: int, occluded: bool):
+    """`dui_paint_shadow4` with the same radius on all corners."""
+    _dp_shadow(pt, pix, x, y, w, h, r, r, r, r, dx, dy, blur, spread, color, occluded)
+
+
+def dui_paint_shadow_layers(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, layers: list[int], occluded: bool):
+    """A multi-layer box shadow: `layers` holds five ints per layer (dx, dy,
+    blur, spread in 24.8, then the colour); they are painted in list order,
+    the first one underneath (the layout of the theme's shadow presets)."""
+    n = len(layers)
+    i = 0
+    while i + 4 < n:
+        _dp_shadow(pt, pix, x, y, w, h, r, r, r, r, layers[i], layers[i + 1], layers[i + 2], layers[i + 3], layers[i + 4], occluded)
+        i += 5

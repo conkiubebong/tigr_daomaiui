@@ -1,0 +1,363 @@
+# Win32 imports (kernel32, user32, gdi32, imm32) declared for the Windows backend.
+
+# --------------------------------------------------------------- kernel32 ---
+
+@extern("C", dll="kernel32.dll")
+def GetModuleHandleW(name: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def lstrcpyW(dst: list[u16], src: list[u16]) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def lstrlenW(s: int) -> i32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def lstrcpynW(dst: list[u16], src: int, n: i32) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def RtlMoveMemory(dst: int, src: list[u16], n: int) -> None:
+    pass
+
+
+@extern("C", dll="ntdll.dll")
+def memcpy(dst: list[i32], src: int, n: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GlobalAlloc(flags: u32, n: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GlobalFree(h: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GlobalLock(h: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GlobalUnlock(h: int) -> i32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GetCommandLineW() -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GetEnvironmentVariableW(name: list[u16], buf: list[u16], size: u32) -> u32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GetFileAttributesW(name: list[u16]) -> u32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def CreateFileW(name: list[u16], access: u32, share: u32, sec: int, disp: u32, flags: u32, templ: int) -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def WriteFile(h: int, buf: list[u8], n: u32, written: list[u32], ov: int) -> i32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def CloseHandle(h: int) -> i32:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GetCurrentProcess() -> int:
+    pass
+
+
+@extern("C", dll="kernel32.dll")
+def GetProcessTimes(h: int, created: list[int], exited: list[int], kernel: list[int], user: list[int]) -> i32:
+    pass
+
+
+# ----------------------------------------------------------------- user32 ---
+
+@extern("C", dll="user32.dll")
+def SetProcessDpiAwarenessContext(ctx: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetDpiForSystem() -> u32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetDpiForWindow(hwnd: int) -> u32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def AdjustWindowRectExForDpi(rc: list[i32], style: u32, menu: i32, ex: u32, dpi: u32) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def RegisterClassExW(wndclass: list[int]) -> u16:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def CreateWindowExW(ex: u32, cls: list[u16], title: list[u16], style: u32, x: i32, y: i32, w: i32, h: i32, parent: int, menu: int, inst: int, param: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def DefWindowProcW(hwnd: int, msg: u32, wparam: int, lparam: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def DestroyWindow(hwnd: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def ShowWindow(hwnd: int, cmd: i32) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetWindowPos(hwnd: int, after: int, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetWindowTextW(hwnd: int, text: list[u16]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetClientRect(hwnd: int, rc: list[i32]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def ScreenToClient(hwnd: int, pt: list[i32]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def ClientToScreen(hwnd: int, pt: list[i32]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def PeekMessageW(msg: list[int], hwnd: int, lo: u32, hi: u32, remove: u32) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def TranslateMessage(msg: list[int]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def DispatchMessageW(msg: list[int]) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def PostMessageW(hwnd: int, msg: u32, wparam: int, lparam: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def MsgWaitForMultipleObjectsEx(count: u32, handles: int, ms: u32, wake: u32, flags: u32) -> u32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetTimer(hwnd: int, id: int, ms: u32, proc: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def KillTimer(hwnd: int, id: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetKeyState(vk: i32) -> i16:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetCapture(hwnd: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def ReleaseCapture() -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def TrackMouseEvent(tme: list[int]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def LoadCursorW(inst: int, name: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetCursor(cursor: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetDC(hwnd: int) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def ReleaseDC(hwnd: int, dc: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def BeginPaint(hwnd: int, ps: list[int]) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def EndPaint(hwnd: int, ps: list[int]) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def OpenClipboard(hwnd: int) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def CloseClipboard() -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def EmptyClipboard() -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def IsClipboardFormatAvailable(fmt: u32) -> i32:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def GetClipboardData(fmt: u32) -> int:
+    pass
+
+
+@extern("C", dll="user32.dll")
+def SetClipboardData(fmt: u32, h: int) -> int:
+    pass
+
+
+# ------------------------------------------------------------------ gdi32 ---
+
+@extern("C", dll="gdi32.dll")
+def SetDIBitsToDevice(dc: int, xd: i32, yd: i32, w: u32, h: u32, xs: i32, ys: i32, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def StretchDIBits(dc: int, xd: i32, yd: i32, wd: i32, hd: i32, xs: i32, ys: i32, ws: i32, hs: i32, bits: list[int], bmi: list[i32], use: u32, rop: u32) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def SetStretchBltMode(dc: int, mode: i32) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def CreateCompatibleDC(dc: int) -> int:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def CreateCompatibleBitmap(dc: int, w: i32, h: i32) -> int:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def SelectObject(dc: int, obj: int) -> int:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def DeleteObject(obj: int) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def DeleteDC(dc: int) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def BitBlt(dst: int, x: i32, y: i32, w: i32, h: i32, src: int, sx: i32, sy: i32, rop: u32) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def GetDIBits(dc: int, bmp: int, start: u32, lines: u32, bits: list[u32], bmi: list[i32], use: u32) -> i32:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def CreateSolidBrush(color: u32) -> int:
+    pass
+
+
+@extern("C", dll="gdi32.dll")
+def GdiFlush() -> i32:
+    pass
+
+
+# ------------------------------------------------------------------ imm32 ---
+
+@extern("C", dll="imm32.dll")
+def ImmGetContext(hwnd: int) -> int:
+    pass
+
+
+@extern("C", dll="imm32.dll")
+def ImmReleaseContext(hwnd: int, himc: int) -> i32:
+    pass
+
+
+@extern("C", dll="imm32.dll")
+def ImmSetCompositionWindow(himc: int, form: list[i32]) -> i32:
+    pass
+
+
+@extern("C", dll="imm32.dll")
+def ImmSetCandidateWindow(himc: int, form: list[i32]) -> i32:
+    pass

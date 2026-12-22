@@ -1,0 +1,304 @@
+# Easing curves: sine, bounce, steps, cubic-bezier, CSS timing functions and interpolation.
+
+from daomaiui.render.paint import dui_paint_isqrt
+from daomaiui.render.effects_constants import _DFX_STEPS, DFX_FAM_QUART, _DFX_BEZIER, DFX_FAM_BOUNCE, DFX_LINEAR, DFX_FAM_CUBIC, DFX_MODE_IN_OUT, DFX_FAM_EXPO, DFX_HALF, DFX_FAMILIES, DFX_FAM_QUINT, DFX_FAM_ELASTIC, DFX_FAM_SINE, DFX_EASE_IN_OUT, DFX_MODE_IN, DFX_FAM_BACK, _DFX_Q30, DFX_EASE_OUT_CUBIC, DFX_FAM_QUAD, DFX_EASE_OUT, DFX_MODE_OUT, DFX_ONE, DFX_EASE_IN_OUT_CUBIC, DFX_FAM_CIRC
+
+
+# ---------------------------------------------------------------- maths ---
+
+def _dfx_sin_quarter(u: int) -> int:
+    """sin(u * pi / 2) for u in 0 .. DFX_ONE, 16.16 (Taylor to x^11 in Q30:
+    error below 1e-7)."""
+    x = (u * 1686629713) >> 16
+    x2 = (x * x) >> 30
+    t = _DFX_Q30 - x2 // 110
+    t = _DFX_Q30 - ((x2 * t) >> 30) // 72
+    t = _DFX_Q30 - ((x2 * t) >> 30) // 42
+    t = _DFX_Q30 - ((x2 * t) >> 30) // 20
+    t = _DFX_Q30 - ((x2 * t) >> 30) // 6
+    s = (((x * t) >> 30) + 8192) >> 14
+    if s > DFX_ONE:
+        return DFX_ONE
+    return s
+
+
+def dfx_sin(turn: int) -> int:
+    """Sine of an angle given in 1/65536 of a turn; 16.16."""
+    a = turn & 65535
+    q = a >> 14
+    u = (a & 16383) * 4
+    if q == 0:
+        return _dfx_sin_quarter(u)
+    if q == 1:
+        return _dfx_sin_quarter(DFX_ONE - u)
+    if q == 2:
+        return 0 - _dfx_sin_quarter(u)
+    return 0 - _dfx_sin_quarter(DFX_ONE - u)
+
+
+def dfx_cos(turn: int) -> int:
+    """Cosine of an angle given in 1/65536 of a turn; 16.16."""
+    return dfx_sin(turn + 16384)
+
+
+def dfx_deg_to_turn(deg: int) -> int:
+    """24.8 degrees -> 1/65536 of a turn (rounded)."""
+    return (deg * 32 + 22) // 45
+
+
+def _dfx_exp2(e: int) -> int:
+    """2 ** e for a 16.16 exponent e >= 0 (up to about 30); 16.16."""
+    ip = e >> 16
+    y = ((e & 65535) * 744261118) >> 16
+    t = _DFX_Q30 + y // 7
+    t = _DFX_Q30 + ((y * t) >> 30) // 6
+    t = _DFX_Q30 + ((y * t) >> 30) // 5
+    t = _DFX_Q30 + ((y * t) >> 30) // 4
+    t = _DFX_Q30 + ((y * t) >> 30) // 3
+    t = _DFX_Q30 + ((y * t) >> 30) // 2
+    t = _DFX_Q30 + ((y * t) >> 30)
+    return ((t + 8192) >> 14) << ip
+
+
+def _dfx_bounce_out(t: int) -> int:
+    """Four parabolas: the ball lands at 4/11, 8/11, 10/11 and 1."""
+    if t * 11 < 4 * DFX_ONE:
+        return (121 * t * t) >> 20
+    if t * 11 < 8 * DFX_ONE:
+        u = t - (6 * DFX_ONE) // 11
+        return ((121 * u * u) >> 20) + 49152
+    if t * 11 < 10 * DFX_ONE:
+        u = t - (9 * DFX_ONE) // 11
+        return ((121 * u * u) >> 20) + 61440
+    u = t - (21 * DFX_ONE) // 22
+    return ((121 * u * u) >> 20) + 64512
+
+
+def _dfx_in(fam: int, t: int) -> int:
+    """The `in` curve of a family at 0 < t < DFX_ONE."""
+    if fam == DFX_FAM_QUAD:
+        return (t * t) >> 16
+    if fam == DFX_FAM_CUBIC:
+        return (((t * t) >> 16) * t) >> 16
+    if fam == DFX_FAM_QUART:
+        t2 = (t * t) >> 16
+        return (t2 * t2) >> 16
+    if fam == DFX_FAM_QUINT:
+        t2 = (t * t) >> 16
+        return (((t2 * t2) >> 16) * t) >> 16
+    if fam == DFX_FAM_SINE:
+        return DFX_ONE - _dfx_sin_quarter(DFX_ONE - t)
+    if fam == DFX_FAM_EXPO:
+        return (_dfx_exp2(10 * t) - DFX_ONE) // 1023
+    if fam == DFX_FAM_CIRC:
+        return DFX_ONE - dui_paint_isqrt(4294967296 - t * t)
+    if fam == DFX_FAM_BACK:
+        t2 = (t * t) >> 16
+        t3 = (t2 * t) >> 16
+        return (177051 * t3 - 111515 * t2) >> 16
+    if fam == DFX_FAM_ELASTIC:
+        p = _dfx_exp2(10 * t) >> 10
+        s = dfx_sin((10 * t - 704512) // 3)
+        return 0 - ((p * s) >> 16)
+    if fam == DFX_FAM_BOUNCE:
+        return DFX_ONE - _dfx_bounce_out(DFX_ONE - t)
+    return t
+
+
+def dfx_ease_kind(family: int, mode: int) -> int:
+    """The curve kind of a family (DFX_FAM_*) and mode (DFX_MODE_*)."""
+    return 8 + 4 * family + mode
+
+
+def dfx_bezier(x1: int, y1: int, x2: int, y2: int) -> int:
+    """A curve kind for CSS `cubic-bezier(x1, y1, x2, y2)`; the arguments
+    are in 1/1000 (x clamped to 0 .. 1000, y to -4000 .. 8000)."""
+    if x1 < 0:
+        x1 = 0
+    if x1 > 1000:
+        x1 = 1000
+    if x2 < 0:
+        x2 = 0
+    if x2 > 1000:
+        x2 = 1000
+    if y1 < -4000:
+        y1 = -4000
+    if y1 > 8000:
+        y1 = 8000
+    if y2 < -4000:
+        y2 = -4000
+    if y2 > 8000:
+        y2 = 8000
+    return _DFX_BEZIER + ((x1 + 4096) << 42) + ((y1 + 4096) << 28) + ((x2 + 4096) << 14) + (y2 + 4096)
+
+
+def dfx_steps(n: int, jump_start: bool) -> int:
+    """A curve kind for CSS `steps(n, end)` (or `start` with `jump_start`):
+    n equal steps; `end` holds the old value during the first step, `start`
+    jumps at once."""
+    if n < 1:
+        n = 1
+    if n > 65535:
+        n = 65535
+    k = _DFX_STEPS + n * 2
+    if jump_start:
+        k += 1
+    return k
+
+
+def dfx_ease_css(which: int) -> int:
+    """The CSS keywords as curve kinds: 0 `ease`, 1 `ease-in`, 2 `ease-out`,
+    3 `ease-in-out` (the cubic-beziers CSS defines for them)."""
+    if which == 1:
+        return dfx_bezier(420, 0, 1000, 1000)
+    if which == 2:
+        return dfx_bezier(0, 0, 580, 1000)
+    if which == 3:
+        return dfx_bezier(420, 0, 580, 1000)
+    return dfx_bezier(250, 100, 250, 1000)
+
+
+def _dfx_bezier_at(kind: int, t: int) -> int:
+    x1 = ((((kind >> 42) & 16383) - 4096) * DFX_ONE) // 1000
+    y1 = ((((kind >> 28) & 16383) - 4096) * DFX_ONE) // 1000
+    x2 = ((((kind >> 14) & 16383) - 4096) * DFX_ONE) // 1000
+    y2 = (((kind & 16383) - 4096) * DFX_ONE) // 1000
+    if x1 == y1 and x2 == y2:
+        return t
+    lo = 0
+    hi = DFX_ONE
+    s = t
+    k = 0
+    while k < 18:
+        s = (lo + hi) >> 1
+        u = DFX_ONE - s
+        uus = (((u * u) >> 16) * s) >> 16
+        uss = (((s * s) >> 16) * u) >> 16
+        sss = (((s * s) >> 16) * s) >> 16
+        bx = ((3 * uus * x1 + 3 * uss * x2) >> 16) + sss
+        if bx < t:
+            lo = s
+        else:
+            hi = s
+        k += 1
+    s = (lo + hi) >> 1
+    u = DFX_ONE - s
+    uus = (((u * u) >> 16) * s) >> 16
+    uss = (((s * s) >> 16) * u) >> 16
+    sss = (((s * s) >> 16) * s) >> 16
+    return ((3 * uus * y1 + 3 * uss * y2) >> 16) + sss
+
+
+def dfx_ease(kind: int, t: int) -> int:
+    """The eased value (16.16; back and elastic leave 0 .. DFX_ONE on the
+    way) of the curve `kind` at progress t (16.16, clamped to 0 .. DFX_ONE).
+    `kind`: a DFX_* curve constant, or what `dfx_bezier` / `dfx_steps`
+    return. Exactly 0 at 0 and DFX_ONE at DFX_ONE for every curve."""
+    if kind >= _DFX_STEPS and kind < _DFX_BEZIER:
+        n = (kind >> 1) & 65535
+        if t >= DFX_ONE:
+            return DFX_ONE
+        if t < 0:
+            return 0
+        k = (t * n) >> 16
+        if (kind & 1) != 0:
+            k += 1
+        if k > n:
+            k = n
+        return (k * DFX_ONE) // n
+    if t <= 0:
+        return 0
+    if t >= DFX_ONE:
+        return DFX_ONE
+    if kind == DFX_LINEAR:
+        return t
+    if kind >= _DFX_BEZIER:
+        return _dfx_bezier_at(kind, t)
+    fam = DFX_FAM_QUAD
+    mode = DFX_MODE_IN
+    if kind >= 8:
+        fam = (kind - 8) >> 2
+        mode = (kind - 8) & 3
+    elif kind == DFX_EASE_OUT:
+        mode = DFX_MODE_OUT
+    elif kind == DFX_EASE_IN_OUT:
+        mode = DFX_MODE_IN_OUT
+    elif kind == DFX_EASE_OUT_CUBIC:
+        fam = DFX_FAM_CUBIC
+        mode = DFX_MODE_OUT
+    elif kind == DFX_EASE_IN_OUT_CUBIC:
+        fam = DFX_FAM_CUBIC
+        mode = DFX_MODE_IN_OUT
+    if fam >= DFX_FAMILIES:
+        return t
+    if mode == DFX_MODE_IN:
+        return _dfx_in(fam, t)
+    if mode == DFX_MODE_OUT:
+        return DFX_ONE - _dfx_in(fam, DFX_ONE - t)
+    if mode == DFX_MODE_IN_OUT:
+        if t < DFX_HALF:
+            return _dfx_in(fam, 2 * t) >> 1
+        if t == DFX_HALF:
+            return DFX_HALF
+        return DFX_ONE - (_dfx_in(fam, 2 * (DFX_ONE - t)) >> 1)
+    if t < DFX_HALF:
+        return (DFX_ONE - _dfx_in(fam, DFX_ONE - 2 * t)) >> 1
+    if t == DFX_HALF:
+        return DFX_HALF
+    return DFX_HALF + (_dfx_in(fam, 2 * t - DFX_ONE) >> 1)
+
+
+def dfx_lerp(a: int, b: int, e: int) -> int:
+    """a + (b - a) * e, e in 16.16 (it may lie outside 0 .. DFX_ONE: the
+    result then overshoots), rounded."""
+    return a + (((b - a) * e + 32768) >> 16)
+
+
+def dfx_lerp_color(c0: int, c1: int, e: int) -> int:
+    """Mix two 0xAARRGGBB colours at e (16.16, clamped), interpolating
+    premultiplied channels, so a fade to or from transparent does not pass
+    through grey."""
+    if e <= 0:
+        return c0
+    if e >= DFX_ONE:
+        return c1
+    a0 = (c0 >> 24) & 255
+    a1 = (c1 >> 24) & 255
+    a = a0 + (((a1 - a0) * e + 32768) >> 16)
+    if a <= 0:
+        return 0
+    out = a << 24
+    sh = 16
+    while sh >= 0:
+        p0 = ((c0 >> sh) & 255) * a0
+        p1 = ((c1 >> sh) & 255) * a1
+        p = p0 + (((p1 - p0) * e + 32768) >> 16)
+        v = (p + a // 2) // a
+        if v > 255:
+            v = 255
+        if v < 0:
+            v = 0
+        out = out | (v << sh)
+        sh -= 8
+    return out
+
+
+def dfx_progress(elapsed_ms: int, dur_ms: int) -> int:
+    """Linear progress 0 .. DFX_ONE of `elapsed_ms` in `dur_ms`."""
+    if dur_ms <= 0 or elapsed_ms >= dur_ms:
+        return DFX_ONE
+    if elapsed_ms <= 0:
+        return 0
+    return (elapsed_ms * DFX_ONE) // dur_ms
+
+
+def _dfx_tan(deg: int) -> int:
+    """Tangent of a 24.8-degree angle, 16.16, limited to +-64."""
+    tr = dfx_deg_to_turn(deg)
+    c = dfx_cos(tr)
+    s = dfx_sin(tr)
+    if c > -1024 and c < 1024:
+        if (s < 0) != (c < 0):
+            return -4194304
+        return 4194304
+    return (s * DFX_ONE) // c

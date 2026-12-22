@@ -1,0 +1,94 @@
+# Timelines: sequences, parallel groups, tweens and playback.
+
+from daomaiui.core.context import Ui
+from daomaiui.render.effects_state import _DFX
+from daomaiui.render.effects_motion import dfx_clock, _dfx_wake
+
+
+# ------------------------------------------------------------ timelines ---
+#
+#     dfx_tl_begin()
+#     dfx_tl_tween(0, 0, 200 * 256, 300, DFX_OUT_CUBIC)     # track 0: slide
+#     dfx_tl_parallel()
+#     dfx_tl_tween(1, 0, DFX_ONE, 200, DFX_LINEAR)          # track 1: fade in
+#     dfx_tl_tween(2, 52429, DFX_ONE, 400, DFX_OUT_BACK)    # track 2: scale,
+#     dfx_tl_group_end()                                    #   both together
+#     tl = dfx_tl_end()                                     # build once, keep
+#     ...each frame:  t = dfx_tl_play(ui, tl, ui.anim_id(wid, 9), False)
+#                     x = dfx_tl_value(tl, 0, t, 0)
+
+def dfx_tl_begin():
+    """Start building a timeline. At the top level steps run one after
+    another (a sequence)."""
+    _DFX.tl_begin()
+
+
+def dfx_tl_sequence():
+    """Open a group whose steps run one after another."""
+    _DFX.tl_group(0)
+
+
+def dfx_tl_parallel():
+    """Open a group whose steps all start together; the group lasts as
+    long as its longest step."""
+    _DFX.tl_group(1)
+
+
+def dfx_tl_group_end():
+    """Close the group opened last."""
+    _DFX.tl_group_end()
+
+
+def dfx_tl_tween(track: int, frm: int, to: int, dur_ms: int, easing: int):
+    """A step: the value of `track` (any small number the caller chooses)
+    goes from `frm` to `to` in `dur_ms` along `easing`."""
+    _DFX.tl_add(track, frm, to, dur_ms, easing)
+
+
+def dfx_tl_wait(ms: int):
+    """A step that only takes time."""
+    _DFX.tl_wait(ms)
+
+
+def dfx_tl_end() -> int:
+    """Finish the timeline and return its handle (kept until `dfx_reset`)."""
+    return _DFX.tl_end()
+
+
+def dfx_tl_duration(tl: int) -> int:
+    """Total length of the timeline, ms."""
+    return _DFX.tl_total(tl)
+
+
+def dfx_tl_value(tl: int, track: int, t_ms: int, default: int) -> int:
+    """Value of `track` at time `t_ms`: inside a step the eased value,
+    between steps the end value of the step before, before the first step
+    its start value; `default` when the track has no step."""
+    return _DFX.tl_value(tl, track, t_ms, default, False)
+
+
+def dfx_tl_color(tl: int, track: int, t_ms: int, default: int) -> int:
+    """`dfx_tl_value` for a track of colours."""
+    return _DFX.tl_value(tl, track, t_ms, default, True)
+
+
+def dfx_tl_play(ui: Ui, tl: int, cid: int, loop: bool) -> int:
+    """The time (ms) a timeline instance `cid` has reached; it starts when
+    the id is first seen. With `loop` it wraps around for ever, otherwise it
+    stops at the end. Asks for frames while it runs."""
+    el = dfx_clock(ui, cid, False)
+    total = _DFX.tl_total(tl)
+    if total <= 0:
+        return 0
+    if loop:
+        _dfx_wake(ui)
+        return el % total
+    if el < total:
+        _dfx_wake(ui)
+        return el
+    return total
+
+
+def dfx_tl_restart(ui: Ui, cid: int):
+    """Start the timeline instance `cid` again from 0."""
+    dfx_clock(ui, cid, True)

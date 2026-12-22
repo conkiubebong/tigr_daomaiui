@@ -1,0 +1,93 @@
+# Constants of the software painter (draw commands, stroke and cap modes).
+
+# DaomaiUI painter: anti-aliased shapes, gradients and box shadows drawn into
+# a pixel list. Pure Tigr, integers only, no platform calls. Importing this
+# module runs nothing. See PAINT_NOTES.md.
+#
+# Target: `pix: list[int]`, one int per pixel, 0xAARRGGBB, row-major, top row
+# first: the layout of `UiFramebuffer.pix` (dui_raster) and the buffer the
+# text routines draw into (dui_fonts / dui_glyph). The painter does not own
+# the pixels: every drawing function takes `(pt, pix, ...)`, where `pt` is a
+# `DuiPainter` holding the target size, the clip rectangle, the paint source
+# and all scratch memory.
+#
+# Units: every coordinate, size, radius, width, offset and blur is 24.8 fixed
+# point (1/256 pixel, `DUI_PX` = one pixel), origin top-left, y down. A pixel
+# covers [x, x+1) x [y, y+1), so a rectangle whose edges are multiples of 256
+# is pixel-aligned and comes out with hard edges. Angles are degrees in 24.8
+# (`DUI_DEG` = one degree). Shape angles (arcs) are measured clockwise on
+# screen from the +x axis; gradient angles are CSS angles (0 = to top,
+# 90 = to right).
+#
+# Anti-aliasing: exact area coverage. A shape is a set of closed outlines made
+# of straight segments (arcs are flattened to within 1/64 px). Every segment
+# is cut at pixel boundaries and adds a signed `cover` and `area` to the cells
+# it crosses, the scheme of dui_glyph.tg (FreeType's "smooth" rasterizer).
+# Unlike dui_glyph the cells are SPARSE: one sorted linked list of touched
+# cells per pixel row, so the cost is proportional to the outline length, and
+# the inside of a shape is emitted as whole spans. A full-screen rectangle
+# costs two cells and one span per row. Fill rule: |accumulated winding area|
+# clamped to one pixel. That is non-zero winding for outlines that overlap in
+# the same direction, and an outline drawn in the opposite direction cuts a
+# hole (how strokes and rings are made).
+#
+# Blending: straight-alpha source-over on the stored sRGB values, the formula
+# of `UiFramebuffer.span`: c = (s*a + d*(255-a) + 127) // 255. No gamma
+# correction: browsers and egui composite and interpolate gradients on the
+# encoded values too, and that is the look this painter has to reproduce.
+# By default the destination is treated as opaque and written with alpha 255
+# (what dui_raster does); `dst_alpha = True` keeps a real destination alpha
+# for transparent surfaces.
+#
+# Everything is integer arithmetic, so `tigr run` and `tigr build` produce
+# the same pixels.
+
+DUI_PX = 256                 # one pixel in 24.8
+
+DUI_DEG = 256                # one degree in 24.8
+
+DUI_STROKE_INSIDE = 0        # the stroke lies inside the given rectangle (CSS border)
+
+DUI_STROKE_CENTER = 1        # centred on the rectangle's edge
+
+DUI_STROKE_OUTSIDE = 2       # outside the rectangle (CSS outline, a ring)
+
+DUI_CAP_BUTT = 0
+
+DUI_CAP_ROUND = 1
+
+DUI_PAINT_BLUR_MAX = 51200   # largest shadow blur radius: 200 px
+
+# --- ONO-0444: transform command and radial gradients ---
+# Draw-list command kind 13 (it lives here, not in dui_types, because the
+# painter is what executes it): the affine transform in force for the
+# commands that follow, until the next XFORM. Record: x, y, w, h = the
+# device-space clip that was in force where the outermost transform began
+# (clips set under a transform are mapped through it and intersected with
+# this), color = 0, p1 = offset in `ext` of 12 ints - the matrix a, b, c, d
+# (16.16), e, f (24.8 pixels): x' = a x + c y + e, y' = b x + d y + f, then
+# its inverse in the same layout - or 0 for the identity. DESIGN.md 3.13.
+DUI_CMD_XFORM = 13
+
+# A gradient block whose angle is this value is a radial gradient: an ellipse
+# centred on the gradient box that reaches its corners (CSS farthest-corner).
+DUI_GRAD_RADIAL = 1073741824
+
+# --- end ONO-0444 ---
+
+_DP_D90 = 23040
+
+_DP_D180 = 46080
+
+_DP_D270 = 69120
+
+_DP_D360 = 92160
+
+# 32 * (180 * 256 / pi)^2: an arc of `span` (24.8 degrees) and radius `r`
+# (24.8 px) needs n segments with n^2 >= span^2 * r / _DP_ARC_K to stay within
+# 1/64 px of the true curve (the chord error of a step t is r t^2 / 8).
+_DP_ARC_K = 6884545120
+
+_DP_SHADOW_POOL_MAX = 4000000
+
+_DP_SHADOW_KEY = 16          # ints per shadow cache entry

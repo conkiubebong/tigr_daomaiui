@@ -1,0 +1,280 @@
+# Key, mouse and cursor translation from Win32 messages to DaoMaiUI events.
+
+from daomaiui.core.types import UiInput, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_FOCUS, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE, DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_MOD_ALT, DUI_MOD_CMD, DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE, DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN, DUI_KEY_F1, DUI_KEY_F13, DUI_KEY_SEMICOLON, DUI_KEY_EQUALS, DUI_KEY_COMMA, DUI_KEY_MINUS, DUI_KEY_PERIOD, DUI_KEY_SLASH, DUI_KEY_BACKTICK, DUI_KEY_LBRACKET, DUI_KEY_BACKSLASH, DUI_KEY_RBRACKET, DUI_KEY_QUOTE, DUI_CURSOR_HAND, DUI_CURSOR_TEXT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V, DUI_CURSOR_NONE, DUI_CURSOR_RESIZE_NWSE, DUI_CURSOR_RESIZE_NESW, DUI_CURSOR_GRAB, DUI_CURSOR_GRABBING, DUI_CURSOR_NOT_ALLOWED, DUI_CURSOR_MOVE, DUI_CURSOR_HELP
+from daomaiui.platform.win32_constants import DUI_WM_MBUTTONDOWN, DUI_WM_KILLFOCUS, DUI_W32_WHEEL_PT, DUI_WM_SETFOCUS, DUI_WM_MOUSEHWHEEL, DUI_WM_SYSKEYDOWN, DUI_WM_MOUSELEAVE, DUI_W32_MK_CONTROL, DUI_WM_LBUTTONDOWN, DUI_WM_CHAR, DUI_WM_MBUTTONUP, DUI_WM_CAPTURECHANGED, DUI_WM_MOUSEMOVE, DUI_WM_RBUTTONUP, DUI_W32_EV_MODIFIERS, DUI_WM_SYSKEYUP, DUI_WM_RBUTTONDOWN, DUI_WM_KEYUP, DUI_W32_MK_SHIFT, DUI_WM_KEYDOWN, DUI_WM_LBUTTONUP, DUI_WM_MOUSEWHEEL
+from daomaiui.platform.win32_api import GetKeyState
+from daomaiui.platform.win32_state import DuiWin32State
+
+
+# ---------------------------------------------------- pure helpers (no FFI) ---
+
+def dui_win32_lo16(v: int) -> int:
+    """Low word of a message parameter, sign-extended (GET_X_LPARAM)."""
+    x = v & 65535
+    if x >= 32768:
+        x -= 65536
+    return x
+
+
+def dui_win32_hi16(v: int) -> int:
+    """High word of the low 32 bits, sign-extended (GET_Y_LPARAM,
+    GET_WHEEL_DELTA_WPARAM)."""
+    x = (v >> 16) & 65535
+    if x >= 32768:
+        x -= 65536
+    return x
+
+
+def dui_win32_pack_xy(x: int, y: int) -> int:
+    """MAKELPARAM(x, y) for client coordinates."""
+    return (x & 65535) | ((y & 65535) << 16)
+
+
+def dui_win32_key(vk: int) -> int:
+    """Virtual-key code -> `DUI_KEY_*` (letters and digits: their upper-case
+    ASCII code, which is also their virtual-key code). 0 = not a key the
+    contract names."""
+    if vk >= 48 and vk <= 57:
+        return vk
+    if vk >= 65 and vk <= 90:
+        return vk
+    if vk >= 112 and vk <= 123:
+        return DUI_KEY_F1 + (vk - 112)
+    if vk >= 124 and vk <= 135:
+        return DUI_KEY_F13 + (vk - 124)
+    if vk == 186:
+        return DUI_KEY_SEMICOLON
+    if vk == 187:
+        return DUI_KEY_EQUALS
+    if vk == 188:
+        return DUI_KEY_COMMA
+    if vk == 189:
+        return DUI_KEY_MINUS
+    if vk == 190:
+        return DUI_KEY_PERIOD
+    if vk == 191:
+        return DUI_KEY_SLASH
+    if vk == 192:
+        return DUI_KEY_BACKTICK
+    if vk == 219:
+        return DUI_KEY_LBRACKET
+    if vk == 220:
+        return DUI_KEY_BACKSLASH
+    if vk == 221:
+        return DUI_KEY_RBRACKET
+    if vk == 222:
+        return DUI_KEY_QUOTE
+    if vk == 9:
+        return DUI_KEY_TAB
+    if vk == 13:
+        return DUI_KEY_ENTER
+    if vk == 32:
+        return DUI_KEY_SPACE
+    if vk == 27:
+        return DUI_KEY_ESCAPE
+    if vk == 8:
+        return DUI_KEY_BACKSPACE
+    if vk == 46:
+        return DUI_KEY_DELETE
+    if vk == 37:
+        return DUI_KEY_LEFT
+    if vk == 39:
+        return DUI_KEY_RIGHT
+    if vk == 38:
+        return DUI_KEY_UP
+    if vk == 40:
+        return DUI_KEY_DOWN
+    if vk == 36:
+        return DUI_KEY_HOME
+    if vk == 35:
+        return DUI_KEY_END
+    if vk == 33:
+        return DUI_KEY_PAGE_UP
+    if vk == 34:
+        return DUI_KEY_PAGE_DOWN
+    return 0
+
+
+def dui_win32_scale(dpi: int) -> int:
+    """DPI -> `UiInput.scale_permille` (96 dpi = 1000)."""
+    return (dpi * 1000 + 48) // 96
+
+
+def dui_win32_wheel_px(delta: int, scale_permille: int) -> int:
+    """Wheel delta (120 per notch, positive = away from the user) -> pixels
+    in the contract's direction (positive scrolls the content up, that is,
+    moves further down a list)."""
+    px = (DUI_W32_WHEEL_PT * scale_permille + 500) // 1000
+    return (0 - delta * px) // 120
+
+
+def _dui_win32_button_of(msg: int) -> int:
+    if msg == DUI_WM_LBUTTONDOWN or msg == DUI_WM_LBUTTONUP:
+        return DUI_BTN_PRIMARY
+    if msg == DUI_WM_RBUTTONDOWN or msg == DUI_WM_RBUTTONUP:
+        return DUI_BTN_SECONDARY
+    return DUI_BTN_MIDDLE
+
+
+def _dui_win32_move_to(inp: UiInput, x: int, y: int):
+    if not inp.pointer_present or inp.pointer_x != x or inp.pointer_y != y:
+        inp.pointer_move(x, y)
+
+
+def dui_win32_cursor_res(kind: int) -> int:
+    """The stock Windows cursor (an `IDC_*` resource id for `LoadCursorW`)
+    shown for a `DUI_CURSOR_*` kind; 0 = no cursor (the pointer is hidden).
+    Pure. Windows has no stock open / closed hand: GRAB is the pointing
+    hand, GRABBING the four-arrow "move" cursor; COPY has no stock shape
+    and is the arrow. An unknown kind is the arrow."""
+    if kind == DUI_CURSOR_HAND or kind == DUI_CURSOR_GRAB:
+        return 32649                     # IDC_HAND
+    if kind == DUI_CURSOR_TEXT:
+        return 32513                     # IDC_IBEAM
+    if kind == DUI_CURSOR_RESIZE_H:
+        return 32644                     # IDC_SIZEWE
+    if kind == DUI_CURSOR_RESIZE_V:
+        return 32645                     # IDC_SIZENS
+    if kind == DUI_CURSOR_RESIZE_NWSE:
+        return 32642                     # IDC_SIZENWSE
+    if kind == DUI_CURSOR_RESIZE_NESW:
+        return 32643                     # IDC_SIZENESW
+    if kind == DUI_CURSOR_GRABBING or kind == DUI_CURSOR_MOVE:
+        return 32646                     # IDC_SIZEALL
+    if kind == DUI_CURSOR_NOT_ALLOWED:
+        return 32648                     # IDC_NO
+    if kind == DUI_CURSOR_HELP:
+        return 32651                     # IDC_HELP
+    if kind == DUI_CURSOR_NONE:
+        return 0
+    return 32512                         # IDC_ARROW
+
+
+def dui_win32_mouse_mods(wp: int, mods: int) -> int:
+    """Modifier bits for a mouse message: `mods` (the keyboard state when
+    the message was received) plus Shift and Ctrl when the message itself
+    reports them (MK_SHIFT / MK_CONTROL in wParam: their state when the
+    mouse event happened). For real input the two agree; a posted message
+    (`UiWindow.post_mouse`) can carry them without touching the keyboard.
+    Pure."""
+    m = mods
+    if (wp & DUI_W32_MK_SHIFT) != 0:
+        m = m | DUI_MOD_SHIFT
+    if (wp & DUI_W32_MK_CONTROL) != 0:
+        m = m | DUI_MOD_CTRL
+    return m
+
+
+def dui_win32_translate(inp: UiInput, st: DuiWin32State, msg: int, wp: int, lp: int, mods: int) -> int:
+    """Translate one recorded window message into `inp`. Pure: no system
+    call. `mods` are the `DUI_MOD_*` bits that were held when the message
+    arrived; `st.hi_sur` carries a UTF-16 high surrogate from one `WM_CHAR`
+    to the next. Returns the number of contract events it produced.
+
+    Mouse positions come from the message itself, so a button message
+    always acts where it happened even if no move preceded it; so do Shift
+    and Ctrl for a mouse message (`dui_win32_mouse_mods`). A wheel
+    message must already carry client coordinates (the window procedure
+    converts them). Characters: control codes are dropped, and so is
+    anything typed with Ctrl held without Alt (`WM_CHAR` control chords;
+    Ctrl+Alt is AltGr and does produce text)."""
+    before = len(inp.events)
+    if msg >= DUI_WM_MOUSEMOVE and msg <= DUI_WM_MOUSEHWHEEL:
+        mods = dui_win32_mouse_mods(wp, mods)
+        if mods != inp.modifiers:
+            inp.push_event(DUI_W32_EV_MODIFIERS, mods, 0, 0)
+    elif msg == DUI_WM_KEYDOWN or msg == DUI_WM_SYSKEYDOWN or msg == DUI_WM_KEYUP or msg == DUI_WM_SYSKEYUP:
+        # A modifier key can change state without mapping to a named UI key.
+        if (msg == DUI_WM_KEYDOWN or msg == DUI_WM_SYSKEYDOWN) and (wp == 17 or wp == 162 or wp == 163):
+            mods = mods | DUI_MOD_CTRL
+        if mods != inp.modifiers:
+            inp.push_event(DUI_W32_EV_MODIFIERS, mods, 1, 0)
+    if msg == DUI_WM_MOUSEMOVE:
+        inp.modifiers = mods
+        _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
+    elif msg == DUI_WM_LBUTTONDOWN or msg == DUI_WM_RBUTTONDOWN or msg == DUI_WM_MBUTTONDOWN:
+        inp.modifiers = mods
+        _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
+        inp.pointer_button(_dui_win32_button_of(msg), True)
+    elif msg == DUI_WM_LBUTTONUP or msg == DUI_WM_RBUTTONUP or msg == DUI_WM_MBUTTONUP:
+        inp.modifiers = mods
+        _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
+        inp.pointer_button(_dui_win32_button_of(msg), False)
+    elif msg == DUI_WM_MOUSEWHEEL:
+        inp.modifiers = mods
+        _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
+        delta = dui_win32_hi16(wp)
+        # Expose exact wheel units and event modifiers in the unused payload.
+        # Regular widgets still read only the physical-pixel delta.
+        notch = (DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000
+        travel = st.wheel_y_remainder - delta * notch
+        pixels = (abs(travel) // 120) * (1 if travel >= 0 else -1)
+        st.wheel_y_remainder = travel - pixels * 120
+        inp.push_event(DUI_EV_WHEEL, 0, pixels, (delta << 4) | (mods & 15))
+    elif msg == DUI_WM_MOUSEHWHEEL:
+        inp.modifiers = mods
+        _dui_win32_move_to(inp, dui_win32_lo16(lp), dui_win32_hi16(lp))
+        notch = (DUI_W32_WHEEL_PT * inp.scale_permille + 500) // 1000
+        travel = st.wheel_x_remainder + dui_win32_hi16(wp) * notch
+        pixels = (abs(travel) // 120) * (1 if travel >= 0 else -1)
+        st.wheel_x_remainder = travel - pixels * 120
+        inp.wheel(pixels, 0)
+    elif msg == DUI_WM_MOUSELEAVE:
+        if inp.pointer_present:
+            inp.pointer_leave()
+    elif msg == DUI_WM_CAPTURECHANGED or msg == DUI_WM_KILLFOCUS:
+        # Whatever was held is no longer ours to see released.
+        b = 0
+        while b < 3:
+            if (inp.buttons & (1 << b)) != 0:
+                inp.pointer_button(b, False)
+            b += 1
+        if msg == DUI_WM_KILLFOCUS:
+            inp.modifiers = 0
+            inp.focused = False
+            inp.push_event(DUI_EV_FOCUS, 0, 0, 0)
+    elif msg == DUI_WM_SETFOCUS:
+        inp.focused = True
+        inp.push_event(DUI_EV_FOCUS, 1, 0, 0)
+    elif msg == DUI_WM_KEYDOWN or msg == DUI_WM_SYSKEYDOWN:
+        inp.modifiers = mods
+        k = dui_win32_key(wp & 65535)
+        if k != 0:
+            if ((lp >> 30) & 1) != 0:
+                inp.push_event(DUI_EV_KEY_DOWN, k, mods, 1)      # auto-repeat
+            else:
+                inp.key(k, True)
+    elif msg == DUI_WM_KEYUP or msg == DUI_WM_SYSKEYUP:
+        inp.modifiers = mods
+        k = dui_win32_key(wp & 65535)
+        if k != 0:
+            inp.key(k, False)
+    elif msg == DUI_WM_CHAR:
+        u = wp & 65535
+        cp = -1
+        if u >= 55296 and u <= 56319:
+            st.hi_sur = u                                        # high surrogate: wait for its partner
+        elif u >= 56320 and u <= 57343:
+            if st.hi_sur != 0:
+                cp = 65536 + ((st.hi_sur - 55296) << 10) + (u - 56320)
+            st.hi_sur = 0
+        else:
+            st.hi_sur = 0
+            cp = u
+        ctrl_chord = (mods & DUI_MOD_CTRL) != 0 and (mods & DUI_MOD_ALT) == 0
+        if cp >= 32 and cp != 127 and not ctrl_chord:
+            inp.text(chr(cp))
+    return (len(inp.events) - before) // 4
+
+
+def _dui_win32_mods() -> int:
+    m = 0
+    if int(GetKeyState(i32(16))) < 0:
+        m = m | DUI_MOD_SHIFT
+    if int(GetKeyState(i32(17))) < 0:
+        m = m | DUI_MOD_CTRL
+    if int(GetKeyState(i32(18))) < 0:
+        m = m | DUI_MOD_ALT
+    if int(GetKeyState(i32(91))) < 0 or int(GetKeyState(i32(92))) < 0:
+        m = m | DUI_MOD_CMD
+    return m

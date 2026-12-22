@@ -1,0 +1,161 @@
+# Painter target: pixel buffer, clip rectangle, transform and clear.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_math import dui_paint_isqrt, _dp_init_trig
+
+
+# ------------------------------------------------------------------- target ---
+
+def dui_paint_pixels(w: int, h: int, color: int) -> list[int]:
+    """A new w x h pixel list filled with `color`."""
+    p: list[int] = []
+    n = w * h
+    i = 0
+    while i < n:
+        p.append(color)
+        i += 1
+    return p
+
+
+def dui_paint_target(pt: DuiPainter, w: int, h: int):
+    """Describe the pixel list the next calls draw into (w x h pixels) and
+    reset the clip rectangle to all of it."""
+    if len(pt.sin_tab) == 0:
+        _dp_init_trig(pt)
+    pt.w = w
+    pt.h = h
+    pt.cx0 = 0
+    pt.cy0 = 0
+    pt.cx1 = w
+    pt.cy1 = h
+    pt.pmode = 0
+    pt.emode = 0
+
+
+def dui_paint_clip(pt: DuiPainter, x: int, y: int, w: int, h: int):
+    """Set the clip rectangle (whole pixels), intersected with the target."""
+    x0 = x
+    y0 = y
+    x1 = x + w
+    y1 = y + h
+    if x0 < 0:
+        x0 = 0
+    if y0 < 0:
+        y0 = 0
+    if x1 > pt.w:
+        x1 = pt.w
+    if y1 > pt.h:
+        y1 = pt.h
+    if x1 < x0:
+        x1 = x0
+    if y1 < y0:
+        y1 = y0
+    pt.cx0 = x0
+    pt.cy0 = y0
+    pt.cx1 = x1
+    pt.cy1 = y1
+
+
+def dui_paint_clip_reset(pt: DuiPainter):
+    pt.cx0 = 0
+    pt.cy0 = 0
+    pt.cx1 = pt.w
+    pt.cy1 = pt.h
+
+
+def dui_paint_clear(pt: DuiPainter, pix: list[int], color: int):
+    """Store `color` in every pixel of the clip rectangle (no blending)."""
+    y = pt.cy0
+    while y < pt.cy1:
+        i = y * pt.w + pt.cx0
+        end = y * pt.w + pt.cx1
+        while i < end:
+            pix[i] = color
+            i += 1
+        y += 1
+
+
+# -------------------------------------------------------------- paint source ---
+
+def _dp_set_color(pt: DuiPainter, color: int):
+    pt.prgb = color & 0xFFFFFF
+    pt.pa = (color >> 24) & 255
+
+
+# --- ONO-0444: transform and radial gradient ---
+
+def dui_paint_xform(pt: DuiPainter, a: int, b: int, c: int, d: int, e: int, f: int, ia: int, ib: int, ic: int, jd: int, ie: int, jf: int):
+    """Map every outline drawn from now on through the affine matrix
+    x' = (a x + c y) / 65536 + e, y' = (b x + d y) / 65536 + f (a..d 16.16,
+    e, f and the coordinates 24.8), until `dui_paint_xform_reset`. The second
+    six values are the inverse matrix in the same layout (the caller has it;
+    gradients need it). What follows the matrix: every shape that is built as
+    an outline (rectangles, rounded rectangles, strokes, ellipses, arcs,
+    sweeps, lines, polylines, polygons) and linear / radial gradients.
+    Shadows are blurred masks and are NOT mapped here: the rasterizer
+    (dui_raster) re-derives or resamples them."""
+    pt.xf_a = a
+    pt.xf_b = b
+    pt.xf_c = c
+    pt.xf_d = d
+    pt.xf_e = e
+    pt.xf_f = f
+    pt.xf_ia = ia
+    pt.xf_ib = ib
+    pt.xf_ic = ic
+    pt.xf_id = jd
+    pt.xf_ie = ie
+    pt.xf_if = jf
+    det = a * d - b * c
+    if det < 0:
+        det = 0 - det
+    pt.xf_scale = dui_paint_isqrt(det)
+    pt.xf_on = True
+
+
+def dui_paint_xform_reset(pt: DuiPainter):
+    """Back to drawing in device coordinates."""
+    pt.xf_on = False
+    pt.xf_scale = 65536
+
+
+def dui_paint_xform_enable(pt: DuiPainter, on: bool):
+    """Suspend (False) or resume (True) the matrix set by `dui_paint_xform`
+    without forgetting it."""
+    pt.xf_on = on
+
+
+def _dp_xf_box(pt: DuiPainter, bx0: int, by0: int, bx1: int, by1: int):
+    """Bounding box (24.8) of the transformed box, into xb_*."""
+    a = pt.xf_a
+    b = pt.xf_b
+    c = pt.xf_c
+    d = pt.xf_d
+    x0 = (a * bx0 + c * by0) >> 16
+    y0 = (b * bx0 + d * by0) >> 16
+    x1 = x0
+    y1 = y0
+    k = 1
+    while k < 4:
+        px = bx1
+        py = by0
+        if k == 2:
+            py = by1
+        elif k == 3:
+            px = bx0
+            py = by1
+        tx = (a * px + c * py) >> 16
+        ty = (b * px + d * py) >> 16
+        if tx < x0:
+            x0 = tx
+        if tx > x1:
+            x1 = tx
+        if ty < y0:
+            y0 = ty
+        if ty > y1:
+            y1 = ty
+        k += 1
+    pt.xb_x0 = x0 + pt.xf_e - 2
+    pt.xb_y0 = y0 + pt.xf_f - 2
+    pt.xb_x1 = x1 + pt.xf_e + 2
+    pt.xb_y1 = y1 + pt.xf_f + 2

@@ -1,0 +1,84 @@
+# DuiWin32State: shared state of the Windows backend (window handles, bitmaps, DPI).
+
+# ------------------------------------------------------------ shared state ---
+
+class DuiWin32State:
+    """State of the one window, shared by `UiWindow` and the window
+    procedure. Written by the window procedure: everything up to `paints`."""
+
+    hwnd: int
+    q: list[int]             # recorded input messages, _DUI_W32_Q_STRIDE ints each
+    client_w: int            # client area, physical pixels (0 x 0 while minimized)
+    client_h: int
+    dpi: int
+    focused: bool
+    minimized: bool
+    close_requested: bool    # WM_CLOSE arrived (title-bar X, Alt+F4, PostMessage)
+    destroyed: bool
+    dirty: bool              # size, DPI, focus or exposure changed: run a frame
+    in_modal: bool           # inside the system's move/size loop
+    tracking: bool           # TrackMouseEvent is armed
+    track_leave: bool        # arm TrackMouseEvent on mouse moves (off for synthetic input)
+    only_marked: bool        # drop mouse messages without DUI_W32_SYNTHETIC in wParam
+    later_msg: int           # message post_after will post from its timer, 0 = none
+    later_wp: int
+    later_lp: int
+    buttons: int             # MK_* bits of the buttons that are down
+    paints: int              # WM_PAINT messages handled
+    wheel_x_remainder: int
+    wheel_y_remainder: int
+    hi_sur: int              # pending UTF-16 high surrogate from WM_CHAR, or 0
+
+    cursor: int              # HCURSOR shown over the client area
+    ime_x: int               # caret rectangle for the IME, client pixels
+    ime_y: int
+    ime_w: int
+    ime_h: int
+
+    # The frame last presented in CONVERT mode, kept so that WM_PAINT can
+    # show it again while the application is not running frames (the
+    # system's modal move/size loop).
+    bits: list[u32]
+    bits_w: int
+    bits_h: int
+
+    class_name: list[u16]    # the registered class points at this buffer
+    atom: int
+    brush: int
+
+    def __init__(self):
+        self.hwnd = 0
+        self.q = []
+        self.client_w = 0
+        self.client_h = 0
+        self.dpi = 96
+        self.focused = False
+        self.minimized = False
+        self.close_requested = False
+        self.destroyed = False
+        self.dirty = False
+        self.in_modal = False
+        self.tracking = False
+        self.track_leave = True
+        self.only_marked = False
+        self.later_msg = 0
+        self.later_wp = 0
+        self.later_lp = 0
+        self.buttons = 0
+        self.paints = 0
+        self.wheel_x_remainder = 0
+        self.wheel_y_remainder = 0
+        self.hi_sur = 0
+        self.cursor = 0
+        self.ime_x = 0
+        self.ime_y = 0
+        self.ime_w = 0
+        self.ime_h = 0
+        self.bits = []
+        self.bits_w = 0
+        self.bits_h = 0
+        self.class_name = []
+        self.atom = 0
+        self.brush = 0
+
+_DUI_W32 = DuiWin32State()

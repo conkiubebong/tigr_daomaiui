@@ -1,0 +1,77 @@
+# Color helpers: packing, alpha, tint, fade, mix and source-over.
+
+# ------------------------------------------------------------------ colours ---
+
+def dui_rgb(r: int, g: int, b: int) -> int:
+    """Opaque colour from 0..255 channels."""
+    return 0xFF000000 | (r << 16) | (g << 8) | b
+
+
+def dui_rgba(r: int, g: int, b: int, a: int) -> int:
+    """Colour from 0..255 channels and a 0..255 alpha (straight alpha)."""
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+
+def dui_color_with_alpha(color: int, a: int) -> int:
+    """`color` with its alpha replaced by `a` (0..255)."""
+    return (a << 24) | (color & 0xFFFFFF)
+
+
+def dui_color_tint(color: int, permille: int) -> int:
+    """`color` at alpha `permille` / 1000, rounded: the app's `alpha(c, a)` and
+    `tint(a)`. 80 -> 0x14, 100 -> 0x1A, 140 -> 0x24, 160 -> 0x29, 240 -> 0x3D,
+    280 -> 0x47, 320 -> 0x52. The alpha `color` already has is ignored."""
+    a = (255 * permille + 500) // 1000
+    if a < 0:
+        a = 0
+    if a > 255:
+        a = 255
+    return (a << 24) | (color & 0xFFFFFF)
+
+
+def dui_color_fade(color: int, permille: int) -> int:
+    """`color` with its alpha multiplied by `permille` / 1000 (a disabled
+    control is its normal colour faded to 500, a disabled menu row to 400)."""
+    a = (((color >> 24) & 255) * permille + 500) // 1000
+    if a < 0:
+        a = 0
+    if a > 255:
+        a = 255
+    return (a << 24) | (color & 0xFFFFFF)
+
+
+def dui_color_mix(c0: int, c1: int, t: int) -> int:
+    """Per-channel interpolation from `c0` (t = 0) to `c1` (t = 256), alpha
+    included, on the stored values (animated colour changes)."""
+    u = 256 - t
+    a = (((c0 >> 24) & 255) * u + ((c1 >> 24) & 255) * t + 128) >> 8
+    r = (((c0 >> 16) & 255) * u + ((c1 >> 16) & 255) * t + 128) >> 8
+    g = (((c0 >> 8) & 255) * u + ((c1 >> 8) & 255) * t + 128) >> 8
+    b = ((c0 & 255) * u + (c1 & 255) * t + 128) >> 8
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+
+def dui_color_over(dst: int, src: int) -> int:
+    """Straight-alpha source-over of `src` on `dst`, both 0xAARRGGBB."""
+    sa = (src >> 24) & 255
+    if sa == 0:
+        return dst
+    if sa == 255:
+        return src
+    da = (dst >> 24) & 255
+    na = 255 - sa
+    if da == 255:
+        r = (((src >> 16) & 255) * sa + ((dst >> 16) & 255) * na + 127) // 255
+        g = (((src >> 8) & 255) * sa + ((dst >> 8) & 255) * na + 127) // 255
+        b = ((src & 255) * sa + (dst & 255) * na + 127) // 255
+        return 0xFF000000 | (r << 16) | (g << 8) | b
+    t = da * na                          # destination weight, scaled by 255
+    oa = sa * 255 + t                    # result alpha, scaled by 255
+    if oa == 0:
+        return 0
+    half = oa // 2
+    r = (((src >> 16) & 255) * sa * 255 + ((dst >> 16) & 255) * t + half) // oa
+    g = (((src >> 8) & 255) * sa * 255 + ((dst >> 8) & 255) * t + half) // oa
+    b = ((src & 255) * sa * 255 + (dst & 255) * t + half) // oa
+    a = (oa + 127) // 255
+    return (a << 24) | (r << 16) | (g << 8) | b

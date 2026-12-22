@@ -1,0 +1,112 @@
+# Small system services: wide strings, clocks, command line, environment, files and fonts.
+
+import time
+from daomaiui.text.font_registry import dui_fonts_load_bytes
+from daomaiui.platform.win32_api import lstrlenW, lstrcpynW, GetFileAttributesW, GetCurrentProcess, CloseHandle, GetProcessTimes, WriteFile, GetEnvironmentVariableW, GetCommandLineW, CreateFileW
+
+
+# ------------------------------------------------------------ FFI helpers ---
+
+def dui_win32_wide_buffer(n: int) -> list[u16]:
+    """`n` zeroed UTF-16 units, for out-parameters."""
+    out: list[u16] = []
+    i = 0
+    while i < n:
+        out.append(u16(0))
+        i += 1
+    return out
+
+
+def dui_win32_ticks() -> int:
+    """Monotonic ticks in microseconds through the DaoMai performance clock."""
+    return int(time.perf_counter() * 1000000.0)
+
+
+def dui_win32_ticks_per_second() -> int:
+    """Return the frequency for `dui_win32_ticks`."""
+    return 1000000
+
+
+def dui_win32_command_line() -> str:
+    """The process command line as one string (`sys.argv` is not usable in
+    native builds yet)."""
+    p = GetCommandLineW()
+    if p == 0:
+        return ""
+    n = int(lstrlenW(p))
+    buf = dui_win32_wide_buffer(n + 1)
+    lstrcpynW(buf, p, i32(n + 1))
+    return buf.decode_utf16()
+
+
+def dui_win32_getenv(name: str) -> str:
+    """An environment variable, or "" when it is not set."""
+    w: list[u16] = name.encode_utf16z()
+    buf: list[u16] = []
+    buf.resize(512)
+    n = int(GetEnvironmentVariableW(w, buf, u32(512)))
+    if n <= 0 or n >= 512:
+        return ""
+    return buf.decode_utf16(n)
+
+
+def dui_win32_file_exists(path: str) -> bool:
+    """True when `path` names an existing file (not a directory)."""
+    w: list[u16] = path.encode_utf16z()
+    a = int(GetFileAttributesW(w))
+    return a != 4294967295 and (a & 16) == 0
+
+
+def dui_win32_write_file(path: str, data: list[u8]) -> bool:
+    """Create or replace `path` with `data`."""
+    w: list[u16] = path.encode_utf16z()
+    h = CreateFileW(w, u32(1073741824), u32(0), 0, u32(2), u32(128), 0)
+    if h == -1 or h == 0:
+        return False
+    wr: list[u32] = [u32(0)]
+    ok = int(WriteFile(h, data, u32(len(data)), wr, 0))
+    CloseHandle(h)
+    return ok != 0 and int(wr[0]) == len(data)
+
+
+def dui_win32_save_ppm(path: str, pix: list[int], w: int, h: int) -> bool:
+    """Write `w` x `h` pixels (0xAARRGGBB, row-major) as a binary PPM (P6)."""
+    data: list[u8] = []
+    head = "P6\n" + str(w) + " " + str(h) + "\n255\n"
+    for ch in head:
+        data.append(u8(ord(ch)))
+    n = w * h
+    if len(pix) < n:
+        return False
+    i = 0
+    while i < n:
+        p = pix[i]
+        data.append(u8((p >> 16) & 255))
+        data.append(u8((p >> 8) & 255))
+        data.append(u8(p & 255))
+        i += 1
+    return dui_win32_write_file(path, data)
+
+
+def dui_win32_load_font(path: str) -> int:
+    """Register the TrueType file at `path` with the font registry and
+    return its font id, or 0 when the file is missing or unusable. (The
+    registry's own `dui_fonts_load_file` needs `fs.exists`, which native
+    builds do not have yet; this checks with `GetFileAttributesW`.)"""
+    if not dui_win32_file_exists(path):
+        return 0
+    raw = dui_win32_fs.read_bytes(path)
+    data: list[int] = []
+    for b in raw:
+        data.append(b)
+    return dui_fonts_load_bytes(data)
+
+
+def dui_win32_cpu_ms() -> int:
+    """CPU time (kernel + user) this process has used, in milliseconds."""
+    c: list[int] = [0]
+    e: list[int] = [0]
+    k: list[int] = [0]
+    u: list[int] = [0]
+    GetProcessTimes(GetCurrentProcess(), c, e, k, u)
+    return (k[0] + u[0]) // 10000

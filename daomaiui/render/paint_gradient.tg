@@ -1,0 +1,309 @@
+# Linear and radial gradient fills and solid spans.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_color import dui_color_over
+from daomaiui.render.paint_math import dui_paint_isqrt, dui_paint_sin, dui_paint_cos
+
+
+def _dp_lerp_color(c0: int, c1: int, f: int) -> int:
+    """Colour between two stops at f / 65536, interpolated on premultiplied
+    values as CSS gradients are."""
+    u = 65536 - f
+    a0 = (c0 >> 24) & 255
+    a1 = (c1 >> 24) & 255
+    aa = a0 * u + a1 * f
+    if aa <= 0:
+        return 0
+    half = aa // 2
+    r = (((c0 >> 16) & 255) * a0 * u + ((c1 >> 16) & 255) * a1 * f + half) // aa
+    g = (((c0 >> 8) & 255) * a0 * u + ((c1 >> 8) & 255) * a1 * f + half) // aa
+    b = ((c0 & 255) * a0 * u + (c1 & 255) * a1 * f + half) // aa
+    a = (aa + 32768) >> 16
+    return (a << 24) | (r << 16) | (g << 8) | b
+
+
+def dui_paint_gradient(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, pos: list[int], cols: list[int]):
+    """Arm a CSS `linear-gradient(deg, stops)` for the NEXT shape drawn; after
+    that shape the painter is back to solid colours.
+
+    (bx, by, bw, bh) is the gradient box in 24.8, normally the rectangle of
+    the element; the shape itself may be anything and may extend beyond the
+    box (the end colours continue). `deg` is the CSS angle in 24.8 degrees:
+    0 points up, 90 right, 180 down. As in CSS the gradient line passes
+    through the centre of the box and is long enough for the first and last
+    colours to reach the corners. `pos` are the stop positions, 0..65536 along
+    that line, in non-decreasing order; `cols` the stop colours. Colours are
+    interpolated premultiplied, on the stored sRGB values. The `color`
+    argument of the shape supplies only an opacity (its alpha) while a
+    gradient is armed; pass 0xFFFFFFFF for none.
+
+    The colours come from a table of 256 entries along the line (1024 when
+    the line is longer than 384 px), so a hard stop is placed to within one
+    table step."""
+    m = len(pos)
+    if m == 0 or len(cols) < m:
+        return
+    s = dui_paint_sin(pt, deg)
+    c = dui_paint_cos(pt, deg)
+    asn = s
+    if asn < 0:
+        asn = 0 - asn
+    acs = c
+    if acs < 0:
+        acs = 0 - acs
+    ll = bw * asn + bh * acs             # line length, px * 2^24
+    n = 256
+    if (ll >> 24) > 384:
+        n = 1024
+    k = (n - 1) << 20
+    if ll <= 0:
+        pt.g_sx = 0
+        pt.g_sy = 0
+        pt.g_t0 = k
+    else:
+        sx = (s * 256 * k) // ll
+        sy = ((0 - c) * 256 * k) // ll
+        mx = bx + bw // 2
+        my = by + bh // 2
+        pt.g_sx = sx
+        pt.g_sy = sy
+        pt.g_t0 = ((128 - mx) * sx + (128 - my) * sy) // 256 + k // 2 + 524288
+    # Colour table: entry i is the colour at i / (n - 1) of the line.
+    opaque = True
+    j = 0
+    while j < m:
+        if ((cols[j] >> 24) & 255) != 255:
+            opaque = False
+        j += 1
+    have = len(pt.g_lut)
+    seg = 0
+    i = 0
+    while i <= n:
+        t = 65536
+        if i < n - 1:
+            t = (i * 65536) // (n - 1)
+        while seg + 1 < m and t >= pos[seg + 1]:
+            seg += 1
+        col = cols[seg]
+        if t < pos[0]:
+            col = cols[0]
+        elif seg + 1 < m:
+            span = pos[seg + 1] - pos[seg]
+            if span > 0:
+                col = _dp_lerp_color(cols[seg], cols[seg + 1], ((t - pos[seg]) * 65536) // span)
+        if i < have:
+            pt.g_lut[i] = col
+        else:
+            pt.g_lut.append(col)
+        i += 1
+    pt.g_n = n
+    pt.g_opaque = opaque
+    pt.pmode = 1
+    # --- ONO-0444: a gradient under a transform ---
+    # The table index is an affine function of the LOCAL pixel position; with
+    # a transform in force the pixels being filled are device pixels, so the
+    # function is rewritten in device terms through the inverse matrix. The
+    # result is exact: a rotated box carries its gradient with it.
+    pt.g_rad = False
+    if pt.xf_on:
+        lsx = pt.g_sx
+        lsy = pt.g_sy
+        kx = (pt.xf_ia + pt.xf_ic) // 2 + pt.xf_ie * 256 - 32768
+        ky = (pt.xf_ib + pt.xf_id) // 2 + pt.xf_if * 256 - 32768
+        pt.g_t0 = pt.g_t0 + ((lsx * kx + lsy * ky) >> 16)
+        pt.g_sx = (lsx * pt.xf_ia + lsy * pt.xf_ib) >> 16
+        pt.g_sy = (lsx * pt.xf_ic + lsy * pt.xf_id) >> 16
+    # --- end ONO-0444 ---
+
+
+def dui_paint_gradient_radial(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, pos: list[int], cols: list[int]):
+    """Arm a radial gradient for the NEXT shape: the first stop at the centre
+    of the box (bx, by, bw, bh), the last on the ellipse through its corners
+    (CSS `radial-gradient(ellipse farthest-corner, ...)`; a square box gives
+    a circle). Stops and opacity as for `dui_paint_gradient`. One integer
+    square root per pixel (seeded from the previous pixel), so it costs
+    several times a linear gradient."""
+    dui_paint_gradient(pt, bx, by, bw, bh, 0, pos, cols)
+    if pt.pmode != 1:
+        return
+    rx = (bw * 46341) >> 8               # (bw / 2) * sqrt(2), 16.16 px
+    ry = (bh * 46341) >> 8
+    if rx < 65536:
+        rx = 65536
+    if ry < 65536:
+        ry = 65536
+    pt.g_cx = (bx + bw // 2) * 256
+    pt.g_cy = (by + bh // 2) * 256
+    pt.g_irx = 4294967296 // rx
+    pt.g_iry = 4294967296 // ry
+    pt.g_rad = True
+
+
+def _dp_span_radial(pt: DuiPainter, pix: list[int], y: int, x0: int, x1: int, cov: int):
+    a = pt.pa
+    if cov < 255:
+        a = (a * cov + 127) // 255
+    if a == 0:
+        return
+    # Local position of the first pixel's centre, 16.16 px, and its step.
+    lx = x0 * 65536 + 32768
+    ly = y * 65536 + 32768
+    sx = 65536
+    sy = 0
+    if pt.xf_on:
+        cx = x0 * 256 + 128
+        cy = y * 256 + 128
+        lx = pt.xf_ia * cx + pt.xf_ic * cy
+        ly = pt.xf_ib * cx + pt.xf_id * cy
+        lx = (lx >> 8) + pt.xf_ie * 256
+        ly = (ly >> 8) + pt.xf_if * 256
+        sx = pt.xf_ia
+        sy = pt.xf_ib
+    nmax = pt.g_n - 1
+    i = y * pt.w + x0
+    end = i + (x1 - x0)
+    dprev = -1
+    while i < end:
+        nx = ((lx - pt.g_cx) * pt.g_irx) >> 16
+        ny = ((ly - pt.g_cy) * pt.g_iry) >> 16
+        v = nx * nx + ny * ny
+        dd = dprev
+        if dd < 0:
+            dd = dui_paint_isqrt(v)      # the span's first pixel: a full root
+        else:
+            if dd < 256:
+                dd = 256
+            dd = (dd + v // dd) // 2     # then Newton from the neighbour's
+            dd = (dd + v // dd) // 2
+        dprev = dd
+        k = (dd * nmax + 32768) >> 16
+        if k > nmax:
+            k = nmax
+        c = pt.g_lut[k]
+        ca = (c >> 24) & 255
+        if a != 255:
+            ca = (ca * a + 127) // 255
+        if ca == 255:
+            pix[i] = 0xFF000000 | (c & 0xFFFFFF)
+        elif ca != 0:
+            d = pix[i]
+            na = 255 - ca
+            r = (((c >> 16) & 255) * ca + ((d >> 16) & 255) * na + 127) // 255
+            g = (((c >> 8) & 255) * ca + ((d >> 8) & 255) * na + 127) // 255
+            bl = ((c & 255) * ca + (d & 255) * na + 127) // 255
+            pix[i] = 0xFF000000 | (r << 16) | (g << 8) | bl
+        lx += sx
+        ly += sy
+        i += 1
+
+
+# --- end ONO-0444 ---
+
+
+def dui_paint_gradient2(pt: DuiPainter, bx: int, by: int, bw: int, bh: int, deg: int, c0: int, c1: int):
+    """`dui_paint_gradient` with two stops: `c0` at the start of the line,
+    `c1` at its end."""
+    p: list[int] = [0, 65536]
+    q: list[int] = [c0, c1]
+    dui_paint_gradient(pt, bx, by, bw, bh, deg, p, q)
+
+
+def dui_paint_solid(pt: DuiPainter):
+    """Disarm a gradient that was armed and not used."""
+    pt.pmode = 0
+
+
+# ------------------------------------------------------------ span blending ---
+
+def _dp_span_solid(pt: DuiPainter, pix: list[int], y: int, x0: int, x1: int, cov: int):
+    """Blend the solid paint with coverage `cov` (1..255) over the pixels
+    [x0, x1) of row y. The caller has clipped."""
+    a = pt.pa
+    if cov < 255:
+        a = (a * cov + 127) // 255
+    if a == 0:
+        return
+    i = y * pt.w + x0
+    end = i + (x1 - x0)
+    rgb = pt.prgb
+    if pt.dst_alpha:
+        src = (a << 24) | rgb
+        while i < end:
+            d = pix[i]
+            v = dui_color_over(d, src)
+            pix[i] = v
+            i += 1
+        return
+    if a == 255:
+        c = 0xFF000000 | rgb
+        while i < end:
+            pix[i] = c
+            i += 1
+        return
+    na = 255 - a
+    pr = ((rgb >> 16) & 255) * a + 127
+    pg = ((rgb >> 8) & 255) * a + 127
+    pb = (rgb & 255) * a + 127
+    while i < end:
+        d = pix[i]
+        r = (pr + ((d >> 16) & 255) * na) // 255
+        g = (pg + ((d >> 8) & 255) * na) // 255
+        b = (pb + (d & 255) * na) // 255
+        pix[i] = 0xFF000000 | (r << 16) | (g << 8) | b
+        i += 1
+
+
+def _dp_grad_fill(pix: list[int], lut: list[int], i: int, end: int, t: int, sx: int):
+    while i < end:
+        pix[i] = lut[t >> 20]
+        t += sx
+        i += 1
+
+
+def _dp_grad_blend(pix: list[int], lut: list[int], i: int, end: int, t: int, sx: int, nmax: int, a: int, dst_alpha: bool):
+    while i < end:
+        k = t >> 20
+        if k < 0:
+            k = 0
+        elif k > nmax:
+            k = nmax
+        c = lut[k]
+        ca = (c >> 24) & 255
+        if a != 255:
+            ca = (ca * a + 127) // 255
+        if ca != 0:
+            if dst_alpha:
+                d = pix[i]
+                v = dui_color_over(d, (ca << 24) | (c & 0xFFFFFF))
+                pix[i] = v
+            elif ca == 255:
+                pix[i] = 0xFF000000 | (c & 0xFFFFFF)
+            else:
+                d = pix[i]
+                na = 255 - ca
+                r = (((c >> 16) & 255) * ca + ((d >> 16) & 255) * na + 127) // 255
+                g = (((c >> 8) & 255) * ca + ((d >> 8) & 255) * na + 127) // 255
+                b = ((c & 255) * ca + (d & 255) * na + 127) // 255
+                pix[i] = 0xFF000000 | (r << 16) | (g << 8) | b
+        t += sx
+        i += 1
+
+
+def _dp_span_grad(pt: DuiPainter, pix: list[int], y: int, x0: int, x1: int, cov: int):
+    a = pt.pa
+    if cov < 255:
+        a = (a * cov + 127) // 255
+    if a == 0:
+        return
+    i = y * pt.w + x0
+    end = i + (x1 - x0)
+    sx = pt.g_sx
+    t = pt.g_t0 + x0 * sx + y * pt.g_sy
+    nmax = pt.g_n - 1
+    if a == 255 and pt.g_opaque and not pt.dst_alpha:
+        tl = t + (x1 - 1 - x0) * sx
+        lim = (nmax << 20) + 1048575
+        if t >= 0 and t <= lim and tl >= 0 and tl <= lim:
+            _dp_grad_fill(pix, pt.g_lut, i, end, t, sx)
+            return
+    _dp_grad_blend(pix, pt.g_lut, i, end, t, sx, nmax, a, pt.dst_alpha)

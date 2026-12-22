@@ -1,0 +1,204 @@
+# Time based motion: animations, keyframes, transitions, springs and presence.
+
+from daomaiui.core.context import Ui
+from daomaiui.text.labels import dui_hash_int
+from daomaiui.render.effects_state import _DFX
+from daomaiui.render.effects_constants import DFX_DIR_ALTERNATE, DFX_DIR_ALTERNATE_REVERSE, DFX_FILL_BACKWARDS, DFX_DIR_REVERSE, DFX_OUT_CUBIC, DFX_FILL_BOTH, DFX_ONE, DFX_FILL_FORWARDS
+from daomaiui.render.effects_ease import dfx_lerp_color, dfx_ease, dfx_lerp
+
+
+# ------------------------------------------------------- keyframe timing ---
+
+def dfx_anim_progress(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int) -> int:
+    """Where a keyframe animation is `elapsed_ms` after it was started:
+    progress through its keyframes, 0 .. DFX_ONE, or -1 when it has no
+    effect then (before its delay without a backwards fill, after its end
+    without a forwards fill). `iterations` is the count x 1000 (1500 = one
+    and a half) or DFX_INFINITE; `direction` DFX_DIR_*, `fill` DFX_FILL_*,
+    as CSS defines them."""
+    t = elapsed_ms - delay_ms
+    it = 0
+    frac = 0
+    if dur_ms <= 0:
+        dur_ms = 1
+    if t < 0:
+        if fill != DFX_FILL_BACKWARDS and fill != DFX_FILL_BOTH:
+            return -1
+    elif iterations >= 0 and t * 1000 >= dur_ms * iterations:
+        if fill != DFX_FILL_FORWARDS and fill != DFX_FILL_BOTH:
+            return -1
+        if iterations == 0:
+            it = 0
+            frac = 0
+        else:
+            it = (iterations - 1) // 1000
+            frac = ((iterations - it * 1000) * DFX_ONE) // 1000
+    else:
+        it = t // dur_ms
+        frac = ((t - it * dur_ms) * DFX_ONE) // dur_ms
+    back = direction == DFX_DIR_REVERSE
+    if direction == DFX_DIR_ALTERNATE:
+        back = (it & 1) == 1
+    elif direction == DFX_DIR_ALTERNATE_REVERSE:
+        back = (it & 1) == 0
+    if back:
+        return DFX_ONE - frac
+    return frac
+
+
+def dfx_anim_running(elapsed_ms: int, dur_ms: int, delay_ms: int, iterations: int) -> bool:
+    """True while the animation still changes (it needs frames)."""
+    if iterations < 0:
+        return True
+    if dur_ms <= 0:
+        return False
+    return (elapsed_ms - delay_ms) * 1000 < dur_ms * iterations
+
+
+def dfx_keyframes(offs: list[int], vals: list[int], easing: int, p: int) -> int:
+    """Value at progress p (16.16) of the keyframes (offs[i], vals[i]),
+    offsets ascending in 16.16; `easing` shapes every interval, as CSS
+    `animation-timing-function` does. Before the first / after the last
+    keyframe: that keyframe's value."""
+    n = len(offs)
+    if n == 0:
+        return 0
+    if p <= offs[0]:
+        return vals[0]
+    i = 1
+    while i < n:
+        if p < offs[i]:
+            span = offs[i] - offs[i - 1]
+            if span <= 0:
+                return vals[i]
+            e = dfx_ease(easing, ((p - offs[i - 1]) * DFX_ONE) // span)
+            return dfx_lerp(vals[i - 1], vals[i], e)
+        i += 1
+    return vals[n - 1]
+
+
+def dfx_keyframes_color(offs: list[int], vals: list[int], easing: int, p: int) -> int:
+    """`dfx_keyframes` for colours."""
+    n = len(offs)
+    if n == 0:
+        return 0
+    if p <= offs[0]:
+        return vals[0]
+    i = 1
+    while i < n:
+        if p < offs[i]:
+            span = offs[i] - offs[i - 1]
+            if span <= 0:
+                return vals[i]
+            e = dfx_ease(easing, ((p - offs[i - 1]) * DFX_ONE) // span)
+            return dfx_lerp_color(vals[i - 1], vals[i], e)
+        i += 1
+    return vals[n - 1]
+
+
+def dfx_reset():
+    """Forget every transition, spring, clock and timeline (a test that
+    drives several `Ui` objects calls this between them)."""
+    _DFX.reset()
+
+
+def _dfx_frame(ui: Ui) -> int:
+    fr = ui.frame_no
+    _DFX.tick(fr)
+    return ui.time_ms
+
+
+def _dfx_wake(ui: Ui):
+    ms = ui.style.anim_frame_ms
+    ui.request_repaint(ms)
+
+
+# ---------------------------------------------- transitions and springs ---
+
+def dfx_transition(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int) -> int:
+    """The value of the transition `tid` this frame: it follows `target`,
+    taking `dur_ms` (after `delay_ms`) along the curve `easing` whenever
+    the target changes. A change while it is still moving starts the new
+    transition from the value it has reached, not from the old target.
+    The first time an id is seen it is at its target. Asks for frames only
+    while moving."""
+    now = _dfx_frame(ui)
+    v = _DFX.trans(now, tid, target, dur_ms, easing, delay_ms, False, 0, False)
+    if _DFX.moving:
+        _dfx_wake(ui)
+    return v
+
+
+def dfx_transition_color(ui: Ui, tid: int, target: int, dur_ms: int, easing: int, delay_ms: int) -> int:
+    """`dfx_transition` for a 0xAARRGGBB colour."""
+    now = _dfx_frame(ui)
+    v = _DFX.trans(now, tid, target, dur_ms, easing, delay_ms, True, 0, False)
+    if _DFX.moving:
+        _dfx_wake(ui)
+    return v
+
+
+def dfx_transition_from(ui: Ui, tid: int, first: int, target: int, dur_ms: int, easing: int, delay_ms: int) -> int:
+    """`dfx_transition` that starts at `first` the first time the id is
+    seen (something that animates in when it appears)."""
+    now = _dfx_frame(ui)
+    v = _DFX.trans(now, tid, target, dur_ms, easing, delay_ms, False, first, True)
+    if _DFX.moving:
+        _dfx_wake(ui)
+    return v
+
+
+def dfx_moving() -> bool:
+    """True when the value returned by the last `dfx_transition*` /
+    `dfx_spring` call had not arrived yet."""
+    return _DFX.moving
+
+
+def dfx_spring(ui: Ui, sid: int, target: int, stiffness: int, damping: int) -> int:
+    """A damped spring pulling the value `sid` towards `target`; both in
+    16.16 of whatever unit the caller uses (DFX_ONE = 1.0: a progress, or
+    pixels x 65536). `stiffness` is the spring constant per unit mass
+    (1/s^2: 120 soft, 170 lively, 400 stiff) and `damping` the friction
+    (1/s: 26 with 170 settles without ringing, 12 overshoots and rings).
+    Integrated in fixed 4 ms steps (semi-implicit Euler), so the motion does
+    not depend on the frame rate; it snaps to the target and stops asking
+    for frames once it is within 1/1000 and nearly still."""
+    now = _dfx_frame(ui)
+    v = _DFX.spring(now, sid, target, stiffness, damping)
+    if _DFX.moving:
+        _dfx_wake(ui)
+    return v
+
+
+def dfx_clock(ui: Ui, cid: int, restart: bool) -> int:
+    """Milliseconds since the clock `cid` was first asked for, or since the
+    last call with `restart`. Asks for no frame by itself."""
+    now = _dfx_frame(ui)
+    return _DFX.clock(now, cid, restart, True)
+
+
+def dfx_since(ui: Ui, cid: int, trigger: bool) -> int:
+    """Milliseconds since `trigger` was last True for this id, or -1 if it
+    never was (one-shot effects: shake, bounce, ripple)."""
+    now = _dfx_frame(ui)
+    return _DFX.clock(now, cid, trigger, False)
+
+
+def dfx_animate(ui: Ui, cid: int, dur_ms: int, delay_ms: int, iterations: int, direction: int, fill: int) -> int:
+    """Run a keyframe-style animation on the clock `cid` (started when the
+    id is first seen): returns `dfx_anim_progress` for this frame and asks
+    for frames while it runs (always, for DFX_INFINITE)."""
+    el = dfx_clock(ui, cid, False)
+    if dfx_anim_running(el, dur_ms, delay_ms, iterations):
+        _dfx_wake(ui)
+    return dfx_anim_progress(el, dur_ms, delay_ms, iterations, direction, fill)
+
+
+def dfx_presence(ui: Ui, pid: int, shown: bool, dur_ms: int) -> int:
+    """Progress (16.16) of something appearing (towards DFX_ONE while
+    `shown`) or disappearing (towards 0), eased out; it starts at 0 the
+    first time the id is seen, so a new thing animates in."""
+    tgt = 0
+    if shown:
+        tgt = DFX_ONE
+    return dfx_transition_from(ui, dui_hash_int(pid, 0x505245), 0, tgt, dur_ms, DFX_OUT_CUBIC, 0)

@@ -1,0 +1,511 @@
+# Outlines: rounded-rectangle and ellipse strokes, arcs, capsules, lines and polylines.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_constants import _DP_D180, DUI_CAP_ROUND, DUI_STROKE_CENTER, _DP_D360, DUI_CAP_BUTT, _DP_D270, DUI_STROKE_INSIDE, _DP_D90, _DP_ARC_K, DUI_STROKE_OUTSIDE
+from daomaiui.render.paint_fills import _dp_ellipse_path, _dp_rrect_path, _dp_tpush, _dp_fit_radii
+from daomaiui.render.paint_gradient import _dp_span_grad, _dp_span_solid
+from daomaiui.render.paint_math import _dp_r16, _dp_rdiv, dui_paint_isqrt, dui_paint_sin, dui_paint_cos
+from daomaiui.render.paint_path import _dp_to, _dp_arc, _dp_begin, _dp_sweep, _dp_close, _dp_move
+from daomaiui.render.paint_target import _dp_xf_box, _dp_set_color
+
+
+def _dp_grow_radius(r: int, o: int) -> int:
+    """Radius of a corner moved outwards by `o`: a sharp corner stays sharp."""
+    if r <= 0:
+        return 0
+    return r + o
+
+
+def _dp_rrect4_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int):
+    if width <= 0 or w <= 0 or h <= 0:
+        return
+    o = 0
+    if align == DUI_STROKE_CENTER:
+        o = width // 2
+    elif align == DUI_STROKE_OUTSIDE:
+        o = width
+    ox = x - o
+    oy = y - o
+    ow = w + 2 * o
+    oh = h + 2 * o
+    if not _dp_begin(pt, ox, oy, ox + ow, oy + oh):
+        return
+    _dp_set_color(pt, color)
+    _dp_fit_radii(pt, w, h, tl, tr, br, bl)
+    otl = _dp_grow_radius(pt.q_tl, o)
+    otr = _dp_grow_radius(pt.q_tr, o)
+    obr = _dp_grow_radius(pt.q_br, o)
+    obl = _dp_grow_radius(pt.q_bl, o)
+    _dp_rrect_path(pt, ox, oy, ox + ow, oy + oh, otl, otr, obr, obl, False)
+    iw = ow - 2 * width
+    ih = oh - 2 * width
+    if iw > 0 and ih > 0:
+        _dp_fit_radii(pt, iw, ih, otl - width, otr - width, obr - width, obl - width)
+        ix = ox + width
+        iy = oy + width
+        _dp_rrect_path(pt, ix, iy, ix + iw, iy + ih, pt.q_tl, pt.q_tr, pt.q_br, pt.q_bl, True)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_rrect4_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int, width: int, align: int, color: int):
+    """Stroke the outline of a rounded rectangle `width` wide. `align` is
+    DUI_STROKE_INSIDE (a CSS border), _CENTER or _OUTSIDE (a ring around the
+    rectangle). The inner corner radius is the outer one minus the width. A
+    whole-pixel width on a pixel-aligned rectangle gives hard edges."""
+    _dp_rrect4_stroke(pt, pix, x, y, w, h, tl, tr, br, bl, width, align, color)
+    pt.pmode = 0
+
+
+def dui_paint_rrect_stroke(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, align: int, color: int):
+    """`dui_paint_rrect4_stroke` with the same radius on all corners."""
+    _dp_rrect4_stroke(pt, pix, x, y, w, h, r, r, r, r, width, align, color)
+    pt.pmode = 0
+
+
+def _dp_ellipse_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, width: int, color: int):
+    if width <= 0 or rx < 0 or ry < 0:
+        return
+    o = width // 2
+    orx = rx + o
+    ory = ry + o
+    if not _dp_begin(pt, cx - orx, cy - ory, cx + orx, cy + ory):
+        return
+    _dp_set_color(pt, color)
+    _dp_ellipse_path(pt, cx, cy, orx, ory, False)
+    irx = orx - width
+    iry = ory - width
+    if irx > 0 and iry > 0:
+        _dp_ellipse_path(pt, cx, cy, irx, iry, True)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_ellipse_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, rx: int, ry: int, width: int, color: int):
+    """Stroke an ellipse, `width` wide, centred on the outline (the edges are
+    the ellipses with radii +- width / 2, exact for a circle)."""
+    _dp_ellipse_stroke(pt, pix, cx, cy, rx, ry, width, color)
+    pt.pmode = 0
+
+
+def dui_paint_circle_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, color: int):
+    """Stroke a circle, `width` wide, centred on radius `r`."""
+    _dp_ellipse_stroke(pt, pix, cx, cy, r, r, width, color)
+    pt.pmode = 0
+
+
+def _dp_arc_stroke(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int):
+    if width <= 0 or r < 0:
+        return
+    if a1 < a0:
+        t = a0
+        a0 = a1
+        a1 = t
+    hw = width // 2
+    ro = r + hw
+    ri = ro - width
+    if ri < 0:
+        ri = 0
+    ext = ro + hw + 256
+    if not _dp_begin(pt, cx - ext, cy - ext, cx + ext, cy + ext):
+        return
+    _dp_set_color(pt, color)
+    if a1 - a0 >= _DP_D360:
+        _dp_ellipse_path(pt, cx, cy, ro, ro, False)
+        if ri > 0:
+            _dp_ellipse_path(pt, cx, cy, ri, ri, True)
+        _dp_sweep(pt, pix)
+        return
+    c0 = dui_paint_cos(pt, a0)
+    s0 = dui_paint_sin(pt, a0)
+    c1 = dui_paint_cos(pt, a1)
+    s1 = dui_paint_sin(pt, a1)
+    _dp_move(pt, cx + _dp_r16(ro * c0), cy + _dp_r16(ro * s0))
+    _dp_arc(pt, cx, cy, ro, 0, 0, ro, a0, a1, ro)
+    if cap == DUI_CAP_ROUND:
+        ux = _dp_r16(hw * c1)
+        uy = _dp_r16(hw * s1)
+        _dp_arc(pt, cx + _dp_r16(r * c1), cy + _dp_r16(r * s1), ux, uy, 0 - uy, ux, 0, _DP_D180, hw)
+    if ri > 0:
+        _dp_arc(pt, cx, cy, ri, 0, 0, ri, a1, a0, ri)
+    else:
+        _dp_to(pt, cx, cy)
+    if cap == DUI_CAP_ROUND:
+        ux = _dp_r16(hw * c0)
+        uy = _dp_r16(hw * s0)
+        _dp_arc(pt, cx + _dp_r16(r * c0), cy + _dp_r16(r * s0), ux, uy, 0 - uy, ux, _DP_D180, _DP_D360, hw)
+    _dp_close(pt)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_arc(pt: DuiPainter, pix: list[int], cx: int, cy: int, r: int, width: int, a0: int, a1: int, cap: int, color: int):
+    """Stroke the part of a circle of radius `r` between the angles a0 and
+    a1 (24.8 degrees, clockwise on screen from the +x axis; 270 degrees is
+    straight up): a ring segment `width` wide. `cap` is DUI_CAP_BUTT or
+    DUI_CAP_ROUND. A sweep of 360 degrees or more is the whole ring."""
+    _dp_arc_stroke(pt, pix, cx, cy, r, width, a0, a1, cap, color)
+    pt.pmode = 0
+
+
+# -------------------------------------------------------- lines and polygons ---
+
+def _dp_capsule(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, width: int, cap: int):
+    """Accumulate and sweep one thick line (paint already set)."""
+    dx = x1 - x0
+    dy = y1 - y0
+    ln = dui_paint_isqrt(dx * dx + dy * dy)
+    hw = width // 2
+    if ln == 0:
+        if cap == DUI_CAP_ROUND and hw > 0:
+            if _dp_begin(pt, x0 - hw, y0 - hw, x0 + hw, y0 + hw):
+                _dp_ellipse_path(pt, x0, y0, hw, hw, False)
+                _dp_sweep(pt, pix)
+        return
+    # n = the direction turned a quarter clockwise, half a width long.
+    nx = _dp_rdiv((0 - dy) * width, 2 * ln)
+    ny = _dp_rdiv(dx * width, 2 * ln)
+    bx0 = x0
+    if x1 < bx0:
+        bx0 = x1
+    bx1 = x0
+    if x1 > bx1:
+        bx1 = x1
+    by0 = y0
+    if y1 < by0:
+        by0 = y1
+    by1 = y0
+    if y1 > by1:
+        by1 = y1
+    ext = hw + 256
+    if not _dp_begin(pt, bx0 - ext, by0 - ext, bx1 + ext, by1 + ext):
+        return
+    _dp_move(pt, x0 - nx, y0 - ny)
+    _dp_to(pt, x1 - nx, y1 - ny)
+    if cap == DUI_CAP_ROUND:
+        _dp_arc(pt, x1, y1, 0 - nx, 0 - ny, ny, 0 - nx, 0, _DP_D180, hw)
+    _dp_to(pt, x1 + nx, y1 + ny)
+    _dp_to(pt, x0 + nx, y0 + ny)
+    if cap == DUI_CAP_ROUND:
+        _dp_arc(pt, x0, y0, 0 - nx, 0 - ny, ny, 0 - nx, _DP_D180, _DP_D360, hw)
+    _dp_close(pt)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_line(pt: DuiPainter, pix: list[int], x0: int, y0: int, x1: int, y1: int, width: int, cap: int, color: int):
+    """A straight line `width` wide from (x0, y0) to (x1, y1), with butt or
+    round caps. The coordinates are the centre line: a 1 px horizontal line
+    that fills pixel row y exactly runs along y + 0.5."""
+    if width > 0:
+        _dp_set_color(pt, color)
+        _dp_capsule(pt, pix, x0, y0, x1, y1, width, cap)
+    pt.pmode = 0
+
+
+def _dp_mask_begin(pt: DuiPainter, bx0: int, by0: int, bx1: int, by1: int) -> bool:
+    """Send coverage to a cleared mask covering the 24.8 box given (clipped)
+    instead of the pixels. False when the box misses the clip rectangle."""
+    # --- ONO-0444: the mask of a transformed polyline ---
+    if pt.xf_on:
+        _dp_xf_box(pt, bx0, by0, bx1, by1)
+        bx0 = pt.xb_x0
+        by0 = pt.xb_y0
+        bx1 = pt.xb_x1
+        by1 = pt.xb_y1
+    # --- end ONO-0444 ---
+    x0 = bx0 >> 8
+    y0 = by0 >> 8
+    x1 = (bx1 + 255) >> 8
+    y1 = (by1 + 255) >> 8
+    if x0 < pt.cx0:
+        x0 = pt.cx0
+    if y0 < pt.cy0:
+        y0 = pt.cy0
+    if x1 > pt.cx1:
+        x1 = pt.cx1
+    if y1 > pt.cy1:
+        y1 = pt.cy1
+    if x1 <= x0 or y1 <= y0:
+        return False
+    pt.m_x0 = x0
+    pt.m_y0 = y0
+    pt.m_w = x1 - x0
+    pt.m_h = y1 - y0
+    n = pt.m_w * pt.m_h
+    have = len(pt.mask)
+    i = 0
+    while i < n:
+        if i < have:
+            pt.mask[i] = 0
+        else:
+            pt.mask.append(0)
+        i += 1
+    pt.emode = 1
+    return True
+
+
+def _dp_mask_flush(pt: DuiPainter, pix: list[int]):
+    """Blend the mask with the current paint and go back to direct drawing."""
+    pt.emode = 0
+    w = pt.m_w
+    y = 0
+    while y < pt.m_h:
+        base = y * w
+        x = 0
+        while x < w:
+            c = pt.mask[base + x]
+            if c == 0:
+                x += 1
+            else:
+                x2 = x + 1
+                going = True
+                while going:
+                    if x2 >= w:
+                        going = False
+                    elif pt.mask[base + x2] != c:
+                        going = False
+                    else:
+                        x2 += 1
+                if pt.pmode == 0:
+                    _dp_span_solid(pt, pix, pt.m_y0 + y, pt.m_x0 + x, pt.m_x0 + x2, c)
+                else:
+                    _dp_span_grad(pt, pix, pt.m_y0 + y, pt.m_x0 + x, pt.m_x0 + x2, c)
+                x = x2
+        y += 1
+
+
+def _dp_polyline(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], width: int, closed: bool, color: int):
+    n = len(xs)
+    if len(ys) < n:
+        n = len(ys)
+    if n == 0 or width <= 0:
+        return
+    _dp_set_color(pt, color)
+    if n == 1:
+        _dp_capsule(pt, pix, xs[0], ys[0], xs[0], ys[0], width, DUI_CAP_ROUND)
+        return
+    if n == 2:
+        _dp_capsule(pt, pix, xs[0], ys[0], xs[1], ys[1], width, DUI_CAP_ROUND)
+        return
+    bx0 = xs[0]
+    bx1 = xs[0]
+    by0 = ys[0]
+    by1 = ys[0]
+    i = 1
+    while i < n:
+        if xs[i] < bx0:
+            bx0 = xs[i]
+        if xs[i] > bx1:
+            bx1 = xs[i]
+        if ys[i] < by0:
+            by0 = ys[i]
+        if ys[i] > by1:
+            by1 = ys[i]
+        i += 1
+    ext = width // 2 + 256
+    if not _dp_mask_begin(pt, bx0 - ext, by0 - ext, bx1 + ext, by1 + ext):
+        return
+    i = 0
+    while i + 1 < n:
+        _dp_capsule(pt, pix, xs[i], ys[i], xs[i + 1], ys[i + 1], width, DUI_CAP_ROUND)
+        i += 1
+    if closed:
+        _dp_capsule(pt, pix, xs[n - 1], ys[n - 1], xs[0], ys[0], width, DUI_CAP_ROUND)
+    _dp_mask_flush(pt, pix)
+
+
+def dui_paint_polyline(pt: DuiPainter, pix: list[int], xs: list[int], ys: list[int], width: int, closed: bool, color: int):
+    """A connected run of thick lines through the points (xs[i], ys[i]) with
+    round joins and round caps; `closed` joins the last point to the first.
+    The segments are combined as a union (the maximum of their coverages), so
+    a translucent colour is not doubled where they overlap."""
+    _dp_polyline(pt, pix, xs, ys, width, closed, color)
+    pt.pmode = 0
+    pt.emode = 0
+
+
+def _dp_ring_point(pt: DuiPainter, x: int, y: int, w: int, h: int, r: int, hw: int, s: int, first: bool):
+    """Outer and inner edge points of the stroke at distance `s` (24.8 px,
+    0 <= s <= perimeter) along the outline, clockwise from the left end of
+    the top edge. The outer point continues the outline being built, the
+    inner one is pushed on the scratch list."""
+    arc = (r * 102944) >> 16             # quarter-circle length, pi / 2 * r
+    sw = w - 2 * r
+    sh = h - 2 * r
+    ri = r - hw                          # inner corner radius; a sharp inner corner when < 0
+    if ri < 0:
+        ri = 0
+    ox = 0
+    oy = 0
+    ix = 0
+    iy = 0
+    k = 0
+    while k < 8:
+        ln = sw
+        if (k & 1) == 1:
+            ln = arc
+        elif (k & 3) == 2:
+            ln = sh
+        if s <= ln or k == 7:
+            if s > ln:
+                s = ln
+            if k == 0:
+                ox = x + r + s
+                oy = y - hw
+                ix = ox
+                iy = y + hw
+            elif k == 2:
+                ox = x + w + hw
+                oy = y + r + s
+                ix = x + w - hw
+                iy = oy
+            elif k == 4:
+                ox = x + w - r - s
+                oy = y + h + hw
+                ix = ox
+                iy = y + h - hw
+            elif k == 6:
+                ox = x - hw
+                oy = y + h - r - s
+                ix = x + hw
+                iy = oy
+            else:
+                ccx = x + w - r
+                ccy = y + r
+                a0 = _DP_D270
+                if k == 3:
+                    ccy = y + h - r
+                    a0 = 0
+                elif k == 5:
+                    ccx = x + r
+                    ccy = y + h - r
+                    a0 = _DP_D90
+                elif k == 7:
+                    ccx = x + r
+                    a0 = _DP_D180
+                a = a0
+                if arc > 0:
+                    a = a0 + (s * _DP_D90) // arc
+                c = dui_paint_cos(pt, a)
+                sn = dui_paint_sin(pt, a)
+                ox = ccx + _dp_r16((r + hw) * c)
+                oy = ccy + _dp_r16((r + hw) * sn)
+                if r >= hw:
+                    ix = ccx + _dp_r16(ri * c)
+                    iy = ccy + _dp_r16(ri * sn)
+                else:
+                    # the inner edge has a sharp corner here
+                    ix = x + hw
+                    if k == 1 or k == 3:
+                        ix = x + w - hw
+                    iy = y + hw
+                    if k == 3 or k == 5:
+                        iy = y + h - hw
+            k = 8
+        else:
+            s -= ln
+            k += 1
+    # A corner radius smaller than half the width: the inner edge is a plain
+    # rectangle, its sides stop at its corners.
+    if ix < x + hw:
+        ix = x + hw
+    if ix > x + w - hw:
+        ix = x + w - hw
+    if iy < y + hw:
+        iy = y + hw
+    if iy > y + h - hw:
+        iy = y + h - hw
+    if first:
+        _dp_move(pt, ox, oy)
+    else:
+        _dp_to(pt, ox, oy)
+    _dp_tpush(pt, ix, iy)
+
+
+def _dp_rrect_sweep(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int):
+    if width <= 0 or w <= 0 or h <= 0:
+        return
+    if t1 < t0:
+        t = t0
+        t0 = t1
+        t1 = t
+    if t1 - t0 >= 65536:
+        _dp_rrect4_stroke(pt, pix, x, y, w, h, r, r, r, r, width, DUI_STROKE_CENTER, color)
+        return
+    if t1 == t0:
+        return
+    if r < 0:
+        r = 0
+    if 2 * r > w:
+        r = w // 2
+    if 2 * r > h:
+        r = h // 2
+    hw = width // 2
+    ext = hw + 256
+    if not _dp_begin(pt, x - ext - hw, y - ext - hw, x + w + ext + hw, y + h + ext + hw):
+        return
+    _dp_set_color(pt, color)
+    arc = (r * 102944) >> 16
+    per = 2 * (w - 2 * r) + 2 * (h - 2 * r) + 4 * arc
+    if per <= 0:
+        return
+    turn = t1 - t0
+    t0 = t0 % 65536
+    if t0 < 0:
+        t0 += 65536
+    t1 = t0 + turn
+    s0 = (t0 * per) >> 16
+    s1 = (t1 * per) >> 16
+    # Sample the outline every `step`: fine enough for the corner arcs.
+    n = dui_paint_isqrt(((_DP_D90 * _DP_D90) * (r + hw)) // _DP_ARC_K) + 1
+    step = per
+    if arc > 0:
+        step = arc // n
+    if step < 64:
+        step = 64
+    pt.t_n = 0
+    s = s0
+    first = True
+    going = True
+    while going:
+        ss = s
+        if ss >= per:
+            ss -= per
+        _dp_ring_point(pt, x, y, w, h, r, hw, ss, first)
+        first = False
+        if s >= s1:
+            going = False
+        else:
+            s += step
+            if s > s1:
+                s = s1
+    # End cap, then the inner edge backwards, then the start cap.
+    n_in = pt.t_n
+    if cap == DUI_CAP_ROUND and n_in > 0:
+        ex = pt.t_x[n_in - 1]
+        ey = pt.t_y[n_in - 1]
+        mx = (pt.p_x + ex) // 2
+        my = (pt.p_y + ey) // 2
+        ux = pt.p_x - mx
+        uy = pt.p_y - my
+        _dp_arc(pt, mx, my, ux, uy, 0 - uy, ux, 0, _DP_D180, hw)
+    i = n_in - 1
+    while i >= 0:
+        _dp_to(pt, pt.t_x[i], pt.t_y[i])
+        i -= 1
+    if cap == DUI_CAP_ROUND and n_in > 0:
+        mx = (pt.p_sx + pt.t_x[0]) // 2
+        my = (pt.p_sy + pt.t_y[0]) // 2
+        ux = pt.p_sx - mx
+        uy = pt.p_sy - my
+        _dp_arc(pt, mx, my, ux, uy, 0 - uy, ux, _DP_D180, _DP_D360, hw)
+    _dp_close(pt)
+    _dp_sweep(pt, pix)
+
+
+def dui_paint_rrect_sweep(pt: DuiPainter, pix: list[int], x: int, y: int, w: int, h: int, r: int, width: int, t0: int, t1: int, cap: int, color: int):
+    """Stroke a PART of the outline of a rounded rectangle (radius `r` on all
+    corners), `width` wide and centred on the outline: the moving highlight
+    of a state ring. `t0` and `t1` are positions along the perimeter in
+    1/65536 of a turn, clockwise from the left end of the top edge; t1 may
+    exceed 65536 to run through the start point, and a difference of 65536 or
+    more is the whole ring. `cap` is DUI_CAP_BUTT or DUI_CAP_ROUND."""
+    _dp_rrect_sweep(pt, pix, x, y, w, h, r, width, t0, t1, cap, color)
+    pt.pmode = 0

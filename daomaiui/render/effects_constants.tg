@@ -1,0 +1,174 @@
+# Constants of the effects layer (easing kinds, timeline and transition modes).
+
+DFX_ONE = 65536
+
+DFX_HALF = 32768
+
+# Easing curves. 0..5 are the kinds of dui_anim.tg (DUI_EASE_*), so a style's
+# kind can be passed on. Every family has four modes: in, out, in-out and
+# out-in; they are all derived from the family's `in` curve f:
+#   out(t) = 1 - f(1 - t);  in-out = f then out, each at double speed;
+#   out-in = out then f. So every curve is exactly 0 at 0 and 1 at 1 and every
+# in-out / out-in curve is exactly 1/2 at 1/2. (Back and elastic therefore
+# use one constant for all four modes: overshoot 1.70158, period 0.3.)
+DFX_LINEAR = 0
+
+DFX_EASE_IN = 1          # = DFX_IN_QUAD   (DUI_EASE_IN)
+
+DFX_EASE_OUT = 2         # = DFX_OUT_QUAD  (DUI_EASE_OUT)
+
+DFX_EASE_IN_OUT = 3      # = DFX_IN_OUT_QUAD
+
+DFX_EASE_OUT_CUBIC = 4   # = DFX_OUT_CUBIC
+
+DFX_EASE_IN_OUT_CUBIC = 5
+
+DFX_FAM_QUAD = 0
+
+DFX_FAM_CUBIC = 1
+
+DFX_FAM_QUART = 2
+
+DFX_FAM_QUINT = 3
+
+DFX_FAM_SINE = 4
+
+DFX_FAM_EXPO = 5
+
+DFX_FAM_CIRC = 6
+
+DFX_FAM_BACK = 7
+
+DFX_FAM_ELASTIC = 8
+
+DFX_FAM_BOUNCE = 9
+
+DFX_FAMILIES = 10
+
+DFX_MODE_IN = 0
+
+DFX_MODE_OUT = 1
+
+DFX_MODE_IN_OUT = 2
+
+DFX_MODE_OUT_IN = 3
+
+# kind = 8 + 4 * family + mode
+DFX_IN_QUAD = 8
+
+DFX_OUT_QUAD = 9
+
+DFX_IN_OUT_QUAD = 10
+
+DFX_OUT_IN_QUAD = 11
+
+DFX_IN_CUBIC = 12
+
+DFX_OUT_CUBIC = 13
+
+DFX_IN_OUT_CUBIC = 14
+
+DFX_OUT_IN_CUBIC = 15
+
+DFX_IN_QUART = 16
+
+DFX_OUT_QUART = 17
+
+DFX_IN_OUT_QUART = 18
+
+DFX_OUT_IN_QUART = 19
+
+DFX_IN_QUINT = 20
+
+DFX_OUT_QUINT = 21
+
+DFX_IN_OUT_QUINT = 22
+
+DFX_OUT_IN_QUINT = 23
+
+DFX_IN_SINE = 24
+
+DFX_OUT_SINE = 25
+
+DFX_IN_OUT_SINE = 26
+
+DFX_OUT_IN_SINE = 27
+
+DFX_IN_EXPO = 28
+
+DFX_OUT_EXPO = 29
+
+DFX_IN_OUT_EXPO = 30
+
+DFX_OUT_IN_EXPO = 31
+
+DFX_IN_CIRC = 32
+
+DFX_OUT_CIRC = 33
+
+DFX_IN_OUT_CIRC = 34
+
+DFX_OUT_IN_CIRC = 35
+
+DFX_IN_BACK = 36
+
+DFX_OUT_BACK = 37
+
+DFX_IN_OUT_BACK = 38
+
+DFX_OUT_IN_BACK = 39
+
+DFX_IN_ELASTIC = 40
+
+DFX_OUT_ELASTIC = 41
+
+DFX_IN_OUT_ELASTIC = 42
+
+DFX_OUT_IN_ELASTIC = 43
+
+DFX_IN_BOUNCE = 44
+
+DFX_OUT_BOUNCE = 45
+
+DFX_IN_OUT_BOUNCE = 46
+
+DFX_OUT_IN_BOUNCE = 47
+
+DFX_EASE_KINDS = 48          # kinds 0 .. 47 are curves; larger values are
+                             #   `dfx_bezier` / `dfx_steps` results
+
+_DFX_BEZIER = 288230376151711744     # 1 << 58
+
+_DFX_STEPS = 144115188075855872      # 1 << 57
+
+_DFX_Q30 = 1073741824
+
+# Keyframe animation (CSS `animation-direction` / `animation-fill-mode`).
+DFX_DIR_NORMAL = 0
+
+DFX_DIR_REVERSE = 1
+
+DFX_DIR_ALTERNATE = 2
+
+DFX_DIR_ALTERNATE_REVERSE = 3
+
+DFX_FILL_NONE = 0
+
+DFX_FILL_FORWARDS = 1
+
+DFX_FILL_BACKWARDS = 2
+
+DFX_FILL_BOTH = 3
+
+DFX_INFINITE = -1            # iteration count; finite counts are x 1000 (1500 = 1.5)
+
+# `dfx_enter_begin`: what moves while something appears or disappears.
+DFX_ENTER_FADE = 1
+
+DFX_ENTER_SLIDE_X = 2        # from `dist` pixels to the right (negative: left)
+
+DFX_ENTER_SLIDE_Y = 4        # from `dist` pixels below (negative: above)
+
+DFX_ENTER_SCALE = 8          # from 90 % about the centre
+
+_DFX_ROW = 8                 # id, a, b, c, t0, dur, ease, frame last used

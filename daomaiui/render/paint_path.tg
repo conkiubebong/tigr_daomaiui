@@ -1,0 +1,325 @@
+# Anti-aliased path rasterizer: cells, rows, lines, arcs and sweeps.
+
+from daomaiui.render.paint_state import DuiPainter
+from daomaiui.render.paint_constants import _DP_ARC_K
+from daomaiui.render.paint_gradient import _dp_span_grad, _dp_span_radial, _dp_span_solid
+from daomaiui.render.paint_math import _dp_r16, _dp_rdiv, dui_paint_isqrt, dui_paint_sin, dui_paint_cos
+from daomaiui.render.paint_target import _dp_xf_box
+
+
+def _dp_emit(pt: DuiPainter, pix: list[int], y: int, x0: int, x1: int, cov: int):
+    """Coverage `cov` for the pixels [x0, x1) of row y, inside the clip."""
+    if pt.emode == 1:
+        i = (y - pt.m_y0) * pt.m_w + (x0 - pt.m_x0)
+        end = i + (x1 - x0)
+        while i < end:
+            if pt.mask[i] < cov:
+                pt.mask[i] = cov
+            i += 1
+        return
+    if pt.pmode == 0:
+        _dp_span_solid(pt, pix, y, x0, x1, cov)
+    elif pt.g_rad:                       # --- ONO-0444: radial gradient ---
+        _dp_span_radial(pt, pix, y, x0, x1, cov)
+    else:
+        _dp_span_grad(pt, pix, y, x0, x1, cov)
+
+
+# -------------------------------------------------------------- rasterizer ---
+
+def _dp_begin(pt: DuiPainter, bx0: int, by0: int, bx1: int, by1: int) -> bool:
+    """Start a shape whose outlines lie inside the 24.8 box given. False when
+    the box misses the clip rectangle (nothing to draw)."""
+    # --- ONO-0444: the box of a transformed shape ---
+    if pt.xf_on:
+        _dp_xf_box(pt, bx0, by0, bx1, by1)
+        bx0 = pt.xb_x0
+        by0 = pt.xb_y0
+        bx1 = pt.xb_x1
+        by1 = pt.xb_y1
+    # --- end ONO-0444 ---
+    r0 = by0 >> 8
+    r1 = (by1 + 255) >> 8
+    if r0 < pt.cy0:
+        r0 = pt.cy0
+    if r1 > pt.cy1:
+        r1 = pt.cy1
+    if r1 <= r0:
+        return False
+    if ((bx1 + 255) >> 8) <= pt.cx0:
+        return False
+    if (bx0 >> 8) >= pt.cx1:
+        return False
+    pt.ry0 = r0
+    pt.ry1 = r1
+    n = r1 - r0
+    have = len(pt.row_head)
+    i = 0
+    while i < n:
+        if i < have:
+            pt.row_head[i] = -1
+        else:
+            pt.row_head.append(-1)
+        i += 1
+    pt.ncell = 0
+    pt.last_row = -1
+    return True
+
+
+def _dp_cell(pt: DuiPainter, row: int, ex: int, fx2: int, d: int):
+    """Add a piece to cell `ex` of row `row` (relative to ry0): `d` is its
+    signed height (1/256), `fx2` the sum of its two x offsets in the cell.
+    Cells left of the clip keep only their cover (it carries to the right);
+    cells right of the clip cover nothing that is drawn."""
+    if ex >= pt.cx1:
+        return
+    area = fx2 * d
+    if ex < pt.cx0:
+        ex = pt.cx0 - 1
+        area = 0
+    prev = -1
+    cur = pt.row_head[row]
+    if pt.last_row == row:
+        lc = pt.last_cell
+        lx = pt.c_x[lc]
+        if lx == ex:
+            pt.c_cover[lc] += d
+            pt.c_area[lc] += area
+            return
+        if lx < ex:
+            prev = lc
+            cur = pt.c_next[lc]
+    going = True
+    while going:
+        if cur < 0:
+            going = False
+        elif pt.c_x[cur] < ex:
+            prev = cur
+            cur = pt.c_next[cur]
+        else:
+            going = False
+    pt.last_row = row
+    if cur >= 0:
+        if pt.c_x[cur] == ex:
+            pt.c_cover[cur] += d
+            pt.c_area[cur] += area
+            pt.last_cell = cur
+            return
+    n = pt.ncell
+    if n < len(pt.c_x):
+        pt.c_x[n] = ex
+        pt.c_cover[n] = d
+        pt.c_area[n] = area
+        pt.c_next[n] = cur
+    else:
+        pt.c_x.append(ex)
+        pt.c_cover.append(d)
+        pt.c_area.append(area)
+        pt.c_next.append(cur)
+    if prev < 0:
+        pt.row_head[row] = n
+    else:
+        pt.c_next[prev] = n
+    pt.ncell = n + 1
+    pt.last_cell = n
+
+
+def _dp_row(pt: DuiPainter, row: int, xa: int, fya: int, xb: int, fyb: int, sign: int):
+    """A segment piece inside one pixel row, from (xa, fya) to (xb, fyb);
+    x in 24.8, fy in 0..256 within the row."""
+    if xa > xb:
+        t = xa
+        xa = xb
+        xb = t
+        t = fya
+        fya = fyb
+        fyb = t
+        sign = 0 - sign
+    ex = xa >> 8
+    ex_last = ex
+    if xb > xa:
+        ex_last = (xb - 1) >> 8
+    if ex == ex_last:
+        b = ex << 8
+        _dp_cell(pt, row, ex, (xa - b) + (xb - b), (fyb - fya) * sign)
+        return
+    dxx = xb - xa
+    dyy = fyb - fya
+    cxa = xa
+    cya = fya
+    # Columns left of the clip only pass their cover on: take them in one step.
+    lo = pt.cx0 - 1
+    if ex < lo:
+        cxb = lo << 8
+        if cxb > xb:
+            cxb = xb
+        cyb = fya + ((cxb - xa) * dyy) // dxx
+        d = (cyb - cya) * sign
+        if d != 0:
+            _dp_cell(pt, row, lo, 0, d)
+        cxa = cxb
+        cya = cyb
+        ex = lo
+        if cxa >= xb:
+            return
+    if ex_last >= pt.cx1:
+        ex_last = pt.cx1 - 1             # the rest is right of the clip
+    while ex <= ex_last:
+        b = ex << 8
+        cxb = b + 256
+        cyb = fyb
+        if cxb >= xb:
+            cxb = xb
+        else:
+            cyb = fya + ((cxb - xa) * dyy) // dxx
+        d = (cyb - cya) * sign
+        if d != 0:
+            _dp_cell(pt, row, ex, (cxa - b) + (cxb - b), d)
+        cxa = cxb
+        cya = cyb
+        ex += 1
+
+
+def _dp_line(pt: DuiPainter, x0: int, y0: int, x1: int, y1: int):
+    """Accumulate one straight edge, 24.8 coordinates, y down. Rows outside
+    the shape's row range are skipped without walking them."""
+    # --- ONO-0444: every edge goes through the transform (a shared vertex is
+    # rounded the same way in both of its edges, so outlines stay closed) ---
+    if pt.xf_on:
+        tx = ((pt.xf_a * x0 + pt.xf_c * y0 + 32768) >> 16) + pt.xf_e
+        ty = ((pt.xf_b * x0 + pt.xf_d * y0 + 32768) >> 16) + pt.xf_f
+        x0 = tx
+        y0 = ty
+        tx = ((pt.xf_a * x1 + pt.xf_c * y1 + 32768) >> 16) + pt.xf_e
+        ty = ((pt.xf_b * x1 + pt.xf_d * y1 + 32768) >> 16) + pt.xf_f
+        x1 = tx
+        y1 = ty
+    # --- end ONO-0444 ---
+    if y0 == y1:
+        return
+    sign = 1
+    if y0 > y1:
+        t = x0
+        x0 = x1
+        x1 = t
+        t = y0
+        y0 = y1
+        y1 = t
+        sign = -1
+    ey = y0 >> 8
+    ey_last = (y1 - 1) >> 8
+    if ey_last < pt.ry0 or ey >= pt.ry1:
+        return
+    dx = x1 - x0
+    dy = y1 - y0
+    xa = x0
+    ya = y0
+    if ey < pt.ry0:
+        ey = pt.ry0
+        ya = ey << 8
+        xa = x0 + ((ya - y0) * dx) // dy
+    if ey_last >= pt.ry1:
+        ey_last = pt.ry1 - 1
+    while ey <= ey_last:
+        top = ey << 8
+        yb = top + 256
+        xb = x1
+        if yb >= y1:
+            yb = y1
+        else:
+            xb = x0 + ((yb - y0) * dx) // dy
+        _dp_row(pt, ey - pt.ry0, xa, ya - top, xb, yb - top, sign)
+        xa = xb
+        ya = yb
+        ey += 1
+
+
+def _dp_move(pt: DuiPainter, x: int, y: int):
+    pt.p_sx = x
+    pt.p_sy = y
+    pt.p_x = x
+    pt.p_y = y
+
+
+def _dp_to(pt: DuiPainter, x: int, y: int):
+    _dp_line(pt, pt.p_x, pt.p_y, x, y)
+    pt.p_x = x
+    pt.p_y = y
+
+
+def _dp_close(pt: DuiPainter):
+    _dp_line(pt, pt.p_x, pt.p_y, pt.p_sx, pt.p_sy)
+    pt.p_x = pt.p_sx
+    pt.p_y = pt.p_sy
+
+
+def _dp_arc(pt: DuiPainter, cx: int, cy: int, ux: int, uy: int, vx: int, vy: int, a0: int, a1: int, r: int):
+    """Lines along c + cos(a) * u + sin(a) * v for a from a0 to a1 (24.8
+    degrees), preceded by a line from the current point to the first point.
+    `r` is the radius used to choose the number of segments."""
+    span = a1 - a0
+    if span < 0:
+        span = 0 - span
+    n = 1
+    if pt.xf_on:                         # --- ONO-0444: the radius as drawn ---
+        r = (r * pt.xf_scale) >> 16
+    if r > 0 and span > 0:
+        n = dui_paint_isqrt((span * span * r) // _DP_ARC_K) + 1
+    if n > 1000:
+        n = 1000
+    i = 0
+    while i <= n:
+        a = a0 + _dp_rdiv((a1 - a0) * i, n)
+        c = dui_paint_cos(pt, a)
+        s = dui_paint_sin(pt, a)
+        x = cx + _dp_r16(ux * c) + _dp_r16(vx * s)
+        y = cy + _dp_r16(uy * c) + _dp_r16(vy * s)
+        _dp_to(pt, x, y)
+        i += 1
+
+
+def _dp_sweep(pt: DuiPainter, pix: list[int]):
+    """Turn the accumulated cells into coverage spans, row by row."""
+    nrows = pt.ry1 - pt.ry0
+    cx0 = pt.cx0
+    cx1 = pt.cx1
+    row = 0
+    while row < nrows:
+        c = pt.row_head[row]
+        if c >= 0:
+            y = pt.ry0 + row
+            acc = 0
+            px = cx0
+            while c >= 0:
+                x = pt.c_x[c]
+                if acc != 0 and x > px:
+                    a = acc * 512
+                    if a < 0:
+                        a = 0 - a
+                    v = (a * 255 + 65536) >> 17
+                    if v > 255:
+                        v = 255
+                    if v > 0:
+                        _dp_emit(pt, pix, y, px, x, v)
+                acc += pt.c_cover[c]
+                if x >= cx0:
+                    a = acc * 512 - pt.c_area[c]
+                    if a < 0:
+                        a = 0 - a
+                    v = (a * 255 + 65536) >> 17
+                    if v > 255:
+                        v = 255
+                    if v > 0:
+                        _dp_emit(pt, pix, y, x, x + 1, v)
+                    px = x + 1
+                c = pt.c_next[c]
+            if acc != 0 and px < cx1:
+                a = acc * 512
+                if a < 0:
+                    a = 0 - a
+                v = (a * 255 + 65536) >> 17
+                if v > 255:
+                    v = 255
+                if v > 0:
+                    _dp_emit(pt, pix, y, px, cx1, v)
+        row += 1

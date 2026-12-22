@@ -1,0 +1,252 @@
+# Window class registration, window creation and the message and timer procedures.
+
+import time
+from daomaiui.platform.win32_constants import DUI_WM_MBUTTONDOWN, DUI_WM_DESTROY, DUI_WM_PAINT, DUI_WM_ENTERSIZEMOVE, DUI_WM_SETCURSOR, DUI_WM_EXITSIZEMOVE, DUI_WM_KILLFOCUS, DUI_WM_IME_STARTCOMPOSITION, DUI_WM_SETFOCUS, DUI_WM_CLOSE, DUI_WM_MOUSEHWHEEL, DUI_WM_SYSKEYDOWN, DUI_WM_MOUSELEAVE, DUI_WM_DPICHANGED, DUI_WM_LBUTTONDOWN, DUI_WM_CHAR, DUI_WM_MBUTTONUP, _DUI_W32_MK_BUTTONS, DUI_W32_SYNTHETIC, DUI_WM_CAPTURECHANGED, DUI_WM_MOUSEMOVE, DUI_WM_RBUTTONUP, DUI_WM_SYSKEYUP, DUI_WM_SIZE, DUI_WM_RBUTTONDOWN, DUI_WM_KEYUP, _DUI_W32_BACKGROUND, DUI_WM_KEYDOWN, _DUI_W32_STYLE, DUI_WM_LBUTTONUP, DUI_WM_MOUSEWHEEL
+from daomaiui.platform.win32_api import memcpy, AdjustWindowRectExForDpi, KillTimer, CreateSolidBrush, GetModuleHandleW, SetWindowPos, lstrcpyW, RegisterClassExW, GetDpiForSystem, ImmSetCompositionWindow, SetCursor, BeginPaint, ReleaseCapture, PostMessageW, GetDpiForWindow, ImmSetCandidateWindow, CreateWindowExW, ScreenToClient, ImmGetContext, EndPaint, ImmReleaseContext, GetClientRect, TrackMouseEvent, DefWindowProcW, SetCapture
+from daomaiui.platform.win32_state import _DUI_W32
+from daomaiui.platform.win32_input import dui_win32_lo16, dui_win32_pack_xy, _dui_win32_mods, dui_win32_hi16
+from daomaiui.platform.win32_present import _dui_win32_blit_bits
+from daomaiui.platform.win32_system import dui_win32_wide_buffer
+
+
+def _dui_win32_record(msg: int, wp: int, lp: int):
+    _DUI_W32.q.append(msg)
+    _DUI_W32.q.append(wp)
+    _DUI_W32.q.append(lp)
+    _DUI_W32.q.append(_dui_win32_mods())
+
+
+def _dui_win32_apply_ime(hwnd: int):
+    """Tell the input method where the caret is, so its composition and
+    candidate windows open next to the text being edited."""
+    himc = ImmGetContext(hwnd)
+    if himc == 0:
+        return
+    x = _DUI_W32.ime_x
+    y = _DUI_W32.ime_y
+    w = _DUI_W32.ime_w
+    h = _DUI_W32.ime_h
+    # COMPOSITIONFORM { dwStyle = CFS_POINT, ptCurrentPos, rcArea }
+    cf: list[i32] = [i32(2), i32(x), i32(y), i32(0), i32(0), i32(0), i32(0)]
+    ImmSetCompositionWindow(himc, cf)
+    # CANDIDATEFORM { dwIndex, dwStyle = CFS_EXCLUDE, ptCurrentPos, rcArea }
+    cd: list[i32] = [i32(0), i32(128), i32(x), i32(y + h), i32(x), i32(y), i32(x + w), i32(y + h)]
+    ImmSetCandidateWindow(himc, cd)
+    ImmReleaseContext(hwnd, himc)
+
+
+# -------------------------------------------------------- window procedure ---
+
+def _dui_win32_on_mouse(hwnd: int, m: int, wp: int, lp: int):
+    if _DUI_W32.only_marked and (wp & DUI_W32_SYNTHETIC) == 0:
+        return                           # the real pointer, during a self-test
+    if m == DUI_WM_MOUSEWHEEL or m == DUI_WM_MOUSEHWHEEL:
+        # The position of a wheel message is in screen coordinates.
+        pt: list[i32] = [i32(dui_win32_lo16(lp)), i32(dui_win32_hi16(lp))]
+        ScreenToClient(hwnd, pt)
+        _dui_win32_record(m, wp, dui_win32_pack_xy(int(pt[0]), int(pt[1])))
+        return
+    if m == DUI_WM_MOUSEMOVE and (wp & DUI_W32_SYNTHETIC) == 0 and not _DUI_W32.tracking and _DUI_W32.track_leave:
+        # TRACKMOUSEEVENT { cbSize = 24, dwFlags = TME_LEAVE, hwndTrack, dwHoverTime }
+        tme: list[int] = [24 + (2 << 32), hwnd, 0]
+        TrackMouseEvent(tme)
+        _DUI_W32.tracking = True
+    if m == DUI_WM_LBUTTONDOWN or m == DUI_WM_RBUTTONDOWN or m == DUI_WM_MBUTTONDOWN:
+        # Keep receiving the drag when the pointer leaves the window.
+        SetCapture(hwnd)
+    held = wp & _DUI_W32_MK_BUTTONS
+    _DUI_W32.buttons = held
+    if m == DUI_WM_LBUTTONUP or m == DUI_WM_RBUTTONUP or m == DUI_WM_MBUTTONUP:
+        if held == 0:
+            ReleaseCapture()
+    _dui_win32_record(m, wp, lp)
+
+
+def _dui_win32_on_dpi(hwnd: int, wp: int, lp: int):
+    _DUI_W32.dpi = wp & 65535
+    _DUI_W32.dirty = True
+    if lp != 0:
+        # lParam points at the RECT Windows suggests for the new scale.
+        rc: list[i32] = [i32(0), i32(0), i32(0), i32(0)]
+        memcpy(rc, lp, 16)
+        l = int(rc[0])
+        t = int(rc[1])
+        r = int(rc[2])
+        b = int(rc[3])
+        SetWindowPos(hwnd, 0, i32(l), i32(t), i32(r - l), i32(b - t), u32(20))
+
+
+def _dui_win32_on_paint(hwnd: int):
+    # PAINTSTRUCT is 72 bytes. BeginPaint erases newly exposed parts with
+    # the class brush; the application's next frame covers everything.
+    ps: list[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+    dc = BeginPaint(hwnd, ps)
+    if dc != 0:
+        _dui_win32_blit_bits(dc)
+    EndPaint(hwnd, ps)
+    _DUI_W32.paints += 1
+    _DUI_W32.dirty = True
+
+
+@callback("C")
+def dui_win32_wndproc(hwnd: int, msg: u32, wparam: int, lparam: int) -> int:
+    """The window procedure. Runs on the program's thread, inside
+    `DispatchMessageW`, `PeekMessageW` or another user32 call."""
+    m: int = int(msg)
+    if m >= DUI_WM_MOUSEMOVE and m <= DUI_WM_MOUSEHWHEEL:
+        _dui_win32_on_mouse(hwnd, m, wparam, lparam)
+        return 0
+    if m == DUI_WM_KEYDOWN or m == DUI_WM_KEYUP or m == DUI_WM_CHAR:
+        _dui_win32_record(m, wparam, lparam)
+        return 0
+    if m == DUI_WM_SYSKEYDOWN or m == DUI_WM_SYSKEYUP:
+        # Recorded, and still given to the system (Alt+F4, the window menu).
+        _dui_win32_record(m, wparam, lparam)
+        return DefWindowProcW(hwnd, msg, wparam, lparam)
+    if m == DUI_WM_MOUSELEAVE:
+        _DUI_W32.tracking = False
+        _dui_win32_record(m, wparam, lparam)
+        return 0
+    if m == DUI_WM_CAPTURECHANGED:
+        _DUI_W32.buttons = 0
+        _dui_win32_record(m, wparam, lparam)
+        return 0
+    if m == DUI_WM_SETCURSOR:
+        if (lparam & 65535) == 1:                                # HTCLIENT
+            SetCursor(_DUI_W32.cursor)                           # 0 hides the pointer (DUI_CURSOR_NONE)
+            return 1
+        return DefWindowProcW(hwnd, msg, wparam, lparam)
+    if m == DUI_WM_SIZE:
+        if wparam == 1:                                          # SIZE_MINIMIZED
+            _DUI_W32.minimized = True
+        else:
+            _DUI_W32.minimized = False
+            _DUI_W32.client_w = lparam & 65535
+            _DUI_W32.client_h = (lparam >> 16) & 65535
+        _DUI_W32.dirty = True
+        return 0
+    if m == DUI_WM_PAINT:
+        _dui_win32_on_paint(hwnd)
+        return 0
+    if m == DUI_WM_SETFOCUS or m == DUI_WM_KILLFOCUS:
+        _DUI_W32.focused = m == DUI_WM_SETFOCUS
+        _DUI_W32.dirty = True
+        _dui_win32_record(m, wparam, lparam)
+        return 0
+    if m == DUI_WM_DPICHANGED:
+        _dui_win32_on_dpi(hwnd, wparam, lparam)
+        return 0
+    if m == DUI_WM_ENTERSIZEMOVE:
+        _DUI_W32.in_modal = True
+        return 0
+    if m == DUI_WM_EXITSIZEMOVE:
+        _DUI_W32.in_modal = False
+        _DUI_W32.dirty = True
+        return 0
+    if m == DUI_WM_IME_STARTCOMPOSITION:
+        _dui_win32_apply_ime(hwnd)
+        return DefWindowProcW(hwnd, msg, wparam, lparam)
+    if m == DUI_WM_CLOSE:
+        # The application decides: `poll` returns False and its loop ends.
+        _DUI_W32.close_requested = True
+        return 0
+    if m == DUI_WM_DESTROY:
+        _DUI_W32.destroyed = True
+        return 0
+    return DefWindowProcW(hwnd, msg, wparam, lparam)
+
+
+@callback("C")
+def dui_win32_timerproc(hwnd: int, msg: u32, timer_id: int, time: u32) -> None:
+    """One-shot timer of UiWindow.post_after: posts the stored message."""
+    KillTimer(hwnd, timer_id)
+    m = _DUI_W32.later_msg
+    if m != 0:
+        _DUI_W32.later_msg = 0
+        PostMessageW(hwnd, u32(m), _DUI_W32.later_wp, _DUI_W32.later_lp)
+
+
+# ------------------------------------------------------- window creation ---
+
+def _dui_win32_set_cursor_handle(h: int):
+    _DUI_W32.cursor = h
+
+
+def _dui_win32_register(arrow: int) -> bool:
+    """Register the window class once per process."""
+    _dui_win32_set_cursor_handle(arrow)
+    if _DUI_W32.atom != 0:
+        return True
+    hinst = GetModuleHandleW(0)
+    cls: list[u16] = "TigrDuiWindow".encode_utf16z()
+    # The class keeps a pointer to its name: copy the name into a buffer
+    # that lives as long as the module state. `lstrcpyW` returns its
+    # destination, which is the buffer's address; moving the list into the
+    # state object afterwards does not move its elements.
+    name_buf = dui_win32_wide_buffer(32)
+    name_ptr = lstrcpyW(name_buf, cls)
+    brush = CreateSolidBrush(u32(_DUI_W32_BACKGROUND))
+    proc = callback_address(dui_win32_wndproc)
+    # WNDCLASSEXW, 80 bytes: cbSize | style << 32, lpfnWndProc,
+    # cbClsExtra | cbWndExtra, hInstance, hIcon, hCursor, hbrBackground,
+    # lpszMenuName, lpszClassName, hIconSm.
+    wc: list[int] = [80, proc, 0, hinst, 0, arrow, brush, 0, name_ptr, 0]
+    atom = int(RegisterClassExW(wc))
+    _DUI_W32.class_name = name_buf
+    _DUI_W32.brush = brush
+    _DUI_W32.atom = atom
+    return atom != 0
+
+
+def _dui_win32_outer(w_px: int, h_px: int, dpi: int) -> list[i32]:
+    """Window size (width, height) whose client area is w_px x h_px."""
+    rc: list[i32] = [i32(0), i32(0), i32(w_px), i32(h_px)]
+    AdjustWindowRectExForDpi(rc, u32(_DUI_W32_STYLE), i32(0), u32(0), u32(dpi))
+    l = int(rc[0])
+    t = int(rc[1])
+    r = int(rc[2])
+    b = int(rc[3])
+    out: list[i32] = [i32(r - l), i32(b - t)]
+    return out
+
+
+def _dui_win32_note_window(hwnd: int, dpi: int, w: int, h: int):
+    _DUI_W32.hwnd = hwnd
+    _DUI_W32.dpi = dpi
+    _DUI_W32.client_w = w
+    _DUI_W32.client_h = h
+    _DUI_W32.close_requested = False
+    _DUI_W32.destroyed = False
+    _DUI_W32.minimized = False
+    _DUI_W32.dirty = True
+
+
+def _dui_win32_create(title: str, width_pt: int, height_pt: int) -> int:
+    """Create the window (hidden) and record it in the module state."""
+    hinst = GetModuleHandleW(0)
+    cls: list[u16] = "TigrDuiWindow".encode_utf16z()
+    wt: list[u16] = title.encode_utf16z()
+    dpi = int(GetDpiForSystem())
+    if dpi <= 0:
+        dpi = 96
+    size = _dui_win32_outer((width_pt * dpi + 48) // 96, (height_pt * dpi + 48) // 96, dpi)
+    ow: i32 = size[0]
+    oh: i32 = size[1]
+    # CW_USEDEFAULT for the position.
+    hwnd = CreateWindowExW(u32(0), cls, wt, u32(_DUI_W32_STYLE), i32(0 - 2147483648), i32(0 - 2147483648), ow, oh, 0, 0, hinst, 0)
+    if hwnd == 0:
+        return 0
+    wdpi = int(GetDpiForWindow(hwnd))
+    if wdpi > 0 and wdpi != dpi:
+        # Created on a monitor with another scale: size it for that one.
+        dpi = wdpi
+        size2 = _dui_win32_outer((width_pt * dpi + 48) // 96, (height_pt * dpi + 48) // 96, dpi)
+        ow2: i32 = size2[0]
+        oh2: i32 = size2[1]
+        SetWindowPos(hwnd, 0, i32(0), i32(0), ow2, oh2, u32(22))
+    cr: list[i32] = [i32(0), i32(0), i32(0), i32(0)]
+    GetClientRect(hwnd, cr)
+    cw = int(cr[2])
+    ch = int(cr[3])
+    _dui_win32_note_window(hwnd, dpi, cw, ch)
+    return hwnd

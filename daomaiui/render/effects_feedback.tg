@@ -1,0 +1,284 @@
+# Interaction feedback: press, lift, pulse, shake, bounce, enter, shimmer and ripple.
+
+from daomaiui.core.context import Ui
+from daomaiui.text.labels import dui_hash_int
+from daomaiui.render.paint import dui_paint_isqrt
+from daomaiui.render.effects_state import _DFX
+from daomaiui.render.effects_constants import DFX_OUT_QUAD, _DFX_ROW, DFX_HALF, DFX_OUT_BOUNCE, DFX_ENTER_SLIDE_X, DFX_OUT_CUBIC, DFX_ENTER_SCALE, DFX_ENTER_SLIDE_Y, DFX_ENTER_FADE, DFX_ONE
+from daomaiui.render.effects_color import dfx_opacity_end, dfx_opacity_begin
+from daomaiui.render.effects_ease import dfx_cos, dfx_ease, dfx_sin
+from daomaiui.render.effects_motion import dfx_since, _dfx_wake, dfx_transition, dfx_presence
+from daomaiui.render.effects_transform import dfx_transform_begin, dfx_transform_end
+
+
+# -------------------------------------------------------- ready motions ---
+
+def dfx_press_begin(ui: Ui, wid: int, x: int, y: int, w: int, h: int, scale: int):
+    """Press-scale: the item in the pixel rectangle shrinks to `scale`
+    (16.16, e.g. 62259 = 95 %) about its centre while widget `wid` is held
+    down, and springs back when released. Call it BEFORE `ui.interact`, end
+    with `dfx_press_end`."""
+    tgt = DFX_ONE
+    if ui.active_id == wid and ui.pointer_down:
+        tgt = scale
+    tid = dui_hash_int(wid, 0x505253)
+    s = dfx_transition(ui, tid, tgt, 110, DFX_OUT_CUBIC, 0)
+    dfx_transform_begin(ui, (2 * x + w) * 128, (2 * y + h) * 128, 0, 0, s, s, 0, 0, 0)
+
+
+def dfx_press_end(ui: Ui):
+    """End `dfx_press_begin`."""
+    dfx_transform_end(ui)
+
+
+def dfx_lift_begin(ui: Ui, lid: int, raised: bool, lift: int) -> int:
+    """Hover-lift: while `raised` the content moves up by `lift` (24.8
+    pixels), eased over 160 ms both ways. Returns the progress (16.16) so the
+    caller can grow a shadow with it. End with `dfx_lift_end`."""
+    tgt = 0
+    if raised:
+        tgt = DFX_ONE
+    tid = dui_hash_int(lid, 0x4C4654)
+    p = dfx_transition(ui, tid, tgt, 160, DFX_OUT_CUBIC, 0)
+    dfx_transform_begin(ui, 0, 0, 0, 0 - ((lift * p) >> 16), DFX_ONE, DFX_ONE, 0, 0, 0)
+    return p
+
+
+def dfx_lift_end(ui: Ui):
+    """End `dfx_lift_begin`."""
+    dfx_transform_end(ui)
+
+
+def dfx_pulse_begin(ui: Ui, cx: int, cy: int, period_ms: int, amount: int):
+    """Pulse: scale between 1 and 1 + `amount` (16.16) about (cx, cy)
+    (24.8) along a sine, once per `period_ms`, for as long as it is called
+    (it always asks for the next frame). End with `dfx_pulse_end`."""
+    if period_ms < 1:
+        period_ms = 1
+    ph = ((ui.time_ms % period_ms) * DFX_ONE) // period_ms
+    k = (DFX_ONE - dfx_cos(ph)) >> 1
+    s = DFX_ONE + ((amount * k) >> 16)
+    _dfx_wake(ui)
+    dfx_transform_begin(ui, cx, cy, 0, 0, s, s, 0, 0, 0)
+
+
+def dfx_pulse_end(ui: Ui):
+    """End `dfx_pulse_begin`."""
+    dfx_transform_end(ui)
+
+
+def dfx_shake_offset(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int) -> int:
+    """Shake: the horizontal offset (24.8) of three damped swings of
+    amplitude `amp` lasting `dur_ms`, started whenever `trigger` is True
+    (a rejected input). 0 at rest."""
+    el = dfx_since(ui, dui_hash_int(sid, 0x53484B), trigger)
+    if el < 0 or el >= dur_ms or dur_ms <= 0:
+        return 0
+    _dfx_wake(ui)
+    p = (el * DFX_ONE) // dur_ms
+    s = dfx_sin(3 * p)
+    return (((amp * s) >> 16) * (DFX_ONE - p)) >> 16
+
+
+def dfx_shake_begin(ui: Ui, sid: int, trigger: bool, amp: int, dur_ms: int):
+    """`dfx_shake_offset` applied as a translation. End with
+    `dfx_transform_end`."""
+    dx = dfx_shake_offset(ui, sid, trigger, amp, dur_ms)
+    dfx_transform_begin(ui, 0, 0, dx, 0, DFX_ONE, DFX_ONE, 0, 0, 0)
+
+
+def dfx_bounce_offset(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int) -> int:
+    """Bounce: the vertical offset (24.8, negative = up) of a hop of height
+    `amp` that lands and bounces three times, lasting `dur_ms`, started
+    whenever `trigger` is True. 0 at rest."""
+    el = dfx_since(ui, dui_hash_int(bid, 0x424E43), trigger)
+    if el < 0 or el >= dur_ms or dur_ms <= 0:
+        return 0
+    _dfx_wake(ui)
+    p = (el * DFX_ONE) // dur_ms
+    if p < 16384:
+        return 0 - ((amp * dfx_ease(DFX_OUT_QUAD, p * 4)) >> 16)
+    e = dfx_ease(DFX_OUT_BOUNCE, ((p - 16384) * 4) // 3)
+    return 0 - ((amp * (DFX_ONE - e)) >> 16)
+
+
+def dfx_bounce_begin(ui: Ui, bid: int, trigger: bool, amp: int, dur_ms: int):
+    """`dfx_bounce_offset` applied as a translation. End with
+    `dfx_transform_end`."""
+    dy = dfx_bounce_offset(ui, bid, trigger, amp, dur_ms)
+    dfx_transform_begin(ui, 0, 0, 0, dy, DFX_ONE, DFX_ONE, 0, 0, 0)
+
+
+def dfx_enter_begin(ui: Ui, pid: int, shown: bool, how: int, x: int, y: int, w: int, h: int, dist: int, dur_ms: int) -> bool:
+    """Fade / slide / scale something in while `shown` and out again when
+    it no longer is. `how` is a set of DFX_ENTER_* bits; (x, y, w, h) is its
+    pixel rectangle (the centre of the scale) and `dist` the slide distance
+    in pixels. Returns False when it is completely gone: then paint nothing
+    and do NOT call `dfx_enter_end`. Otherwise paint the content and call
+    `dfx_enter_end`."""
+    p = dfx_presence(ui, pid, shown, dur_ms)
+    if p <= 0 and not shown:
+        return False
+    tx = 0
+    ty = 0
+    s = DFX_ONE
+    rest = DFX_ONE - p
+    if (how & DFX_ENTER_SLIDE_X) != 0:
+        tx = (dist * 256 * rest) >> 16
+    if (how & DFX_ENTER_SLIDE_Y) != 0:
+        ty = (dist * 256 * rest) >> 16
+    if (how & DFX_ENTER_SCALE) != 0:
+        s = DFX_ONE - rest // 10
+    dfx_transform_begin(ui, (2 * x + w) * 128, (2 * y + h) * 128, tx, ty, s, s, 0, 0, 0)
+    al = DFX_ONE
+    if (how & DFX_ENTER_FADE) != 0:
+        al = p
+    dfx_opacity_begin(ui)
+    _DFX.fx_push(al)
+    return True
+
+
+def dfx_enter_end(ui: Ui):
+    """End `dfx_enter_begin` (only when it returned True)."""
+    al = _DFX.fx_pop()
+    dfx_opacity_end(ui, al)
+    dfx_transform_end(ui)
+
+
+def dfx_shimmer(ui: Ui, x: int, y: int, w: int, h: int, r: int, base: int, shine: int, period_ms: int):
+    """Skeleton placeholder: the rounded box (24.8) in the colour `base`
+    with a band of `shine` sweeping across it once per `period_ms`. Always
+    asks for the next frame."""
+    if period_ms < 1:
+        period_ms = 1
+    ui.paint_rrect(x, y, w, h, r, base)
+    ph = ((ui.time_ms % period_ms) * DFX_ONE) // period_ms
+    bw = w // 2 + 256
+    gx = x - bw + (((w + bw) * ph) >> 16)
+    pos: list[int] = [0, 32768, 65536]
+    clear = shine & 0xFFFFFF
+    cols: list[int] = [clear, shine, clear]
+    g = ui.draw.gradient_stops(gx, y, bw, h, 23040, pos, cols)
+    ui.draw.rrect(x, y, w, h, r, r, r, r, 0xFFFFFFFF, g)
+    _dfx_wake(ui)
+
+
+def _dfx_clip_poly(xs: list[int], ys: list[int], ax: int, ay: int, bx: int, by: int, ox: list[int], oy: list[int]):
+    """Sutherland-Hodgman: the part of the polygon (xs, ys) on the inner
+    side of the directed edge a -> b (clockwise clip polygon, y down),
+    appended to (ox, oy)."""
+    n = len(xs)
+    if n == 0:
+        return
+    ex = bx - ax
+    ey = by - ay
+    sx = xs[n - 1]
+    sy = ys[n - 1]
+    ss = ex * (sy - ay) - ey * (sx - ax)
+    i = 0
+    while i < n:
+        px = xs[i]
+        py = ys[i]
+        ps = ex * (py - ay) - ey * (px - ax)
+        if (ps >= 0) != (ss >= 0):
+            den = ss - ps
+            ox.append(sx + ((px - sx) * ss) // den)
+            oy.append(sy + ((py - sy) * ss) // den)
+        if ps >= 0:
+            ox.append(px)
+            oy.append(py)
+        sx = px
+        sy = py
+        ss = ps
+        i += 1
+
+
+def dfx_clipped_circle(ui: Ui, cx: int, cy: int, rad: int, x: int, y: int, w: int, h: int, r: int, color: int):
+    """A filled circle (centre and radius 24.8) clipped to the rounded box
+    (x, y, w, h, r), anti-aliased on both outlines: the circle is flattened
+    and cut against the flattened box."""
+    if rad <= 0 or w <= 0 or h <= 0:
+        return
+    if 2 * r > w:
+        r = w // 2
+    if 2 * r > h:
+        r = h // 2
+    xs: list[int] = []
+    ys: list[int] = []
+    n = 40
+    k = 0
+    while k < n:
+        a = (k * DFX_ONE) // n
+        xs.append(cx + ((rad * dfx_cos(a)) >> 16))
+        ys.append(cy + ((rad * dfx_sin(a)) >> 16))
+        k += 1
+    # The box, clockwise from the left end of the top edge.
+    bx: list[int] = []
+    by: list[int] = []
+    q = 0
+    while q < 4:
+        ccx = x + r
+        ccy = y + r
+        if q == 1 or q == 2:
+            ccx = x + w - r
+        if q >= 2:
+            ccy = y + h - r
+        if r <= 0:
+            bx.append(ccx)
+            by.append(ccy)
+        else:
+            j = 0
+            while j <= 5:
+                a = ((q + 2) * 16384 + (j * 16384) // 5) & 65535
+                bx.append(ccx + ((r * dfx_cos(a)) >> 16))
+                by.append(ccy + ((r * dfx_sin(a)) >> 16))
+                j += 1
+        q += 1
+    m = len(bx)
+    i = 0
+    while i < m and len(xs) > 0:
+        j = i + 1
+        if j == m:
+            j = 0
+        if bx[i] != bx[j] or by[i] != by[j]:
+            nx: list[int] = []
+            ny: list[int] = []
+            _dfx_clip_poly(xs, ys, bx[i], by[i], bx[j], by[j], nx, ny)
+            xs = nx
+            ys = ny
+        i += 1
+    if len(xs) >= 3:
+        ui.paint_polygon(xs, ys, color)
+
+
+def dfx_ripple(ui: Ui, wid: int, x: int, y: int, w: int, h: int, r: int, color: int, dur_ms: int):
+    """Ripple: a disc of `color` grows from the point where widget `wid`
+    was pressed until it covers the rounded box (pixel rectangle, radius in
+    pixels) and fades out, in `dur_ms`. Call it AFTER `ui.interact` for the
+    widget (it reads `ui.last`), on top of the widget's background."""
+    rid = dui_hash_int(wid, 0x52504C)
+    began = ui.last.press_began
+    el = dfx_since(ui, rid, began)
+    if began:
+        _DFX.set_ab(_DFX.cursor - _DFX_ROW, ui.last.rel_x, ui.last.rel_y)
+    if el < 0 or el >= dur_ms or dur_ms <= 0:
+        return
+    _dfx_wake(ui)
+    px = _DFX.row_b(rid)
+    py = _DFX.row_c(rid)
+    # Far enough to cover the farthest corner.
+    fx = px
+    if w - px > fx:
+        fx = w - px
+    fy = py
+    if h - py > fy:
+        fy = h - py
+    far = dui_paint_isqrt((fx * fx + fy * fy) * 65536)
+    p = (el * DFX_ONE) // dur_ms
+    e = dfx_ease(DFX_OUT_CUBIC, p)
+    rad = (far * e) >> 16
+    al = (color >> 24) & 255
+    if p > DFX_HALF:
+        al = (al * (DFX_ONE - p) * 2) >> 16
+    col = (color & 0xFFFFFF) | (al << 24)
+    dfx_clipped_circle(ui, (x + px) * 256 + 128, (y + py) * 256 + 128, rad, x * 256, y * 256, w * 256, h * 256, r * 256, col)

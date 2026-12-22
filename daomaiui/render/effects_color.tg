@@ -1,0 +1,106 @@
+# Opacity, tint, colorize, drop shadow and glow.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiDrawList, DUI_CMD_STRIDE, DUI_CMD_CLIP, DUI_CMD_RRECT, DUI_CMD_RRECT_STROKE, DUI_CMD_ELLIPSE
+from daomaiui.render.paint import DUI_CMD_XFORM
+from daomaiui.render.effects_state import _DFX
+from daomaiui.render.effects_constants import DFX_ONE
+
+
+# -------------------------------------------------------------- effects ---
+
+def dfx_opacity_begin(ui: Ui):
+    """Start an opacity group: whatever is painted until `dfx_opacity_end`
+    (shapes, text, images, by any widget) comes out faded. Each command is
+    faded on its own, so overlapping translucent parts show through each
+    other (not a flattened group as CSS `opacity` gives)."""
+    at = ui.draw.size()
+    _DFX.fx_push(at)
+
+
+def dfx_opacity_end(ui: Ui, alpha: int):
+    """End the group, fading it to `alpha` (16.16; DFX_ONE = unchanged)."""
+    start = _DFX.fx_pop()
+    if alpha >= DFX_ONE:
+        return
+    if alpha < 0:
+        alpha = 0
+    end = ui.draw.size()
+    pm = (alpha * 1000 + 32768) >> 16
+    ui.draw.fade_range(start, end, pm)
+
+
+def _dfx_mix_rgb(c: int, tint: int, amount: int) -> int:
+    out = c & 0xFF000000
+    sh = 16
+    while sh >= 0:
+        v0 = (c >> sh) & 255
+        v1 = (tint >> sh) & 255
+        v = v0 + (((v1 - v0) * amount + 32768) >> 16)
+        out = out | (v << sh)
+        sh -= 8
+    return out
+
+
+def dfx_tint_range(draw: UiDrawList, start: int, end: int, tint: int, amount: int):
+    """Move the colour of every command in the offsets start .. end of
+    `draw.cmds` (and the stops of their gradients) towards the RGB of
+    `tint` by `amount` (16.16); alphas are kept."""
+    done: list[int] = []
+    ne = len(draw.ext)
+    i = start
+    while i + DUI_CMD_STRIDE <= end:
+        kind = draw.cmds[i]
+        if kind != DUI_CMD_CLIP and kind != DUI_CMD_XFORM:
+            g = 0
+            if kind == DUI_CMD_RRECT or kind == DUI_CMD_RRECT_STROKE or kind == DUI_CMD_ELLIPSE:
+                g = draw.cmds[i + 7]
+            if g > 0 and g + 6 <= ne:
+                seen = False
+                for d in done:
+                    if d == g:
+                        seen = True
+                if not seen:
+                    done.append(g)
+                    n = draw.ext[g + 5]
+                    k = 0
+                    while k < n and g + 7 + 2 * k < ne:
+                        o = g + 7 + 2 * k
+                        draw.ext[o] = _dfx_mix_rgb(draw.ext[o], tint, amount)
+                        k += 1
+            else:
+                draw.cmds[i + 5] = _dfx_mix_rgb(draw.cmds[i + 5], tint, amount)
+        i += DUI_CMD_STRIDE
+
+
+def dfx_colorize_begin(ui: Ui):
+    """Start a colourise group (see `dfx_colorize_end`)."""
+    at = ui.draw.size()
+    _DFX.fx_push(at)
+
+
+def dfx_colorize_end(ui: Ui, tint: int, amount: int):
+    """End the group: everything painted inside is moved towards the colour
+    `tint` by `amount` (16.16; DFX_ONE = flat `tint`, shapes keep their
+    alpha). Pictures are tinted through their tint colour."""
+    start = _DFX.fx_pop()
+    if amount <= 0:
+        return
+    if amount > DFX_ONE:
+        amount = DFX_ONE
+    end = ui.draw.size()
+    dfx_tint_range(ui.draw, start, end, tint, amount)
+
+
+def dfx_drop_shadow(ui: Ui, x: int, y: int, w: int, h: int, r: int, dx: int, dy: int, blur: int, color: int):
+    """A soft shadow of the rounded box (x, y, w, h, r), 24.8, moved by
+    (dx, dy) and blurred by `blur`: paint it before the item. The shadow is
+    that of the item's box, not of the pixels it paints."""
+    ui.paint_shadow1(x, y, w, h, r, dx, dy, blur, 0, color, False)
+
+
+def dfx_glow(ui: Ui, x: int, y: int, w: int, h: int, r: int, size: int, color: int):
+    """A glow of `size` (24.8) around the rounded box: two unshifted
+    shadow layers, a wide soft one and a tight bright one."""
+    ui.paint_shadow1(x, y, w, h, r, 0, 0, size, size // 4, color, False)
+    ui.paint_shadow1(x, y, w, h, r, 0, 0, size // 3, 0, color, False)

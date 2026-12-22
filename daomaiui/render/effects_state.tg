@@ -1,0 +1,425 @@
+# DfxState: the state of the effects layer (clocks, running transitions, timelines, transform stack).
+
+from daomaiui.render.effects_constants import _DFX_ROW, DFX_ONE
+from daomaiui.render.effects_ease import dfx_cos, dfx_deg_to_turn, dfx_lerp_color, dfx_ease, _dfx_tan, dfx_lerp, dfx_sin
+
+
+# ---------------------------------------------------------------- state ---
+
+class DfxState:
+    """The module's memory: one row per animated thing, timelines, the
+    matrix being built and the stacks of the begin / end pairs."""
+
+    rows: list[int]
+    cursor: int
+    frame: int
+    touched: int
+    moving: bool             # the last value asked for is still on its way
+    segs: list[int]          # timelines: track, t0, dur, from, to, easing
+    tls: list[int]           # per timeline: first segment, count, total ms
+    tb: list[int]            # timeline being built: stack of mode, start, max end
+    tb_mode: int
+    tb_start: int
+    tb_cur: int
+    tb_max: int
+    tb_first: int
+    ma: int                  # matrix built last (a..d 16.16; e, f 24.8) ...
+    mb: int
+    mc: int
+    md: int
+    me: int
+    mf: int
+    ia: int                  # ... and its inverse
+    ib: int
+    ic: int
+    jd: int
+    ie: int
+    jf: int
+    fx: list[int]            # begin / end stack
+
+    def __init__(self):
+        self.rows = []
+        self.cursor = 0
+        self.frame = -1
+        self.touched = 0
+        self.moving = False
+        self.segs = []
+        self.tls = []
+        self.tb = []
+        self.tb_mode = 0
+        self.tb_start = 0
+        self.tb_cur = 0
+        self.tb_max = 0
+        self.tb_first = 0
+        self.ma = 65536
+        self.mb = 0
+        self.mc = 0
+        self.md = 65536
+        self.me = 0
+        self.mf = 0
+        self.ia = 65536
+        self.ib = 0
+        self.ic = 0
+        self.jd = 65536
+        self.ie = 0
+        self.jf = 0
+        self.fx = []
+
+    def reset(self):
+        r: list[int] = []
+        self.rows = r
+        s: list[int] = []
+        self.segs = s
+        t: list[int] = []
+        self.tls = t
+        b: list[int] = []
+        self.tb = b
+        f: list[int] = []
+        self.fx = f
+        self.cursor = 0
+        self.frame = -1
+        self.touched = 0
+        self.moving = False
+
+    def sweep(self):
+        """Forget the rows that were not used in the frame that just ended."""
+        old = self.frame
+        keep: list[int] = []
+        n = len(self.rows)
+        i = 0
+        while i < n:
+            if self.rows[i + 7] == old:
+                j = 0
+                while j < _DFX_ROW:
+                    v = self.rows[i + j]
+                    keep.append(v)
+                    j += 1
+            i += _DFX_ROW
+        self.rows = keep
+
+    def tick(self, frame: int):
+        if frame == self.frame:
+            return
+        if self.touched * _DFX_ROW < len(self.rows):
+            self.sweep()
+        self.frame = frame
+        self.touched = 0
+        self.cursor = 0
+
+    def find(self, rid: int) -> int:
+        """Row of `rid` (marked as used this frame) or -1."""
+        n = len(self.rows)
+        i = self.cursor
+        if i >= n or self.rows[i] != rid:
+            i = 0
+            while i < n and self.rows[i] != rid:
+                i += _DFX_ROW
+            if i >= n:
+                return -1
+        self.cursor = i + _DFX_ROW
+        if self.rows[i + 7] != self.frame:
+            self.rows[i + 7] = self.frame
+            self.touched += 1
+        return i
+
+    def add(self, rid: int, a: int, b: int, c: int, t0: int, dur: int, ease: int) -> int:
+        i = len(self.rows)
+        self.rows.append(rid)
+        self.rows.append(a)
+        self.rows.append(b)
+        self.rows.append(c)
+        self.rows.append(t0)
+        self.rows.append(dur)
+        self.rows.append(ease)
+        self.rows.append(self.frame)
+        self.touched += 1
+        self.cursor = i + _DFX_ROW
+        return i
+
+    def trans(self, now: int, rid: int, target: int, dur: int, ease: int, delay: int, color: bool, first: int, use_first: bool) -> int:
+        """One transition row: a = from, b = to, c = delay, dur 0 = at rest."""
+        self.moving = False
+        i = self.find(rid)
+        if i < 0:
+            if use_first and first != target and dur > 0:
+                self.add(rid, first, target, delay, now, dur, ease)
+                self.moving = True
+                return first
+            self.add(rid, target, target, 0, now, 0, ease)
+            return target
+        frm = self.rows[i + 1]
+        to = self.rows[i + 2]
+        cur = to
+        rdur = self.rows[i + 5]
+        if rdur > 0:
+            el = now - self.rows[i + 4] - self.rows[i + 3]
+            if el >= rdur:
+                self.rows[i + 5] = 0
+                rdur = 0
+            elif el <= 0:
+                cur = frm
+            else:
+                e = dfx_ease(self.rows[i + 6], (el * DFX_ONE) // rdur)
+                if color:
+                    cur = dfx_lerp_color(frm, to, e)
+                else:
+                    cur = dfx_lerp(frm, to, e)
+        if target != to:
+            # A new target: start again from where the value is now.
+            self.rows[i + 2] = target
+            if dur <= 0 and delay <= 0:
+                self.rows[i + 1] = target
+                self.rows[i + 5] = 0
+                return target
+            self.rows[i + 1] = cur
+            self.rows[i + 3] = delay
+            self.rows[i + 4] = now
+            self.rows[i + 5] = dur
+            if dur <= 0:
+                self.rows[i + 5] = 1
+            self.rows[i + 6] = ease
+            self.moving = True
+            return cur
+        if rdur > 0:
+            self.moving = True
+        return cur
+
+    def spring(self, now: int, rid: int, target: int, stiffness: int, damping: int) -> int:
+        """One spring row: a = position, b = velocity, c = target, t0 = time
+        integrated up to, dur = 1 while moving."""
+        self.moving = False
+        i = self.find(rid)
+        if i < 0:
+            self.add(rid, target, 0, target, now, 0, 0)
+            return target
+        x = self.rows[i + 1]
+        v = self.rows[i + 2]
+        mv = self.rows[i + 5]
+        if target != self.rows[i + 3]:
+            self.rows[i + 3] = target
+            if mv == 0:
+                self.rows[i + 4] = now
+            mv = 1
+        if mv == 0:
+            return x
+        dt = now - self.rows[i + 4]
+        if dt > 96:
+            # (a long pause is not simulated step by step: the spring simply
+            # continues from where it was)
+            self.rows[i + 4] = now - 96
+            dt = 96
+        steps = dt >> 2
+        self.rows[i + 4] = self.rows[i + 4] + steps * 4
+        k = 0
+        while k < steps:
+            acc = 0 - stiffness * (x - target) - damping * v
+            v += (acc * 4) // 1000
+            x += (v * 4) // 1000
+            k += 1
+        d = x - target
+        if d < 0:
+            d = 0 - d
+        av = v
+        if av < 0:
+            av = 0 - av
+        if d < 48 and av < 2048:
+            x = target
+            v = 0
+            mv = 0
+        self.rows[i + 1] = x
+        self.rows[i + 2] = v
+        self.rows[i + 5] = mv
+        self.moving = mv != 0
+        return x
+
+    def clock(self, now: int, rid: int, restart: bool, armed: bool) -> int:
+        """Milliseconds since the row was (re)started; -1 while it never
+        was (`armed` = False creates it idle)."""
+        i = self.find(rid)
+        if i < 0:
+            a = 0
+            if armed or restart:
+                a = 1
+            self.add(rid, a, 0, 0, now, 0, 0)
+            if a == 0:
+                return -1
+            return 0
+        if restart:
+            self.rows[i + 1] = 1
+            self.rows[i + 4] = now
+        if self.rows[i + 1] == 0:
+            return -1
+        return now - self.rows[i + 4]
+
+    def set_ab(self, i: int, a: int, b: int):
+        self.rows[i + 2] = a
+        self.rows[i + 3] = b
+
+    def row_b(self, rid: int) -> int:
+        i = self.find(rid)
+        if i < 0:
+            return 0
+        return self.rows[i + 2]
+
+    def row_c(self, rid: int) -> int:
+        i = self.find(rid)
+        if i < 0:
+            return 0
+        return self.rows[i + 3]
+
+    # Timelines.
+    def tl_begin(self):
+        b: list[int] = []
+        self.tb = b
+        self.tb_mode = 0
+        self.tb_start = 0
+        self.tb_cur = 0
+        self.tb_max = 0
+        self.tb_first = len(self.segs)
+
+    def tl_group(self, mode: int):
+        self.tb.append(self.tb_mode)
+        self.tb.append(self.tb_start)
+        self.tb.append(self.tb_max)
+        self.tb_mode = mode
+        self.tb_start = self.tb_cur
+        self.tb_max = self.tb_cur
+
+    def tl_group_end(self):
+        if len(self.tb) < 3:
+            return
+        e = self.tb_max
+        pmax = self.tb.pop()
+        pstart = self.tb.pop()
+        pmode = self.tb.pop()
+        self.tb_mode = pmode
+        self.tb_start = pstart
+        self.tb_max = pmax
+        if e > self.tb_max:
+            self.tb_max = e
+        if pmode == 0:
+            self.tb_cur = e
+        else:
+            self.tb_cur = pstart
+
+    def tl_add(self, track: int, frm: int, to: int, dur: int, ease: int):
+        if dur < 0:
+            dur = 0
+        t0 = self.tb_cur
+        self.segs.append(track)
+        self.segs.append(t0)
+        self.segs.append(dur)
+        self.segs.append(frm)
+        self.segs.append(to)
+        self.segs.append(ease)
+        e = t0 + dur
+        if self.tb_mode == 0:
+            self.tb_cur = e
+        if e > self.tb_max:
+            self.tb_max = e
+
+    def tl_wait(self, ms: int):
+        e = self.tb_cur + ms
+        if self.tb_mode == 0:
+            self.tb_cur = e
+        if e > self.tb_max:
+            self.tb_max = e
+
+    def tl_end(self) -> int:
+        while len(self.tb) >= 3:
+            self.tl_group_end()
+        h = len(self.tls) // 3
+        self.tls.append(self.tb_first)
+        cnt = (len(self.segs) - self.tb_first) // 6
+        self.tls.append(cnt)
+        self.tls.append(self.tb_max)
+        return h
+
+    def tl_value(self, tl: int, track: int, t: int, default: int, color: bool) -> int:
+        if tl < 0 or tl * 3 + 2 >= len(self.tls):
+            return default
+        s = self.tls[tl * 3]
+        n = self.tls[tl * 3 + 1]
+        best = -1
+        first = -1
+        k = 0
+        while k < n:
+            o = s + k * 6
+            if self.segs[o] == track:
+                if first < 0 or self.segs[o + 1] < self.segs[first + 1]:
+                    first = o
+                if self.segs[o + 1] <= t:
+                    if best < 0 or self.segs[o + 1] >= self.segs[best + 1]:
+                        best = o
+            k += 1
+        if best < 0:
+            if first < 0:
+                return default
+            return self.segs[first + 3]
+        dur = self.segs[best + 2]
+        el = t - self.segs[best + 1]
+        if dur <= 0 or el >= dur:
+            return self.segs[best + 4]
+        e = dfx_ease(self.segs[best + 5], (el * DFX_ONE) // dur)
+        if color:
+            return dfx_lerp_color(self.segs[best + 3], self.segs[best + 4], e)
+        return dfx_lerp(self.segs[best + 3], self.segs[best + 4], e)
+
+    def tl_total(self, tl: int) -> int:
+        if tl < 0 or tl * 3 + 2 >= len(self.tls):
+            return 0
+        return self.tls[tl * 3 + 2]
+
+    # Matrices.
+    def build(self, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int):
+        """M = translate(o + t) . rotate . skew . scale . translate(-o)."""
+        cs = DFX_ONE
+        sn = 0
+        if rot != 0:
+            tr = dfx_deg_to_turn(rot)
+            cs = dfx_cos(tr)
+            sn = dfx_sin(tr)
+        kx = 0
+        ky = 0
+        if skx != 0:
+            kx = _dfx_tan(skx)
+        if sky != 0:
+            ky = _dfx_tan(sky)
+        r00 = cs - ((sn * ky) >> 16)
+        r01 = ((cs * kx) >> 16) - sn
+        r10 = sn + ((cs * ky) >> 16)
+        r11 = ((sn * kx) >> 16) + cs
+        a = (r00 * sx) >> 16
+        c = (r01 * sy) >> 16
+        b = (r10 * sx) >> 16
+        d = (r11 * sy) >> 16
+        e = ox + tx - ((a * ox + c * oy) >> 16)
+        f = oy + ty - ((b * ox + d * oy) >> 16)
+        self.set_matrix(a, b, c, d, e, f)
+
+    def set_matrix(self, a: int, b: int, c: int, d: int, e: int, f: int):
+        self.ma = a
+        self.mb = b
+        self.mc = c
+        self.md = d
+        self.me = e
+        self.mf = f
+        det = (a * d - b * c) >> 16
+        if det == 0:
+            det = 1
+        self.ia = (d * DFX_ONE) // det
+        self.ib = (0 - b * DFX_ONE) // det
+        self.ic = (0 - c * DFX_ONE) // det
+        self.jd = (a * DFX_ONE) // det
+        self.ie = 0 - ((self.ia * e + self.ic * f) >> 16)
+        self.jf = 0 - ((self.ib * e + self.jd * f) >> 16)
+
+    def fx_push(self, v: int):
+        self.fx.append(v)
+
+    def fx_pop(self) -> int:
+        if len(self.fx) == 0:
+            return 0
+        return self.fx.pop()
+
+_DFX = DfxState()

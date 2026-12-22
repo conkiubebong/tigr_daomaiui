@@ -1,0 +1,94 @@
+# Constants of the Windows backend (window styles, messages, key codes, cursor ids).
+
+# ------------------------------------------------------------- constants ---
+
+DUI_W32_PRESENT_AUTO = 0         # DIRECT when the probe passes, else CONVERT
+
+DUI_W32_PRESENT_CONVERT = 1
+
+DUI_W32_PRESENT_DIRECT = 2
+
+DUI_W32_EV_MODIFIERS = 15       # a=DUI_MOD_* mask, b=1 if from a keyboard message
+
+DUI_W32_WHEEL_PT = 48            # points scrolled per wheel notch (120 units)
+
+DUI_W32_SYNTHETIC = 32768        # wParam bit no real mouse message has; marks a test's own (see set_synthetic_only)
+
+# Window messages.
+DUI_WM_DESTROY = 2
+
+DUI_WM_SIZE = 5
+
+DUI_WM_SETFOCUS = 7
+
+DUI_WM_KILLFOCUS = 8
+
+DUI_WM_PAINT = 15
+
+DUI_WM_CLOSE = 16
+
+DUI_WM_QUIT = 18
+
+DUI_WM_SETCURSOR = 32
+
+DUI_WM_KEYDOWN = 256
+
+DUI_WM_KEYUP = 257
+
+DUI_WM_CHAR = 258
+
+DUI_WM_SYSKEYDOWN = 260
+
+DUI_WM_SYSKEYUP = 261
+
+DUI_WM_IME_STARTCOMPOSITION = 269
+
+DUI_WM_TIMER = 275
+
+DUI_WM_MOUSEMOVE = 512
+
+DUI_WM_LBUTTONDOWN = 513
+
+DUI_WM_LBUTTONUP = 514
+
+DUI_WM_RBUTTONDOWN = 516
+
+DUI_WM_RBUTTONUP = 517
+
+DUI_WM_MBUTTONDOWN = 519
+
+DUI_WM_MBUTTONUP = 520
+
+DUI_WM_MOUSEWHEEL = 522
+
+DUI_WM_MOUSEHWHEEL = 526
+
+DUI_WM_CAPTURECHANGED = 533
+
+DUI_WM_ENTERSIZEMOVE = 561
+
+DUI_WM_EXITSIZEMOVE = 562
+
+DUI_WM_MOUSELEAVE = 675
+
+DUI_WM_DPICHANGED = 736
+
+_DUI_W32_Q_STRIDE = 4            # message, wParam, lParam, DUI_MOD_* bits when it was received
+
+_DUI_W32_MK_BUTTONS = 19         # MK_LBUTTON | MK_RBUTTON | MK_MBUTTON
+
+DUI_W32_MK_SHIFT = 4             # in the wParam of a mouse message: Shift was held
+
+DUI_W32_MK_CONTROL = 8            # ... Ctrl was held
+
+_DUI_W32_STYLE = 13565952        # WS_OVERLAPPEDWINDOW (0x00CF0000)
+
+_DUI_W32_SRCCOPY = 13369376      # 0x00CC0020
+
+_DUI_W32_QS_ALLINPUT = 1279      # 0x04FF
+
+_DUI_W32_INFINITE = 4294967295
+
+_DUI_W32_CF_UNICODETEXT = 13
+
+_DUI_W32_BACKGROUND = 2236190    # COLORREF 0x00221F1E: UiStyle's dark window color

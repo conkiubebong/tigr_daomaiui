@@ -1,0 +1,321 @@
+# Presenting the framebuffer: DIB blits, direct paths and damage rectangles.
+
+from daomaiui.platform.win32_constants import _DUI_W32_SRCCOPY
+from daomaiui.platform.win32_api import CreateCompatibleBitmap, SetStretchBltMode, DeleteObject, DeleteDC, CreateCompatibleDC, GdiFlush, GetDIBits, GetDC, SetDIBitsToDevice, SelectObject, StretchDIBits, ReleaseDC
+from daomaiui.platform.win32_state import _DUI_W32
+
+
+def _dui_win32_bmi(w: int, h: int) -> list[i32]:
+    """BITMAPINFOHEADER for a top-down 32-bit BI_RGB image (plus room for
+    one color entry, which BI_RGB at 32 bits does not use)."""
+    bmi: list[i32] = [i32(40), i32(w), i32(0 - h), i32(1 + 32 * 65536), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0)]
+    return bmi
+
+
+def _dui_win32_blit_list(dc: int, bits: list[u32], w: int, h: int):
+    if w <= 0 or h <= 0 or len(bits) < w * h:
+        return
+    bmi = _dui_win32_bmi(w, h)
+    SetDIBitsToDevice(dc, i32(0), i32(0), u32(w), u32(h), i32(0), i32(0), u32(0), u32(h), bits, bmi, u32(0))
+
+
+def _dui_win32_blit_bits(dc: int):
+    """Show the frame kept in `_DUI_W32.bits` (CONVERT mode). (The list is
+    handed to a helper as a parameter: a field of the module-level object
+    written directly among the arguments of an `@extern` call is a compiler
+    ICE, see repros/win32_ice_field_list_in_extern_args.tg.)"""
+    w = _DUI_W32.bits_w
+    h = _DUI_W32.bits_h
+    _dui_win32_blit_list(dc, _DUI_W32.bits, w, h)
+
+
+# ------------------------------------------------------------ direct probe ---
+
+def _dui_win32_probe_direct(hwnd: int, w: int) -> bool:
+    """Prove, on a memory bitmap, that the DIRECT present path reproduces a
+    `w`-pixel row exactly. The test row holds a different value in every
+    pixel and a different, non-zero value in the four bytes after each, so
+    keeping the wrong column cannot pass."""
+    if w <= 0:
+        return False
+    src: list[int] = []
+    y = 0
+    while y < 2:
+        x = 0
+        while x < w:
+            lo = 4278190080 | ((x * 2654435 + y * 911 + 12345) & 16777215)
+            hi = ((x * 40503 + 77) & 16777215) | 1
+            src.append(lo | (hi << 32))
+            x += 1
+        y += 1
+    got: list[u32] = []
+    i = 0
+    while i < 2 * w:
+        got.append(u32(0))
+        i += 1
+    dc = GetDC(hwnd)
+    mdc = CreateCompatibleDC(dc)
+    bmp = CreateCompatibleBitmap(dc, i32(w), i32(2))
+    ok = False
+    if mdc != 0 and bmp != 0:
+        old = SelectObject(mdc, bmp)
+        SetStretchBltMode(mdc, i32(3))
+        wide = _dui_win32_bmi(2 * w, 2)
+        StretchDIBits(mdc, i32(0), i32(0), i32(w), i32(2), i32(-1), i32(0), i32(2 * w), i32(2), src, wide, u32(0), u32(_DUI_W32_SRCCOPY))
+        SelectObject(mdc, old)
+        narrow = _dui_win32_bmi(w, 2)
+        lines = int(GetDIBits(mdc, bmp, u32(0), u32(2), got, narrow, u32(0)))
+        if lines == 2:
+            ok = True
+            i = 0
+            while i < 2 * w:
+                if (int(got[i]) & 16777215) != (src[i] & 16777215):
+                    ok = False
+                i += 1
+    if bmp != 0:
+        DeleteObject(bmp)
+    if mdc != 0:
+        DeleteDC(mdc)
+    ReleaseDC(hwnd, dc)
+    return ok
+
+
+def _dui_win32_convert(src: list[int], dst: list[u32], n: int):
+    i = 0
+    while i < n:
+        dst[i] = u32(src[i] & 4294967295)
+        i += 1
+
+
+def _dui_win32_present_direct(hwnd: int, pix: list[int], w: int, h: int):
+    """DIRECT: `pix` as a 32-bit image 2 * w wide, shrunk 2:1 from x = -1."""
+    dc = GetDC(hwnd)
+    SetStretchBltMode(dc, i32(3))            # COLORONCOLOR
+    wide = _dui_win32_bmi(2 * w, h)
+    StretchDIBits(dc, i32(0), i32(0), i32(w), i32(h), i32(-1), i32(0), i32(2 * w), i32(h), pix, wide, u32(0), u32(_DUI_W32_SRCCOPY))
+    GdiFlush()
+    ReleaseDC(hwnd, dc)
+    # WM_PAINT has no copy to show in this mode.
+    _DUI_W32.bits_w = 0
+    _DUI_W32.bits_h = 0
+
+
+def _dui_win32_ensure_bits(w: int, h: int):
+    """Make `_DUI_W32.bits` hold w * h elements and record the size."""
+    n = w * h
+    if len(_DUI_W32.bits) != n:
+        nb: list[u32] = []
+        i = 0
+        while i < n:
+            nb.append(u32(0))
+            i += 1
+        _DUI_W32.bits = nb
+    _DUI_W32.bits_w = w
+    _DUI_W32.bits_h = h
+
+
+def _dui_win32_present_bits(hwnd: int):
+    dc = GetDC(hwnd)
+    _dui_win32_blit_bits(dc)
+    GdiFlush()
+    ReleaseDC(hwnd, dc)
+
+
+def _dui_win32_convert_rect(src: list[int], dst: list[u32], w: int, x: int, y: int, rw: int, rh: int):
+    """CONVERT for the rectangle (x, y, rw, rh) of a w-wide frame only."""
+    j = 0
+    while j < rh:
+        i = (y + j) * w + x
+        end = i + rw
+        while i < end:
+            dst[i] = u32(src[i] & 4294967295)
+            i += 1
+        j += 1
+
+
+def _dui_win32_blit_list_rects(dc: int, bits: list[u32], w: int, h: int, rects: list[int], flip: bool):
+    """[ONO-0407] Show the given rectangles (x, y, w, h each) of the w x h
+    image `bits`. `flip`: SetDIBitsToDevice counts the source y of a
+    top-down DIB from the bottom (chosen by `_dui_win32_probe_set_rect`)."""
+    if w <= 0 or h <= 0 or len(bits) < w * h:
+        return
+    bmi = _dui_win32_bmi(w, h)
+    k = 0
+    while k + 3 < len(rects):
+        x = rects[k]
+        y = rects[k + 1]
+        rw = rects[k + 2]
+        rh = rects[k + 3]
+        ys = y
+        if flip:
+            ys = h - y - rh
+        SetDIBitsToDevice(dc, i32(x), i32(y), u32(rw), u32(rh), i32(x), i32(ys), u32(0), u32(h), bits, bmi, u32(0))
+        k += 4
+
+
+def _dui_win32_present_bits_rects(hwnd: int, rects: list[int], flip: bool):
+    dc = GetDC(hwnd)
+    w = _DUI_W32.bits_w
+    h = _DUI_W32.bits_h
+    _dui_win32_blit_list_rects(dc, _DUI_W32.bits, w, h, rects, flip)
+    GdiFlush()
+    ReleaseDC(hwnd, dc)
+
+
+def _dui_win32_probe_set_rect(hwnd: int) -> int:
+    """`_dui_win32_probe_rect` for SetDIBitsToDevice (CONVERT path)."""
+    w = 8
+    h = 8
+    src: list[u32] = []
+    y = 0
+    while y < h:
+        x = 0
+        while x < w:
+            src.append(u32(4278190080 | ((y * 37 + x * 3 + 5) << 8) | (y * 29 + 1)))
+            x += 1
+        y += 1
+    res = -1
+    dc = GetDC(hwnd)
+    mode = 0
+    while mode < 2 and res < 0:
+        mdc = CreateCompatibleDC(dc)
+        bmp = CreateCompatibleBitmap(dc, i32(w), i32(h))
+        if mdc != 0 and bmp != 0:
+            old = SelectObject(mdc, bmp)
+            r: list[int] = [4, 2, 2, 2]
+            _dui_win32_blit_list_rects(mdc, src, w, h, r, mode == 1)
+            SelectObject(mdc, old)
+            got: list[u32] = []
+            i = 0
+            while i < w * h:
+                got.append(u32(0))
+                i += 1
+            narrow = _dui_win32_bmi(w, h)
+            lines = int(GetDIBits(mdc, bmp, u32(0), u32(h), got, narrow, u32(0)))
+            if lines == h:
+                ok = True
+                yy = 2
+                while yy < 4:
+                    xx = 4
+                    while xx < 6:
+                        if (int(got[yy * w + xx]) & 16777215) != (int(src[yy * w + xx]) & 16777215):
+                            ok = False
+                        xx += 1
+                    yy += 1
+                if ok:
+                    res = mode
+        if bmp != 0:
+            DeleteObject(bmp)
+        if mdc != 0:
+            DeleteDC(mdc)
+        mode += 1
+    ReleaseDC(hwnd, dc)
+    return res
+
+
+def _dui_win32_present_direct_rects(hwnd: int, pix: list[int], w: int, h: int, rects: list[int], flip: bool):
+    """[ONO-0407] DIRECT for the given rectangles only: the source columns
+    2x - 1 .. of the doubled-width image, as in `_dui_win32_present_direct`.
+    `flip`: count the source y from the bottom (the GDI convention for
+    StretchDIBits with a top-down DIB; chosen by `_dui_win32_probe_rect`)."""
+    dc = GetDC(hwnd)
+    SetStretchBltMode(dc, i32(3))
+    wide = _dui_win32_bmi(2 * w, h)
+    k = 0
+    while k + 3 < len(rects):
+        x = rects[k]
+        y = rects[k + 1]
+        rw = rects[k + 2]
+        rh = rects[k + 3]
+        ys = y
+        if flip:
+            ys = h - y - rh
+        StretchDIBits(dc, i32(x), i32(y), i32(rw), i32(rh), i32(2 * x - 1), i32(ys), i32(2 * rw), i32(rh), pix, wide, u32(0), u32(_DUI_W32_SRCCOPY))
+        k += 4
+    GdiFlush()
+    ReleaseDC(hwnd, dc)
+    _DUI_W32.bits_w = 0
+    _DUI_W32.bits_h = 0
+
+
+def _dui_win32_probe_rect(hwnd: int) -> int:
+    """How StretchDIBits counts the source y of a sub-rectangle of a
+    top-down DIB, proved on a memory bitmap: 0 = from the top, 1 = from the
+    bottom, -1 = neither works (sub-rectangle presents are then not used).
+    An 8 x 8 image, every row a different value; the 2 x 2 block at
+    (4, 2) is shown at (4, 2) and read back."""
+    w = 8
+    h = 8
+    src: list[int] = []
+    y = 0
+    while y < h:
+        x = 0
+        while x < w:
+            src.append(4278190080 | ((y * 37 + x * 3 + 5) << 8) | (y * 29 + 1))
+            x += 1
+        y += 1
+    res = -1
+    dc = GetDC(hwnd)
+    mode = 0
+    while mode < 2 and res < 0:
+        mdc = CreateCompatibleDC(dc)
+        bmp = CreateCompatibleBitmap(dc, i32(w), i32(h))
+        if mdc != 0 and bmp != 0:
+            old = SelectObject(mdc, bmp)
+            SetStretchBltMode(mdc, i32(3))
+            wide = _dui_win32_bmi(2 * w, h)
+            ys = 2
+            if mode == 1:
+                ys = h - 2 - 2
+            StretchDIBits(mdc, i32(4), i32(2), i32(2), i32(2), i32(7), i32(ys), i32(4), i32(2), src, wide, u32(0), u32(_DUI_W32_SRCCOPY))
+            SelectObject(mdc, old)
+            got: list[u32] = []
+            i = 0
+            while i < w * h:
+                got.append(u32(0))
+                i += 1
+            narrow = _dui_win32_bmi(w, h)
+            lines = int(GetDIBits(mdc, bmp, u32(0), u32(h), got, narrow, u32(0)))
+            if lines == h:
+                ok = True
+                yy = 2
+                while yy < 4:
+                    xx = 4
+                    while xx < 6:
+                        if (int(got[yy * w + xx]) & 16777215) != (src[yy * w + xx] & 16777215):
+                            ok = False
+                        xx += 1
+                    yy += 1
+                if ok:
+                    res = mode
+        if bmp != 0:
+            DeleteObject(bmp)
+        if mdc != 0:
+            DeleteDC(mdc)
+        mode += 1
+    ReleaseDC(hwnd, dc)
+    return res
+
+
+def _dui_win32_same_ints(a: list[int], b: list[int]) -> bool:
+    n = len(a)
+    if len(b) != n:
+        return False
+    i = 0
+    while i < n:
+        if a[i] != b[i]:
+            return False
+        i += 1
+    return True
+
+
+def _dui_win32_same_strs(a: list[str], b: list[str]) -> bool:
+    n = len(a)
+    if len(b) != n:
+        return False
+    i = 0
+    while i < n:
+        if a[i] != b[i]:
+            return False
+        i += 1
+    return True

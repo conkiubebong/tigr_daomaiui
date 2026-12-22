@@ -1,0 +1,132 @@
+# Matrix transforms: translate, scale, rotate and mapping between spaces.
+
+from daomaiui.core.context import Ui
+from daomaiui.render.effects_state import _DFX
+from daomaiui.render.effects_constants import DFX_ONE
+
+
+# ----------------------------------------------------------- transforms ---
+#
+# A transform is a draw-list state command (DUI_CMD_XFORM, dui_paint.tg):
+# everything painted between `dfx_transform_begin` and `dfx_transform_end` is
+# drawn through the matrix by the rasterizer, and every rectangle registered
+# with `ui.interact` in between is hit-tested through its inverse, so a
+# scaled button is clickable over its scaled area. Transforms nest. The
+# widget keeps its place in the layout: a transform is visual only, as in
+# CSS. See DESIGN.md 3.13 for what is exact and what is approximated.
+
+def dfx_matrix(ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int):
+    """Build (without applying) the matrix of `dfx_transform_begin`; read it
+    with `dfx_map_x` / `dfx_map_y` / `dfx_unmap_x` / `dfx_unmap_y`."""
+    _DFX.build(ox, oy, tx, ty, sx, sy, rot, skx, sky)
+
+
+def dfx_map_x(x: int, y: int) -> int:
+    """x of the point (x, y) (24.8) under the matrix built last."""
+    return ((_DFX.ma * x + _DFX.mc * y + 32768) >> 16) + _DFX.me
+
+
+def dfx_map_y(x: int, y: int) -> int:
+    """y of the point (x, y) (24.8) under the matrix built last."""
+    return ((_DFX.mb * x + _DFX.md * y + 32768) >> 16) + _DFX.mf
+
+
+def dfx_unmap_x(x: int, y: int) -> int:
+    """x of the point that the matrix built last maps to (x, y)."""
+    return ((_DFX.ia * x + _DFX.ic * y + 32768) >> 16) + _DFX.ie
+
+
+def dfx_unmap_y(x: int, y: int) -> int:
+    """y of the point that the matrix built last maps to (x, y)."""
+    return ((_DFX.ib * x + _DFX.jd * y + 32768) >> 16) + _DFX.jf
+
+
+def _dfx_push_built(ui: Ui):
+    a = _DFX.ma
+    b = _DFX.mb
+    c = _DFX.mc
+    d = _DFX.md
+    e = _DFX.me
+    f = _DFX.mf
+    ia = _DFX.ia
+    ib = _DFX.ib
+    ic = _DFX.ic
+    jd = _DFX.jd
+    ie = _DFX.ie
+    jf = _DFX.jf
+    ui.xform_push(a, b, c, d, e, f, ia, ib, ic, jd, ie, jf)
+
+
+def dfx_transform_begin(ui: Ui, ox: int, oy: int, tx: int, ty: int, sx: int, sy: int, rot: int, skx: int, sky: int):
+    """Transform everything painted and registered until
+    `dfx_transform_end`: scale by (sx, sy) (16.16), skew by (skx, sky),
+    rotate by `rot` (24.8 degrees, clockwise) - all about the origin
+    (ox, oy) - then move by (tx, ty); origin and translation in 24.8 pixels
+    of the current space. The identity costs nothing: no command is emitted
+    and nothing is pushed."""
+    if tx == 0 and ty == 0 and sx == DFX_ONE and sy == DFX_ONE and rot == 0 and skx == 0 and sky == 0:
+        _DFX.fx_push(0)
+        return
+    if sx == 0:
+        sx = 1
+    if sy == 0:
+        sy = 1
+    _DFX.build(ox, oy, tx, ty, sx, sy, rot, skx, sky)
+    _dfx_push_built(ui)
+    _DFX.fx_push(1)
+
+
+def dfx_matrix_begin(ui: Ui, a: int, b: int, c: int, d: int, e: int, f: int):
+    """`dfx_transform_begin` with a matrix given directly:
+    x' = (a x + c y) / 65536 + e, y' = (b x + d y) / 65536 + f (e, f 24.8).
+    It must be invertible."""
+    _DFX.set_matrix(a, b, c, d, e, f)
+    _dfx_push_built(ui)
+    _DFX.fx_push(1)
+
+
+def dfx_transform_end(ui: Ui):
+    """End the transform begun last."""
+    if _DFX.fx_pop() != 0:
+        ui.xform_pop()
+
+
+def dfx_translate_begin(ui: Ui, tx: int, ty: int):
+    """Move by (tx, ty), 24.8 pixels. End with `dfx_transform_end`."""
+    dfx_transform_begin(ui, 0, 0, tx, ty, DFX_ONE, DFX_ONE, 0, 0, 0)
+
+
+def dfx_scale_begin(ui: Ui, ox: int, oy: int, s: int):
+    """Scale by `s` (16.16) about (ox, oy). End with `dfx_transform_end`."""
+    dfx_transform_begin(ui, ox, oy, 0, 0, s, s, 0, 0, 0)
+
+
+def dfx_rotate_begin(ui: Ui, ox: int, oy: int, deg: int):
+    """Rotate by `deg` (24.8 degrees, clockwise) about (ox, oy). End with
+    `dfx_transform_end`."""
+    dfx_transform_begin(ui, ox, oy, 0, 0, DFX_ONE, DFX_ONE, deg, 0, 0)
+
+
+def dfx_to_device_x(ui: Ui, x: int, y: int) -> int:
+    """Device x (24.8) of the point (x, y) of the current transformed space
+    (where on the screen a transformed widget really is)."""
+    return ((ui.xf_m[0] * x + ui.xf_m[2] * y + 32768) >> 16) + ui.xf_m[4]
+
+
+def dfx_to_device_y(ui: Ui, x: int, y: int) -> int:
+    """Device y (24.8) of the point (x, y) of the current transformed space."""
+    return ((ui.xf_m[1] * x + ui.xf_m[3] * y + 32768) >> 16) + ui.xf_m[5]
+
+
+def dfx_pointer_over(ui: Ui, x: int, y: int, w: int, h: int) -> bool:
+    """The pointer is inside the pixel rectangle (and the clip), whatever
+    widget is under it: the hover test of a container."""
+    if not ui.pointer_present:
+        return False
+    px = ui.pointer_x
+    py = ui.pointer_y
+    if px < x or py < y or px >= x + w or py >= y + h:
+        return False
+    if px < ui.clip_x or py < ui.clip_y:
+        return False
+    return px < ui.clip_x + ui.clip_w and py < ui.clip_y + ui.clip_h

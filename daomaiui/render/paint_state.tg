@@ -1,0 +1,189 @@
+# DuiPainter: the state of the software painter (target pixels, clip, transform, scratch buffers).
+
+class DuiPainter:
+    # Target size and clip rectangle (whole pixels, half-open).
+    w: int
+    h: int
+    cx0: int
+    cy0: int
+    cx1: int
+    cy1: int
+    dst_alpha: bool          # False: destination is opaque, result alpha is 255
+    # Paint source.
+    pmode: int               # 0 = solid colour, 1 = linear gradient (armed for one shape)
+    prgb: int                # solid colour, 0x00RRGGBB
+    pa: int                  # opacity 0..255
+    g_lut: list[int]         # gradient colours, g_n + 1 entries
+    g_n: int
+    g_sx: int                # LUT index step per pixel in x, 12.20
+    g_sy: int
+    g_t0: int                # LUT index of pixel (0, 0), 12.20, rounding included
+    g_opaque: bool           # every stop has alpha 255
+    # Sparse coverage cells of the shape being drawn.
+    row_head: list[int]      # first cell of each row ry0..ry1-1, or -1
+    c_x: list[int]
+    c_cover: list[int]
+    c_area: list[int]
+    c_next: list[int]
+    ncell: int
+    last_row: int
+    last_cell: int
+    ry0: int
+    ry1: int
+    # Outline being built.
+    p_sx: int
+    p_sy: int
+    p_x: int
+    p_y: int
+    # Where coverage goes: 0 = blended into the pixels, 1 = max() into `mask`.
+    emode: int
+    mask: list[int]          # m_w * m_h coverage values 0..255
+    m_x0: int
+    m_y0: int
+    m_w: int
+    m_h: int
+    sin_tab: list[int]       # sin(0..90 degrees) * 65536
+    # Results of helpers that return several values.
+    q_tl: int
+    q_tr: int
+    q_br: int
+    q_bl: int
+    k_d1: int                # shadow kernel: three odd box widths ...
+    k_d2: int
+    k_d3: int
+    k_w: int                 # ... and the side weight of a final 3-tap pass, 0.16
+    # Shadow work buffers and cache.
+    ba: list[int]
+    bb: list[int]
+    sh_keys: list[int]
+    sh_pool: list[int]
+    sh_hits: int
+    sh_misses: int
+    sh_reduce: bool          # nine-slice reduction of shadow masks (on; tests switch it off)
+    oc_ax0: int              # region a shadow may skip because an opaque box covers it
+    oc_ax1: int
+    oc_ay0: int
+    oc_ay1: int
+    oc_bx0: int
+    oc_bx1: int
+    oc_by0: int
+    oc_by1: int
+    # Scratch points.
+    t_x: list[int]
+    t_y: list[int]
+    t_n: int
+    # --- ONO-0444: transform ---
+    xf_on: bool              # outlines, their boxes and gradients are mapped through the matrix
+    xf_a: int                # local 24.8 -> device 24.8: x' = (a x + c y) / 65536 + e
+    xf_b: int
+    xf_c: int
+    xf_d: int
+    xf_e: int
+    xf_f: int
+    xf_ia: int               # the inverse, same layout
+    xf_ib: int
+    xf_ic: int
+    xf_id: int
+    xf_ie: int
+    xf_if: int
+    xf_scale: int            # sqrt(|det|), 16.16: how much lengths grow on average
+    xb_x0: int               # result of _dp_xf_box
+    xb_y0: int
+    xb_x1: int
+    xb_y1: int
+    g_rad: bool              # the armed gradient is radial
+    g_cx: int                # radial: centre, device 16.16 px; inverse radii 2^32 / r (r in 16.16 px)
+    g_cy: int
+    g_irx: int
+    g_iry: int
+    # --- end ONO-0444 ---
+
+    def __init__(self):
+        # --- ONO-0444 ---
+        self.xf_on = False
+        self.xf_a = 65536
+        self.xf_b = 0
+        self.xf_c = 0
+        self.xf_d = 65536
+        self.xf_e = 0
+        self.xf_f = 0
+        self.xf_ia = 65536
+        self.xf_ib = 0
+        self.xf_ic = 0
+        self.xf_id = 65536
+        self.xf_ie = 0
+        self.xf_if = 0
+        self.xf_scale = 65536
+        self.xb_x0 = 0
+        self.xb_y0 = 0
+        self.xb_x1 = 0
+        self.xb_y1 = 0
+        self.g_rad = False
+        self.g_cx = 0
+        self.g_cy = 0
+        self.g_irx = 0
+        self.g_iry = 0
+        # --- end ONO-0444 ---
+        self.w = 0
+        self.h = 0
+        self.cx0 = 0
+        self.cy0 = 0
+        self.cx1 = 0
+        self.cy1 = 0
+        self.dst_alpha = False
+        self.pmode = 0
+        self.prgb = 0
+        self.pa = 255
+        self.g_lut = []
+        self.g_n = 0
+        self.g_sx = 0
+        self.g_sy = 0
+        self.g_t0 = 0
+        self.g_opaque = True
+        self.row_head = []
+        self.c_x = []
+        self.c_cover = []
+        self.c_area = []
+        self.c_next = []
+        self.ncell = 0
+        self.last_row = -1
+        self.last_cell = 0
+        self.ry0 = 0
+        self.ry1 = 0
+        self.p_sx = 0
+        self.p_sy = 0
+        self.p_x = 0
+        self.p_y = 0
+        self.emode = 0
+        self.mask = []
+        self.m_x0 = 0
+        self.m_y0 = 0
+        self.m_w = 0
+        self.m_h = 0
+        self.sin_tab = []
+        self.q_tl = 0
+        self.q_tr = 0
+        self.q_br = 0
+        self.q_bl = 0
+        self.k_d1 = 1
+        self.k_d2 = 1
+        self.k_d3 = 1
+        self.k_w = 0
+        self.ba = []
+        self.bb = []
+        self.sh_keys = []
+        self.sh_pool = []
+        self.sh_hits = 0
+        self.sh_misses = 0
+        self.sh_reduce = True
+        self.oc_ax0 = 0
+        self.oc_ax1 = 0
+        self.oc_ay0 = 0
+        self.oc_ay1 = 0
+        self.oc_bx0 = 0
+        self.oc_bx1 = 0
+        self.oc_by0 = 0
+        self.oc_by1 = 0
+        self.t_x = []
+        self.t_y = []
+        self.t_n = 0
