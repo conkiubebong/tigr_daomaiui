@@ -1,0 +1,58 @@
+# Writing a framebuffer as a PPM image.
+
+from daomaiui.render.raster_framebuffer import UiFramebuffer
+
+
+def dui_fb_to_ppm(fb: UiFramebuffer) -> str:
+    """The framebuffer as a plain-text PPM (P3) image, alpha dropped. For
+    looking at headless test output; write it with `fs.write_text`."""
+    parts: list[str] = []
+    parts.append("P3")
+    parts.append(str(fb.w) + " " + str(fb.h))
+    parts.append("255")
+    y = 0
+    while y < fb.h:
+        row: list[str] = []
+        x = 0
+        while x < fb.w:
+            p = fb.pix[y * fb.w + x]
+            row.append(str((p >> 16) & 255))
+            row.append(str((p >> 8) & 255))
+            row.append(str(p & 255))
+            x += 1
+        line = " ".join(row)
+        parts.append(line)
+        y += 1
+    out = "\n".join(parts)
+    return out + "\n"
+
+
+def dui_fb_to_ppm_region(fb: UiFramebuffer, x: int, y: int, w: int, h: int,
+                         max_pixels: int = 307200) -> str:
+    """Return a bounded PPM crop for local inspector/screenshot adapters."""
+    if max_pixels < 1:
+        raise ValueError("max_pixels must be positive")
+    if w < 1 or h < 1:
+        raise ValueError("screenshot region must be non-empty")
+    if x < 0: x = 0
+    if y < 0: y = 0
+    if x >= fb.w or y >= fb.h:
+        raise ValueError("screenshot region starts outside the framebuffer")
+    if x + w > fb.w: w = fb.w - x
+    if y + h > fb.h: h = fb.h - y
+    if w * h > max_pixels:
+        raise ValueError("screenshot region is too large")
+    parts: list[str] = ["P3", str(w) + " " + str(h), "255"]
+    row_index = 0
+    while row_index < h:
+        row: list[str] = []
+        col = 0
+        while col < w:
+            p = fb.pix[(y + row_index) * fb.w + x + col]
+            row.append(str((p >> 16) & 255))
+            row.append(str((p >> 8) & 255))
+            row.append(str(p & 255))
+            col += 1
+        parts.append(" ".join(row))
+        row_index += 1
+    return "\n".join(parts) + "\n"

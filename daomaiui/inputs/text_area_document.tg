@@ -1,0 +1,10 @@
+# DinTextDoc: the text buffer with selection, edits and undo history.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.text.edit_buffer import dui_te_is_word_cp, dui_te_next_word, dui_te_prev_word
+from daomaiui.inputs.text_doc_edit import DinDocEdit
+
+
+class DinTextDoc(DinDocEdit):
+    """A text buffer with selection, edits and undo history, built layer by layer."""
+    pass

@@ -1,0 +1,138 @@
+# Keyboard and pointer handling of a text area.
+
+from daomaiui.inputs.line_edit import _DIN_MEM_CLICK_N, _DIN_MEM_CLICK_T
+from daomaiui.core.types import DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_DOWN, DUI_KEY_END, DUI_KEY_ENTER, DUI_KEY_HOME, DUI_KEY_LEFT, DUI_KEY_PAGE_DOWN, DUI_KEY_PAGE_UP, DUI_KEY_RIGHT, DUI_KEY_TAB, DUI_KEY_UP, DUI_MOD_CMD, DUI_MOD_CTRL, DUI_MOD_SHIFT
+from daomaiui.core.context import Ui
+from daomaiui.inputs.text_area_document import DinTextDoc
+from daomaiui.inputs.text_area_options import DinAreaOpts, DinAreaView
+from daomaiui.inputs.text_area_navigation import _din_starts, _din_row_of, _din_row_end, _din_col_at, _din_step_rows, _din_vmove, _din_hmove
+
+
+def _din_area_key(doc: DinTextDoc, v: DinAreaView, o: DinAreaOpts, ui: Ui, a: int, b: int):
+    shift = (b & DUI_MOD_SHIFT) != 0
+    ctrl = (b & (DUI_MOD_CTRL | DUI_MOD_CMD)) != 0
+    ro = o.read_only
+    if a == DUI_KEY_LEFT or a == DUI_KEY_RIGHT:
+        _din_hmove(doc, a == DUI_KEY_RIGHT, ctrl, shift)
+    elif a == DUI_KEY_UP:
+        _din_vmove(doc, v, -1, shift)
+    elif a == DUI_KEY_DOWN:
+        _din_vmove(doc, v, 1, shift)
+    elif a == DUI_KEY_PAGE_UP or a == DUI_KEY_PAGE_DOWN:
+        k = v.rows - 1
+        if k < 1:
+            k = 1
+        if a == DUI_KEY_PAGE_UP:
+            k = 0 - k
+        _din_step_rows(doc, v, doc.top_line, doc.top_row, k)
+        doc.top_line = doc.el
+        doc.top_row = doc.ec
+        _din_vmove(doc, v, k, shift)
+    elif a == DUI_KEY_HOME:
+        if ctrl:
+            doc.move_to(0, 0, shift)
+        else:
+            st = _din_starts(doc, v, doc.cl)
+            r = _din_row_of(st, doc.cc)
+            doc.move_to(doc.cl, st[r], shift)
+        doc.pref_x = -1
+    elif a == DUI_KEY_END:
+        if ctrl:
+            nl = len(doc.lines) - 1
+            doc.move_to(nl, len(doc.lines[nl]), shift)
+        else:
+            st2 = _din_starts(doc, v, doc.cl)
+            r2 = _din_row_of(st2, doc.cc)
+            e = _din_row_end(doc, st2, doc.cl, r2)
+            if r2 + 1 < len(st2):
+                e = e - 1
+            doc.move_to(doc.cl, e, shift)
+        doc.pref_x = -1
+    elif ctrl and a == 65:
+        doc.select_all()
+    elif ctrl and a == 67:
+        if doc.has_selection():
+            t = doc.selected_text()
+            ui.out.request_copy(t)
+    elif ro:
+        return
+    elif a == DUI_KEY_BACKSPACE:
+        doc.backspace(ctrl)
+    elif a == DUI_KEY_DELETE:
+        if shift and doc.has_selection():
+            t2 = doc.selected_text()
+            ui.out.request_copy(t2)
+            doc.delete_selection()
+        else:
+            doc.delete_forward(ctrl)
+    elif a == DUI_KEY_ENTER:
+        doc.insert_text("\n", False)
+    elif a == DUI_KEY_TAB:
+        doc.indent(shift)
+    elif ctrl and a == 88:
+        if doc.has_selection():
+            t3 = doc.selected_text()
+            ui.out.request_copy(t3)
+            doc.delete_selection()
+    elif ctrl and a == 86:
+        ui.out.request_paste()
+    elif ctrl and a == 90:
+        if shift:
+            doc.redo()
+        else:
+            doc.undo()
+    elif ctrl and a == 89:
+        doc.redo()
+
+
+def _din_area_pointer(ui: Ui, wid: int, doc: DinTextDoc, v: DinAreaView, began: bool, pressed: bool):
+    """Click, drag, double and triple click inside the text area."""
+    px = ui.pointer_x
+    py = ui.pointer_y
+    if began:
+        px = ui.press_x
+        py = ui.press_y
+    lh = v.line_h
+    dy = py - v.ty
+    if pressed and not began:
+        auto = 0
+        if dy < 0:
+            auto = -1
+        if py >= v.ty + v.rows * lh:
+            auto = 1
+        if auto != 0:
+            _din_step_rows(doc, v, doc.top_line, doc.top_row, auto)
+            doc.top_line = doc.el
+            doc.top_row = doc.ec
+            ui.request_repaint(ui.style.anim_frame_ms)
+    rowi = dy // lh
+    if dy < 0:
+        rowi = 0
+    if rowi >= v.rows:
+        rowi = v.rows - 1
+    _din_step_rows(doc, v, doc.top_line, doc.top_row, rowi)
+    pl = doc.el
+    pr = doc.ec
+    relx = px - v.tx + doc.scroll_x
+    pc = _din_col_at(doc, v, pl, pr, relx)
+    shift = (ui.modifiers & DUI_MOD_SHIFT) != 0
+    if began:
+        clicks = 1
+        if ui.dbl_id == wid:
+            clicks = 2
+        else:
+            prev_n = ui.mem_get(wid, _DIN_MEM_CLICK_N, 0)
+            prev_t = ui.mem_get(wid, _DIN_MEM_CLICK_T, 0)
+            if prev_n == 2 and ui.time_ms - prev_t <= ui.style.double_click_ms:
+                clicks = 3
+        ui.mem_set(wid, _DIN_MEM_CLICK_N, clicks)
+        ui.mem_set(wid, _DIN_MEM_CLICK_T, ui.time_ms)
+        if clicks == 2 and not shift:
+            doc.select_word(pl, pc)
+        elif clicks == 3 and not shift:
+            doc.select_line(pl)
+        else:
+            doc.move_to(pl, pc, shift)
+    elif ui.dragging or ui.mem_get(wid, _DIN_MEM_CLICK_N, 1) == 1:
+        doc.move_to(pl, pc, True)
+    doc.pref_x = -1

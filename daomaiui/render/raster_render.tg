@@ -1,0 +1,116 @@
+# Rendering a draw list into a framebuffer, whole or by region.
+
+from daomaiui.core.types import UiDrawList, DUI_CMD_STRIDE, DUI_CMD_CLIP, DUI_CMD_RECT, DUI_CMD_LINE, DUI_CMD_TEXT, DUI_TEXT_BOOST_COVERAGE, DUI_CMD_IMAGE, DUI_CMD_RRECT, DUI_CMD_PATH
+from daomaiui.core.types import DUI_CMD_BLEND_BEGIN, DUI_CMD_BLEND_END
+from daomaiui.render.images import UiImages
+from daomaiui.render.paint import DUI_CMD_XFORM
+from daomaiui.render.raster_constants import _DUI_NO_IMAGES
+from daomaiui.render.raster_bounds import dui_cmd_bounds, dui_xform_bounds
+from daomaiui.render.raster_box import DuiBox
+from daomaiui.render.raster_framebuffer import UiFramebuffer
+
+
+def dui_render(fb: UiFramebuffer, draw: UiDrawList):
+    """Paint every command of `draw` into `fb`, in order. IMAGE commands
+    need a registry (`dui_render_images`); here they are counted in
+    `fb.skipped`."""
+    _dui_render_cmds(fb, draw, _DUI_NO_IMAGES, False, False)
+
+
+def dui_render_images(fb: UiFramebuffer, draw: UiDrawList, images: UiImages):
+    """[ONO-0407] `dui_render` with the images of `images`."""
+    _dui_render_cmds(fb, draw, images, True, False)
+
+
+def dui_render_region(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int):
+    """[ONO-0407] Repaint only the pixels of the rectangle (x, y, w, h):
+    every clip is intersected with it and commands whose painted bounds
+    (`dui_cmd_bounds`) miss it are not even started. Inside the rectangle
+    the pixels are exactly those of a full render, provided the frame's
+    first command fills the surface opaquely (it does: the window
+    background), because every pixel there is then rebuilt from scratch."""
+    fb.rx0 = x
+    fb.ry0 = y
+    fb.rx1 = x + w
+    fb.ry1 = y + h
+    _dui_render_cmds(fb, draw, images, True, True)
+    fb.rx0 = 0
+    fb.ry0 = 0
+    fb.rx1 = 1073741824
+    fb.ry1 = 1073741824
+    fb.set_clip(0, 0, fb.w, fb.h)
+
+
+# --- end ONO-0444 ---
+
+
+def _dui_render_cmds(fb: UiFramebuffer, draw: UiDrawList, images: UiImages, with_images: bool, cull: bool):
+    fb.set_clip(0, 0, fb.w, fb.h)
+    fb.set_xform(draw, 0, 0, 0, 0, 0)        # (ONO-0444: every list starts untransformed)
+    n = len(draw.cmds)
+    bx = DuiBox()
+    i = 0
+    while i < n:
+        kind = draw.cmds[i]
+        x = draw.cmds[i + 1]
+        y = draw.cmds[i + 2]
+        w = draw.cmds[i + 3]
+        h = draw.cmds[i + 4]
+        color = draw.cmds[i + 5]
+        p1 = draw.cmds[i + 6]
+        p2 = draw.cmds[i + 7]
+        if kind == DUI_CMD_BLEND_BEGIN:
+            fb._blend_begin(x, y, w, h, p1, p2)
+            i += DUI_CMD_STRIDE
+            continue
+        if kind == DUI_CMD_BLEND_END:
+            fb._blend_end()
+            i += DUI_CMD_STRIDE
+            continue
+        go = True
+        if cull and kind != DUI_CMD_CLIP and kind != DUI_CMD_XFORM:
+            if fb.cx1 <= fb.cx0 or fb.cy1 <= fb.cy0:
+                go = False
+            else:
+                dui_cmd_bounds(draw, i, bx)
+                if fb.xf_on:             # (ONO-0444)
+                    dui_xform_bounds(draw, fb.xf_at, bx)
+                if bx.x0 >= fb.cx1 or bx.y0 >= fb.cy1 or bx.x1 <= fb.cx0 or bx.y1 <= fb.cy0:
+                    go = False
+        if not go:
+            pass
+        # --- ONO-0444: the transform in force ---
+        elif kind == DUI_CMD_XFORM:
+            fb.set_xform(draw, p1, x, y, w, h)
+        elif fb.xf_on:
+            if kind == DUI_CMD_CLIP:
+                fb.xf_clip(x, y, w, h)
+            else:
+                fb.xf_cmd(draw, images, with_images, kind, x, y, w, h, color, p1, p2)
+        # --- end ONO-0444 ---
+        elif kind == DUI_CMD_CLIP:
+            fb.set_clip(x, y, w, h)
+        elif kind == DUI_CMD_RECT:
+            if p1 == 0 and p2 == 0:
+                fb.fill_rect(x, y, w, h, color)
+            elif p1 == 0:
+                fb.round_rect(x, y, w, h, color, 0, p2)
+            else:
+                fb.aa_round_rect(x, y, w, h, color, p1, p2)
+        elif kind == DUI_CMD_LINE:
+            fb.aa_line(x, y, w, h, color, p1)
+        elif kind == DUI_CMD_TEXT:
+            font = p2 & (DUI_TEXT_BOOST_COVERAGE - 1)
+            boost_coverage = (p2 & DUI_TEXT_BOOST_COVERAGE) != 0
+            fb.text(x, y, draw.strs[p1], color, font, boost_coverage)
+        elif kind >= DUI_CMD_RRECT and kind <= DUI_CMD_PATH:
+            fb.paint_cmd(draw, kind, x, y, w, h, color, p1, p2)
+        elif kind == DUI_CMD_IMAGE and with_images:
+            fb.image_cmd(draw, images, x, y, w, h, color, p1)
+        else:
+            fb.add_skipped()
+        i += DUI_CMD_STRIDE
+    while len(fb.blend_stack) > 0:
+        fb._blend_end()
+        fb.add_skipped()
+    fb.set_xform(draw, 0, 0, 0, 0, 0)        # (ONO-0444)

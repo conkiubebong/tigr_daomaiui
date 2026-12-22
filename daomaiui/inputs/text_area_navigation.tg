@@ -1,0 +1,220 @@
+# Wrapping, rows, columns and caret movement of a text area.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.text.labels import dui_text_advance, dui_text_fit, dui_text_index_at
+from daomaiui.text.edit_buffer import dui_te_next_word, dui_te_prev_word
+from daomaiui.inputs.text_area_document import DinTextDoc
+from daomaiui.inputs.text_area_options import DinAreaView
+
+
+def din_wrap_starts(s: str, font: int, w: int) -> list[int]:
+    """Start index of every row of line `s` wrapped to `w` pixels: after a
+    run of spaces when the row has one (the spaces stay at the end of the
+    row), else between code points. Always starts with 0."""
+    out: list[int] = [0]
+    n = len(s)
+    st = 0
+    going = n > 0 and w > 0
+    while going:
+        rest = s[st:]
+        k = dui_text_fit(rest, font, w)
+        if k >= n - st:
+            going = False
+        else:
+            if k < 1:
+                k = 1
+            j = st + k
+            if _din_cp(s, j) == 32:
+                while j < n and _din_cp(s, j) == 32:
+                    j += 1
+            else:
+                while j > st and _din_cp(s, j - 1) != 32:
+                    j -= 1
+                if j == st:
+                    j = st + k
+            if j >= n:
+                going = False
+            else:
+                out.append(j)
+                st = j
+    return out
+
+
+def _din_starts(doc: DinTextDoc, v: DinAreaView, l: int) -> list[int]:
+    doc.laid += 1
+    if not v.wrap:
+        one: list[int] = [0]
+        return one
+    s = doc.lines[l]
+    return din_wrap_starts(s, v.font, v.wrap_w)
+
+
+def _din_row_of(starts: list[int], c: int) -> int:
+    r = 0
+    n = len(starts)
+    while r + 1 < n and starts[r + 1] <= c:
+        r += 1
+    return r
+
+
+def _din_row_end(doc: DinTextDoc, starts: list[int], l: int, r: int) -> int:
+    if r + 1 < len(starts):
+        return starts[r + 1]
+    return len(doc.lines[l])
+
+
+def _din_caret_x(doc: DinTextDoc, v: DinAreaView, l: int, c: int) -> int:
+    """x of caret (l, c) relative to the text's left edge."""
+    st = _din_starts(doc, v, l)
+    r = _din_row_of(st, c)
+    s = doc.lines[l]
+    seg = s[st[r]:c]
+    return dui_text_advance(seg, v.font)
+
+
+def _din_col_at(doc: DinTextDoc, v: DinAreaView, l: int, r: int, x: int) -> int:
+    """Column of the caret stop nearest to x in row r of line l."""
+    st = _din_starts(doc, v, l)
+    rr = r
+    if rr >= len(st):
+        rr = len(st) - 1
+    a = st[rr]
+    b = _din_row_end(doc, st, l, rr)
+    s = doc.lines[l]
+    seg = s[a:b]
+    i = dui_text_index_at(seg, v.font, x)
+    c = a + i
+    if rr + 1 < len(st) and c >= b:
+        c = b - 1
+    return c
+
+
+def _din_step_rows(doc: DinTextDoc, v: DinAreaView, l0: int, r0: int, k: int):
+    """Move the visual position (l0, r0) by k rows; result in doc.el
+    (line) and doc.ec (row). Stops at the first / last row of the text."""
+    l = l0
+    r = r0
+    n = len(doc.lines)
+    st = _din_starts(doc, v, l)
+    nrows = len(st)
+    if r >= nrows:
+        r = nrows - 1
+    kk = k
+    while kk > 0:
+        if r + 1 < nrows:
+            r += 1
+        elif l + 1 < n:
+            l += 1
+            r = 0
+            st2 = _din_starts(doc, v, l)
+            nrows = len(st2)
+        else:
+            kk = 1
+        kk -= 1
+    while kk < 0:
+        if r > 0:
+            r -= 1
+        elif l > 0:
+            l -= 1
+            st3 = _din_starts(doc, v, l)
+            nrows = len(st3)
+            r = nrows - 1
+        else:
+            kk = -1
+        kk += 1
+    doc.el = l
+    doc.ec = r
+
+
+def _din_vmove(doc: DinTextDoc, v: DinAreaView, delta: int, extend: bool):
+    """Caret up (delta < 0) or down by |delta| visual rows at the
+    remembered x; past the first / last row it goes to the start / end."""
+    if doc.pref_x < 0:
+        doc.pref_x = _din_caret_x(doc, v, doc.cl, doc.cc)
+    keep = doc.pref_x
+    st = _din_starts(doc, v, doc.cl)
+    r0 = _din_row_of(st, doc.cc)
+    _din_step_rows(doc, v, doc.cl, r0, delta)
+    l = doc.el
+    r = doc.ec
+    if l == doc.cl and r == r0:
+        n = len(doc.lines)
+        if delta > 0:
+            doc.move_to(n - 1, len(doc.lines[n - 1]), extend)
+        else:
+            doc.move_to(0, 0, extend)
+        doc.pref_x = keep
+        return
+    c = _din_col_at(doc, v, l, r, keep)
+    doc.move_to(l, c, extend)
+    doc.pref_x = keep
+
+
+def _din_hmove(doc: DinTextDoc, right: bool, word: bool, extend: bool):
+    l = doc.cl
+    c = doc.cc
+    doc.pref_x = -1
+    if doc.has_selection() and not extend and not word:
+        if right:
+            doc.move_to(doc.sel_l1(), doc.sel_c1(), False)
+        else:
+            doc.move_to(doc.sel_l0(), doc.sel_c0(), False)
+        return
+    s = doc.lines[l]
+    if right:
+        if c < len(s):
+            c = c + 1
+            if word:
+                c = dui_te_next_word(s, doc.cc)
+        elif l + 1 < len(doc.lines):
+            l += 1
+            c = 0
+    else:
+        if c > 0:
+            c = c - 1
+            if word:
+                c = dui_te_prev_word(s, doc.cc)
+        elif l > 0:
+            l -= 1
+            c = len(doc.lines[l])
+    doc.move_to(l, c, extend)
+
+
+def _din_keep_caret_visible(doc: DinTextDoc, v: DinAreaView):
+    """Scroll so that the caret's row is inside the view (vertical) and
+    its x inside the text width (horizontal, without wrap). Costs the rows
+    of one view at most, whatever the document size."""
+    st = _din_starts(doc, v, doc.cl)
+    cr = _din_row_of(st, doc.cc)
+    above = doc.cl < doc.top_line or (doc.cl == doc.top_line and cr < doc.top_row)
+    if above:
+        doc.top_line = doc.cl
+        doc.top_row = cr
+    else:
+        below = doc.cl - doc.top_line >= v.rows
+        if not below:
+            cnt = 0
+            l = doc.top_line
+            r = doc.top_row
+            while l < doc.cl:
+                stl = _din_starts(doc, v, l)
+                cnt += len(stl) - r
+                r = 0
+                l += 1
+            cnt += cr - r
+            below = cnt >= v.rows
+        if below:
+            _din_step_rows(doc, v, doc.cl, cr, 1 - v.rows)
+            doc.top_line = doc.el
+            doc.top_row = doc.ec
+    if not v.wrap:
+        x = _din_caret_x(doc, v, doc.cl, doc.cc)
+        s = doc.scroll_x
+        margin = v.view_w // 8
+        if x - s > v.view_w - 2:
+            s = x - v.view_w + margin
+        if x - s < 0:
+            s = x - margin
+        if s < 0:
+            s = 0
+        doc.scroll_x = s

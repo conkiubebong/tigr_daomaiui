@@ -1,0 +1,343 @@
+# din_text_area: painting and driving a multi-line text area.
+
+from daomaiui.inputs._shared.caret_on import _din_caret_on
+from daomaiui.inputs._shared.part_color import _din_part_color
+from daomaiui.inputs._shared.restore_last import _din_restore_last
+from daomaiui.inputs._shared.sbegin import _din_sbegin
+from daomaiui.inputs._shared.sbox import _din_sbox
+from daomaiui.inputs._shared.send import _din_send
+from daomaiui.inputs._shared.sfont import _din_sfont
+from daomaiui.inputs._shared.sh import _din_sh
+from daomaiui.inputs._shared.spad import _din_spad
+from daomaiui.inputs._shared.sstate import _din_sstate
+from daomaiui.inputs._shared.sw import _din_sw
+from daomaiui.inputs.line_edit import _DIN_MEM_VSTATE, _DIN_SLOT_CARET, _DIN_SLOT_HINT, _DIN_SLOT_PART, _DIN_SLOT_SEL
+from daomaiui.theme.style_sheet import DSS_HOVER, DSS_READONLY, dss_color, dss_rule_count
+from daomaiui.render.paint import DUI_STROKE_INSIDE, dui_color_mix
+from daomaiui.text.labels import dui_hash_str, dui_text_advance, dui_text_height, dui_text_line_height, dui_text_width
+from daomaiui.core.types import DUI_CURSOR_TEXT, DUI_KEY_ESCAPE
+from daomaiui.core.context import DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER, Ui
+from daomaiui.inputs.text_area_document import DinTextDoc
+from daomaiui.inputs.text_area_options import DinAreaOpts, DinAreaView
+from daomaiui.inputs.text_area_input import _din_area_key, _din_area_pointer
+from daomaiui.inputs.text_area_navigation import _din_starts, _din_row_of, _din_row_end, _din_step_rows, _din_keep_caret_visible
+
+
+def din_text_area(ui: Ui, label: str, doc: DinTextDoc, o: DinAreaOpts, cls: str = "") -> bool:
+    """A multi-line text editor over `doc` (see DinTextDoc for the storage
+    and its costs). Returns True on the frames the text changed (also
+    `o.changed`, `ui.last.changed`).
+
+    Mouse: click places the caret, drag selects (the view scrolls while the
+    pointer is held above or below it), double click selects a word, triple
+    click a line, Shift+click extends. Keys: arrows (Ctrl: by word),
+    Home/End (of the visual row; Ctrl: of the document), PageUp/PageDown,
+    Shift extends; Backspace/Delete (Ctrl: a word), Enter, Ctrl+A/C/X/V,
+    Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z; Tab indents when `o.tab_indent`, else
+    moves the focus; Escape leaves. The wheel scrolls; the bar at the right
+    can be dragged. `o.wrap` wraps at the view width, else the view
+    scrolls horizontally; the caret is kept visible after every key and
+    click. Set `o.pad_x_pt` and `o.pad_y_pt` to override the style's
+    text insets independently. Set `o.line_height_pt` for an explicit visual
+    row pitch, limited to the height of the text. `ui.last` is the whole area."""
+    wid = ui.make_id(label)
+    # --- ONO-0452: the sheet (type `text-area`) ---
+    vst = ui.mem_get(wid, _DIN_MEM_VSTATE, 0)
+    sty = _din_sbegin(ui, "text-area", cls, label, wid, vst)
+    psty = sty or dss_rule_count() > 0   # parts apply even when the widget's own box has no rule
+    saved_font = ui.font
+    tcol = ui.style.col_text
+    if sty:
+        tcol = dss_color(ui)
+        saved_font = _din_sfont(ui)
+    font = ui.font
+    th = dui_text_height(font)
+    lh = dui_text_line_height(font)
+    if lh < th + ui.px(2):
+        lh = th + ui.px(2)
+    if o.line_height_pt > 0:
+        lh = max(th, ui.px(o.line_height_pt))
+    w = ui.px(o.width_pt)
+    if o.width_pt <= 0:
+        w = ui.available_width()
+    if sty:
+        w = _din_sw(ui, w)
+    w = ui.take_width(w)
+    h = ui.px(o.height_pt)
+    if sty:
+        h = _din_sh(ui, h)
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    _din_sbox(ui, sty, x, y, w, h)
+    doc.max_lines = o.max_lines
+    doc.laid = 0
+    doc.begin_batch()
+    legacy_pad = ui.px(4)
+    if sty:
+        legacy_pad = _din_spad(ui, legacy_pad)
+    pad_x = legacy_pad
+    pad_y = legacy_pad
+    clip_x = 1
+    clip_y = 1
+    if o.pad_x_pt >= 0:
+        pad_x = ui.px(o.pad_x_pt)
+        clip_x = max(1, pad_x)
+    if o.pad_y_pt >= 0:
+        pad_y = ui.px(o.pad_y_pt)
+        clip_y = max(1, pad_y)
+    sbw = ui.px(ui.style.scrollbar_pt)
+    if sbw < ui.px(6):
+        sbw = ui.px(6)
+    n = len(doc.lines)
+    gut = 0
+    if o.line_numbers:
+        gut = dui_text_width(str(n), font) + 3 * pad_x
+    v = DinAreaView()
+    v.font = font
+    v.wrap = o.wrap
+    v.tx = x + gut + pad_x
+    v.ty = y + pad_y
+    v.line_h = lh
+    v.rows = (h - 2 * pad_y) // lh
+    if v.rows < 1:
+        v.rows = 1
+    v.view_w = w - gut - 2 * pad_x - sbw
+    v.wrap_w = v.view_w
+    o.view_rows = v.rows
+    if doc.top_line >= n:
+        doc.top_line = n - 1
+        doc.top_row = 0
+    if doc.cl >= n or doc.al >= n:
+        doc.move_to(n - 1, 0, False)
+    ui.interact(wid, x, y, w - sbw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "text_area")
+    if ui.inspect:
+        ui.inspect_str(wid, "value", doc.text())
+    hovered = ui.last.hovered
+    pressed = ui.last.pressed
+    focused = ui.last.focused
+    enabled = ui.last.enabled
+    began = ui.last.press_began
+    if hovered:
+        ui.set_cursor(DUI_CURSOR_TEXT)
+    if ui.last.gained_focus:
+        ui.edit_t0 = ui.time_ms
+    if focused and o.tab_indent and not o.read_only:
+        ui.keep_tab(wid)
+    if hovered:
+        wy = ui.take_wheel_y()
+        if wy != 0:
+            k = wy // lh
+            if k == 0 and wy > 0:
+                k = 1
+            if k == 0 and wy < 0:
+                k = -1
+            _din_step_rows(doc, v, doc.top_line, doc.top_row, k)
+            doc.top_line = doc.el
+            doc.top_row = doc.ec
+            ui.request_repaint(0)
+        if not o.wrap:
+            wx = ui.take_wheel_x()
+            if wx != 0:
+                doc.scroll_x = doc.scroll_x + wx
+                if doc.scroll_x < 0:
+                    doc.scroll_x = 0
+                ui.request_repaint(0)
+    by_input = False
+    tap = ui.press_started and ui.clicked_id == wid
+    if pressed or tap:
+        _din_area_pointer(ui, wid, doc, v, began, pressed)
+        by_input = True
+    if focused:
+        i = 0
+        nk = len(ui.key_ev)
+        while i < nk:
+            kind = ui.key_ev[i]
+            a = ui.key_ev[i + 1]
+            b = ui.key_ev[i + 2]
+            if kind == 1:
+                if a == DUI_KEY_ESCAPE:
+                    ui.focus_id = 0
+                    ui.request_repaint(0)
+                else:
+                    _din_area_key(doc, v, o, ui, a, b)
+            elif not o.read_only:
+                s = ui.key_strs[a]
+                one = len(s) == 1
+                doc.insert_text(s, one)
+            i += 3
+        if nk > 0:
+            by_input = True
+    if doc.moved or doc.changed:
+        ui.edit_t0 = ui.time_ms
+        if by_input:
+            _din_keep_caret_visible(doc, v)
+    n = len(doc.lines)
+    if doc.top_line >= n:
+        doc.top_line = n - 1
+        doc.top_row = 0
+    # the scroll bar (vertical, proportional to lines)
+    sx = x + w - sbw
+    sid = dui_hash_str(wid, "##vbar")
+    ui.interact(sid, sx, y, sbw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG, "scroll_bar")
+    if ui.last.pressed and n > 1:
+        rel = ui.pointer_y - y
+        tl = (rel * n) // h
+        if tl < 0:
+            tl = 0
+        if tl > n - 1:
+            tl = n - 1
+        if tl != doc.top_line:
+            doc.top_line = tl
+            doc.top_row = 0
+            ui.request_repaint(0)
+    bar_hot = ui.last.hovered or ui.last.pressed
+    # paint
+    r = ui.px(ui.style.radius_pt) * 256
+    bc = ui.style.col_border
+    if focused:
+        bc = ui.style.col_accent
+    elif hovered:
+        bc = ui.style.col_field_border_hover
+    fill = ui.style.col_field
+    if o.read_only:
+        fill = dui_color_mix(ui.style.col_field, ui.style.col_window, 128)
+    gfill = dui_color_mix(fill, ui.style.col_window, 96)
+    sel_col = ui.style.col_select
+    caret_col = ui.style.col_accent
+    hint_col = ui.style.col_text_dim
+    if ui.style.kit_look:
+        hint_col = ui.style.col_hint
+    gnum_col = ui.style.col_text_dim
+    thumb_col = dui_color_mix(ui.style.col_border, ui.style.col_text_dim, 128)
+    thumb_hot = ui.style.col_text_dim
+    if psty:
+        # --- ONO-0452: parts ---
+        nb = 0
+        if o.read_only:
+            nb = DSS_READONLY
+        if nb != vst:
+            ui.mem_set(wid, _DIN_MEM_VSTATE, nb)
+            ui.request_repaint(0)
+        pst = _din_sstate(ui, wid, nb)
+        if focused:
+            sel_col = _din_part_color(ui, "text-area::selection", cls, label, wid, _DIN_SLOT_SEL, pst, True, sel_col)
+            caret_col = _din_part_color(ui, "text-area::caret", cls, label, wid, _DIN_SLOT_CARET, pst, True, caret_col)
+        if gut > 0:
+            gfill = _din_part_color(ui, "text-area::gutter", cls, label, wid, _DIN_SLOT_PART, pst, True, gfill)
+            gnum_col = _din_part_color(ui, "text-area::gutter", cls, label, wid, _DIN_SLOT_PART, pst, False, gnum_col)
+        hint_col = _din_part_color(ui, "text-area::placeholder", cls, label, wid, _DIN_SLOT_HINT, pst, False, hint_col)
+        thumb_col = _din_part_color(ui, "text-area::scroll-thumb", cls, label, wid, _DIN_SLOT_PART + 1, pst, True, thumb_col)
+        thumb_hot = _din_part_color(ui, "text-area::scroll-thumb", cls, label, wid, _DIN_SLOT_PART + 1, pst | DSS_HOVER, True, thumb_hot)
+    if not sty:
+        ui.paint_rrect(x * 256, y * 256, w * 256, h * 256, r, fill)
+    if gut > 0:
+        ui.paint_rrect4(x * 256, y * 256, gut * 256, h * 256, r, 0, 0, r, gfill)
+    ui.push_clip(x + gut + clip_x, y + clip_y, max(0, w - sbw - gut - 2 * clip_x), max(0, h - 2 * clip_y))
+    sel = doc.has_selection()
+    sl0 = doc.sel_l0()
+    sc0 = doc.sel_c0()
+    sl1 = doc.sel_l1()
+    sc1 = doc.sel_c1()
+    cw = ui.px(1)
+    if cw < 1:
+        cw = 1
+    caret_on = False
+    if focused and not o.read_only:
+        caret_on = _din_caret_on(ui)
+    dim = gnum_col
+    empty = n == 1 and len(doc.lines[0]) == 0
+    if empty and o.placeholder != "" and not focused:
+        ui.paint_text(v.tx, v.ty + (lh - th) // 2, o.placeholder, font, hint_col)
+    num_l: list[int] = []
+    num_y: list[int] = []
+    l = doc.top_line
+    rr = doc.top_row
+    row_y = v.ty
+    shown = 0
+    cut = False
+    space_w = dui_text_advance(" ", font)
+    while shown < v.rows and l < n:
+        st = _din_starts(doc, v, l)
+        s = doc.lines[l]
+        nrow = len(st)
+        while rr < nrow and shown < v.rows:
+            a0 = st[rr]
+            a1 = _din_row_end(doc, st, l, rr)
+            seg = s[a0:a1]
+            ty2 = row_y + (lh - th) // 2
+            base_x = v.tx - doc.scroll_x
+            if rr == 0:
+                num_l.append(l)
+                num_y.append(ty2)
+            if sel:
+                in0 = l > sl0 or (l == sl0 and a1 >= sc0)
+                in1 = l < sl1 or (l == sl1 and a0 <= sc1)
+                if in0 and in1:
+                    s0 = a0
+                    if l == sl0 and sc0 > a0:
+                        s0 = sc0
+                    s1 = a1
+                    if l == sl1 and sc1 < a1:
+                        s1 = sc1
+                    x0 = dui_text_advance(s[a0:s0], font)
+                    x1 = dui_text_advance(s[a0:s1], font)
+                    if l < sl1 and rr == nrow - 1:
+                        x1 = x1 + space_w
+                    if x1 > x0:
+                        ui.paint_rrect((base_x + x0) * 256, row_y * 256, (x1 - x0) * 256, lh * 256, 0, sel_col)
+            if seg != "":
+                ui.paint_text(base_x, ty2, seg, font, tcol)
+            if focused and l == doc.cl:
+                cr = _din_row_of(st, doc.cc)
+                if cr == rr:
+                    cx = base_x + dui_text_advance(s[a0:doc.cc], font)
+                    if caret_on:
+                        ui.paint_rrect(cx * 256, row_y * 256, cw * 256, lh * 256, 0, caret_col)
+                    ui.out.set_ime(cx, row_y, cw, lh)
+            if not v.wrap:
+                rw2 = dui_text_advance(seg, font)
+                if rw2 > doc.max_w:
+                    doc.max_w = rw2
+            row_y += lh
+            shown += 1
+            rr += 1
+        if rr < nrow:
+            cut = True
+        rr = 0
+        l += 1
+    ui.pop_clip()
+    if gut > 0:
+        k3 = 0
+        while k3 < len(num_l):
+            ln = num_l[k3]
+            num = str(ln + 1)
+            nw = dui_text_width(num, font)
+            ncol = dim
+            if ln == doc.cl and focused:
+                ncol = tcol
+            ui.paint_text(x + gut - pad_x - nw, num_y[k3], num, font, ncol)
+            k3 += 1
+    # no bar when the whole document is on view
+    all_fit = (not cut) and l >= n and doc.top_line == 0 and doc.top_row == 0
+    if n > 1 and not all_fit:
+        tlen = (h * v.rows) // (n + v.rows - 1)
+        if tlen < ui.px(16):
+            tlen = ui.px(16)
+        if tlen > h:
+            tlen = h
+        tpos = y + ((h - tlen) * doc.top_line) // (n - 1)
+        tcol2 = thumb_col
+        if bar_hot:
+            tcol2 = thumb_hot
+        rb = (sbw * 256) // 3
+        ui.paint_rrect((sx + sbw // 4) * 256, tpos * 256, (sbw - sbw // 2) * 256, tlen * 256, rb, tcol2)
+    if not sty:
+        ui.paint_stroke(x * 256, y * 256, w * 256, h * 256, r, 256, DUI_STROKE_INSIDE, bc)
+    _din_restore_last(ui, wid, x, y, w, h, hovered, pressed, False, focused, enabled)
+    _din_send(ui, sty)
+    ui.font = saved_font
+    o.changed = doc.changed
+    o.focused = focused
+    ui.last.set_changed(doc.changed)
+    return doc.changed

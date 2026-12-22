@@ -1,0 +1,6 @@
+# Constants of the software rasterizer.
+
+from daomaiui.render.images import UiImages
+
+
+_DUI_NO_IMAGES = UiImages()

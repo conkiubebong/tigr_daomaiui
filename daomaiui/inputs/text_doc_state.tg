@@ -1,0 +1,79 @@
+# DinTextDocState: the fields of the text buffer and its constructor.
+
+
+class DinTextDocState:
+    """The text of one `din_text_area` and its editing state (caret,
+    selection, scroll position, undo history). The application keeps one
+    per text area and reads or replaces the text with `text()` /
+    `set_text()`."""
+
+    lines: list[str]
+    cl: int                  # caret: line, column (code points)
+    cc: int
+    al: int                  # anchor (other end of the selection)
+    ac: int
+    pref_x: int              # remembered x for Up/Down, pixels (-1: none)
+    top_line: int            # first visible row: line ...
+    top_row: int             # ... and wrapped row inside it
+    scroll_x: int            # horizontal scroll without wrap, pixels
+    max_w: int               # widest line seen so far, pixels
+    version: int             # bumped by every change of the text
+    laid: int                # lines wrapped / measured during the last frame
+    max_lines: int           # 0 = no limit (set by the widget from its options)
+    changed: bool            # the text changed since `begin_batch`
+    moved: bool              # the caret or the selection moved since `begin_batch`
+    el: int                  # end position of the last raw insert / row step
+    ec: int
+    u_kind: list[int]        # undo records: 1 insert, 2 delete ...
+    u_l: list[int]           # ... at (line, column) ...
+    u_c: list[int]
+    u_text: list[str]        # ... of this text
+    u_grp: list[int]         # records of one group are undone together
+    u_bl: list[int]          # caret before the record
+    u_bc: list[int]
+    r_kind: list[int]        # redo records, same fields
+    r_l: list[int]
+    r_c: list[int]
+    r_text: list[str]
+    r_grp: list[int]
+    r_bl: list[int]
+    r_bc: list[int]
+    group: int
+    typing: bool             # the open group is a run of typing (merged)
+
+    def __init__(self):
+        self.lines = [""]
+        self.cl = 0
+        self.cc = 0
+        self.al = 0
+        self.ac = 0
+        self.pref_x = -1
+        self.top_line = 0
+        self.top_row = 0
+        self.scroll_x = 0
+        self.max_w = 0
+        self.version = 0
+        self.laid = 0
+        self.max_lines = 0
+        self.changed = False
+        self.moved = False
+        self.el = 0
+        self.ec = 0
+        self.u_kind = []
+        self.u_l = []
+        self.u_c = []
+        self.u_text = []
+        self.u_grp = []
+        self.u_bl = []
+        self.u_bc = []
+        self.r_kind = []
+        self.r_l = []
+        self.r_c = []
+        self.r_text = []
+        self.r_grp = []
+        self.r_bl = []
+        self.r_bc = []
+        self.group = 0
+        self.typing = False
+
+    # ------------------------------------------------------------ access ---

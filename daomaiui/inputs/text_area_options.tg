@@ -1,0 +1,57 @@
+# DinAreaOpts and DinAreaView: options and the per-frame view of a text area.
+
+class DinAreaOpts:
+    """Options of `din_text_area` and its per-frame results."""
+
+    wrap: bool               # wrap long lines at the view width (else scroll horizontally)
+    width_pt: int            # 0 = the width left in the layout
+    height_pt: int
+    line_height_pt: int      # 0 = font-derived pitch
+    pad_x_pt: int            # -1 = style/default padding; nonnegative = horizontal inset
+    pad_y_pt: int            # -1 = style/default padding; nonnegative = vertical inset
+    line_numbers: bool       # a gutter with line numbers
+    read_only: bool
+    tab_indent: bool         # Tab / Shift+Tab indent (Ctrl+Tab still moves the focus); else Tab moves the focus
+    max_lines: int           # 0 = no limit; line breaks beyond it become spaces (typed or pasted)
+    placeholder: str
+    changed: bool            # out
+    focused: bool            # out
+    view_rows: int           # out: rows that fit in the view
+
+    def __init__(self):
+        self.wrap = True
+        self.width_pt = 0
+        self.height_pt = 160
+        self.line_height_pt = 0
+        self.pad_x_pt = -1
+        self.pad_y_pt = -1
+        self.line_numbers = False
+        self.read_only = False
+        self.tab_indent = False
+        self.max_lines = 0
+        self.placeholder = ""
+        self.changed = False
+        self.focused = False
+        self.view_rows = 0
+
+
+class DinAreaView:
+    """Geometry of one text area for one frame (pixels)."""
+    font: int
+    wrap: bool
+    wrap_w: int
+    tx: int                  # left of the text (after the gutter)
+    ty: int                  # top of the first row
+    line_h: int
+    rows: int                # rows that fit
+    view_w: int
+
+    def __init__(self):
+        self.font = 0
+        self.wrap = True
+        self.wrap_w = 0
+        self.tx = 0
+        self.ty = 0
+        self.line_h = 1
+        self.rows = 1
+        self.view_w = 0

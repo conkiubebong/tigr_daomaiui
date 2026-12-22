@@ -1,0 +1,332 @@
+# DinDocEdit: inserting, deleting, indenting and undo/redo.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.text.edit_buffer import dui_te_next_word, dui_te_prev_word
+from daomaiui.inputs.text_doc_selection import DinDocSelection
+
+
+class DinDocEdit(DinDocSelection):
+    def _ins_raw(self, l: int, c: int, t: str):
+        """Insert `t` (may contain line breaks) at (l, c); end in el, ec."""
+        line = self.lines[l]
+        head = line[0:c]
+        tail = line[c:]
+        if t.find("\n") < 0:
+            self.lines[l] = head + t + tail
+            self.el = l
+            self.ec = c + len(t)
+        else:
+            parts: list[str] = []
+            cur = ""
+            for ch in t:
+                if ord(ch) == 10:
+                    parts.append(cur)
+                    cur = ""
+                else:
+                    cur = cur + ch
+            parts.append(cur)
+            k = len(parts)
+            nl: list[str] = []
+            i = 0
+            while i < l:
+                nl.append(self.lines[i])
+                i += 1
+            nl.append(head + parts[0])
+            j = 1
+            while j < k - 1:
+                nl.append(parts[j])
+                j += 1
+            last = parts[k - 1]
+            nl.append(last + tail)
+            i = l + 1
+            n = len(self.lines)
+            while i < n:
+                nl.append(self.lines[i])
+                i += 1
+            self.lines = nl
+            self.el = l + k - 1
+            self.ec = len(last)
+        self.version += 1
+        self.changed = True
+
+    def _del_raw(self, l0: int, c0: int, l1: int, c1: int) -> str:
+        """Remove [(l0, c0), (l1, c1)); returns the removed text."""
+        removed = self.range_text(l0, c0, l1, c1)
+        if l0 == l1:
+            line = self.lines[l0]
+            self.lines[l0] = line[0:c0] + line[c1:]
+        else:
+            first = self.lines[l0]
+            last = self.lines[l1]
+            joined = first[0:c0] + last[c1:]
+            nl: list[str] = []
+            i = 0
+            while i < l0:
+                nl.append(self.lines[i])
+                i += 1
+            nl.append(joined)
+            i = l1 + 1
+            n = len(self.lines)
+            while i < n:
+                nl.append(self.lines[i])
+                i += 1
+            self.lines = nl
+        self.version += 1
+        self.changed = True
+        return removed
+
+    def _record(self, kind: int, l: int, c: int, t: str, bl: int, bc: int):
+        self.u_kind.append(kind)
+        self.u_l.append(l)
+        self.u_c.append(c)
+        self.u_text.append(t)
+        self.u_grp.append(self.group)
+        self.u_bl.append(bl)
+        self.u_bc.append(bc)
+
+    # ------------------------------------------------------ user editing ---
+
+    def insert_text(self, s: str, typing: bool):
+        """Insert `s` at the caret, replacing the selection; one undo step
+        (consecutive typing merges into one). Tabs become four spaces,
+        other control characters are dropped."""
+        t = ""
+        for ch in s:
+            cp = ord(ch)
+            if cp == 9:
+                t = t + "    "
+            elif cp == 10 or (cp >= 32 and cp != 127):
+                t = t + ch
+        bl = self.cl
+        bc = self.cc
+        had_sel = self.has_selection()
+        removed_breaks = 0
+        if had_sel:
+            removed_breaks = self.sel_l1() - self.sel_l0()
+        t = self._limit_lines(t, removed_breaks)
+        if len(t) == 0 and not had_sel:
+            return
+        n = len(self.u_kind)
+        merge = typing and (not had_sel) and self.typing and n > 0
+        if merge:
+            merge = self.u_kind[n - 1] == 1
+        if merge:
+            lt = self.u_text[n - 1]
+            self._end_of(self.u_l[n - 1], self.u_c[n - 1], lt)
+            merge = self.el == self.cl and self.ec == self.cc and t.find("\n") < 0
+        self._clear_redo()
+        if not merge:
+            self.group += 1
+        if had_sel:
+            l0 = self.sel_l0()
+            c0 = self.sel_c0()
+            l1 = self.sel_l1()
+            c1 = self.sel_c1()
+            gone = self._del_raw(l0, c0, l1, c1)
+            self._record(2, l0, c0, gone, bl, bc)
+            self.cl = l0
+            self.cc = c0
+        il = self.cl
+        ic = self.cc
+        if len(t) > 0:
+            self._ins_raw(il, ic, t)
+            if merge:
+                k = len(self.u_text) - 1
+                self.u_text[k] = self.u_text[k] + t
+            else:
+                self._record(1, il, ic, t, bl, bc)
+            self.cl = self.el
+            self.cc = self.ec
+        self.al = self.cl
+        self.ac = self.cc
+        self.typing = typing and t.find("\n") < 0
+        self.moved = True
+        self.pref_x = -1
+
+    def delete_selection(self) -> bool:
+        if not self.has_selection():
+            return False
+        bl = self.cl
+        bc = self.cc
+        l0 = self.sel_l0()
+        c0 = self.sel_c0()
+        l1 = self.sel_l1()
+        c1 = self.sel_c1()
+        self._clear_redo()
+        self.group += 1
+        gone = self._del_raw(l0, c0, l1, c1)
+        self._record(2, l0, c0, gone, bl, bc)
+        self.cl = l0
+        self.cc = c0
+        self.al = l0
+        self.ac = c0
+        self.typing = False
+        self.moved = True
+        self.pref_x = -1
+        return True
+
+    def _delete_span(self, l0: int, c0: int, l1: int, c1: int):
+        self.al = l0
+        self.ac = c0
+        self.cl = l1
+        self.cc = c1
+        self.delete_selection()
+
+    def backspace(self, word: bool):
+        if self.delete_selection():
+            return
+        if self.cc > 0:
+            a = self.cc - 1
+            if word:
+                a = dui_te_prev_word(self.lines[self.cl], self.cc)
+            self._delete_span(self.cl, a, self.cl, self.cc)
+        elif self.cl > 0:
+            pl = self.cl - 1
+            self._delete_span(pl, len(self.lines[pl]), self.cl, 0)
+
+    def delete_forward(self, word: bool):
+        if self.delete_selection():
+            return
+        ln = len(self.lines[self.cl])
+        if self.cc < ln:
+            b = self.cc + 1
+            if word:
+                b = dui_te_next_word(self.lines[self.cl], self.cc)
+            self._delete_span(self.cl, self.cc, self.cl, b)
+        elif self.cl + 1 < len(self.lines):
+            self._delete_span(self.cl, self.cc, self.cl + 1, 0)
+
+    def indent(self, back: bool):
+        """Tab / Shift+Tab: without a selection Tab inserts spaces to the
+        next multiple of four; Shift+Tab, or Tab with a selection,
+        (un)indents every line touched by four spaces. One undo step."""
+        if (not self.has_selection()) and not back:
+            k = 4 - self.cc % 4
+            sp = ""
+            while k > 0:
+                sp = sp + " "
+                k -= 1
+            self.insert_text(sp, False)
+            return
+        l0 = self.sel_l0()
+        l1 = self.sel_l1()
+        if l1 > l0 and self.sel_c1() == 0:
+            l1 -= 1
+        bl = self.cl
+        bc = self.cc
+        self._clear_redo()
+        self.group += 1
+        i = l0
+        while i <= l1:
+            if back:
+                s = self.lines[i]
+                k2 = 0
+                while k2 < 4 and k2 < len(s) and _din_cp(s, k2) == 32:
+                    k2 += 1
+                if k2 > 0:
+                    gone = self._del_raw(i, 0, i, k2)
+                    self._record(2, i, 0, gone, bl, bc)
+                    if self.cl == i:
+                        self.cc = self.cc - k2
+                        if self.cc < 0:
+                            self.cc = 0
+                    if self.al == i:
+                        self.ac = self.ac - k2
+                        if self.ac < 0:
+                            self.ac = 0
+            else:
+                self._ins_raw(i, 0, "    ")
+                self._record(1, i, 0, "    ", bl, bc)
+                if self.cl == i:
+                    self.cc += 4
+                if self.al == i:
+                    self.ac += 4
+            i += 1
+        self.typing = False
+        self.moved = True
+
+    def undo(self):
+        n = len(self.u_kind)
+        if n == 0:
+            return
+        g = self.u_grp[n - 1]
+        bl = self.cl
+        bc = self.cc
+        going = True
+        while going:
+            k = self.u_kind.pop()
+            l = self.u_l.pop()
+            c = self.u_c.pop()
+            t = self.u_text.pop()
+            self.u_grp.pop()
+            bl = self.u_bl.pop()
+            bc = self.u_bc.pop()
+            if k == 1:
+                self._end_of(l, c, t)
+                e1 = self.el
+                e2 = self.ec
+                self._del_raw(l, c, e1, e2)
+            else:
+                self._ins_raw(l, c, t)
+            self.r_kind.append(k)
+            self.r_l.append(l)
+            self.r_c.append(c)
+            self.r_text.append(t)
+            self.r_grp.append(g)
+            self.r_bl.append(bl)
+            self.r_bc.append(bc)
+            m = len(self.u_grp)
+            going = m > 0
+            if going:
+                going = self.u_grp[m - 1] == g
+        self.move_to(bl, bc, False)
+        self.typing = False
+        self.moved = True
+
+    def redo(self):
+        n = len(self.r_kind)
+        if n == 0:
+            return
+        g = self.r_grp[n - 1]
+        el = self.cl
+        ec = self.cc
+        going = True
+        while going:
+            k = self.r_kind.pop()
+            l = self.r_l.pop()
+            c = self.r_c.pop()
+            t = self.r_text.pop()
+            self.r_grp.pop()
+            bl = self.r_bl.pop()
+            bc = self.r_bc.pop()
+            if k == 1:
+                self._ins_raw(l, c, t)
+                el = self.el
+                ec = self.ec
+            else:
+                self._end_of(l, c, t)
+                e1 = self.el
+                e2 = self.ec
+                self._del_raw(l, c, e1, e2)
+                el = l
+                ec = c
+            self.u_kind.append(k)
+            self.u_l.append(l)
+            self.u_c.append(c)
+            self.u_text.append(t)
+            self.u_grp.append(g)
+            self.u_bl.append(bl)
+            self.u_bc.append(bc)
+            m = len(self.r_grp)
+            going = m > 0
+            if going:
+                going = self.r_grp[m - 1] == g
+        self.move_to(el, ec, False)
+        self.typing = False
+        self.moved = True
+
+    def can_undo(self) -> bool:
+        return len(self.u_kind) > 0
+
+    def can_redo(self) -> bool:
+        return len(self.r_kind) > 0

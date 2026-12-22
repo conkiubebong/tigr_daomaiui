@@ -1,0 +1,110 @@
+# DinDocLines: reading and replacing lines, undo bookkeeping.
+
+from daomaiui.inputs.text_doc_state import DinTextDocState
+
+
+class DinDocLines(DinTextDocState):
+    def set_text(self, s: str):
+        """Replace the whole text (caret at the start, no undo history)."""
+        nl: list[str] = []
+        cur = ""
+        for ch in s:
+            cp = ord(ch)
+            if cp == 10:
+                nl.append(cur)
+                cur = ""
+            elif cp != 13:
+                cur = cur + ch
+        nl.append(cur)
+        self.lines = nl
+        self.cl = 0
+        self.cc = 0
+        self.al = 0
+        self.ac = 0
+        self.top_line = 0
+        self.top_row = 0
+        self.scroll_x = 0
+        self.max_w = 0
+        self.pref_x = -1
+        self._clear_undo()
+        self._clear_redo()
+        self.version += 1
+
+    def append_line(self, s: str):
+        """Add a line at the end (building a large document; no undo)."""
+        self.lines.append(s)
+        self.version += 1
+
+    def text(self) -> str:
+        out = ""
+        i = 0
+        n = len(self.lines)
+        while i < n:
+            if i > 0:
+                out = out + "\n"
+            out = out + self.lines[i]
+            i += 1
+        return out
+
+    def line_count(self) -> int:
+        return len(self.lines)
+
+    def line(self, i: int) -> str:
+        return self.lines[i]
+
+    def begin_batch(self):
+        self.changed = False
+        self.moved = False
+
+    def _clear_undo(self):
+        a: list[int] = []
+        self.u_kind = a
+        b: list[int] = []
+        self.u_l = b
+        c: list[int] = []
+        self.u_c = c
+        d: list[str] = []
+        self.u_text = d
+        e: list[int] = []
+        self.u_grp = e
+        f: list[int] = []
+        self.u_bl = f
+        g: list[int] = []
+        self.u_bc = g
+        self.typing = False
+
+    def _clear_redo(self):
+        a: list[int] = []
+        self.r_kind = a
+        b: list[int] = []
+        self.r_l = b
+        c: list[int] = []
+        self.r_c = c
+        d: list[str] = []
+        self.r_text = d
+        e: list[int] = []
+        self.r_grp = e
+        f: list[int] = []
+        self.r_bl = f
+        g: list[int] = []
+        self.r_bc = g
+
+    # --------------------------------------------------------- selection ---
+
+    def _limit_lines(self, t: str, removed_breaks: int) -> str:
+        """`t` with the line breaks that would pass `max_lines` turned
+        into spaces."""
+        if self.max_lines <= 0:
+            return t
+        room = self.max_lines - len(self.lines) + removed_breaks
+        out = ""
+        for ch in t:
+            if ord(ch) == 10:
+                if room > 0:
+                    out = out + ch
+                    room -= 1
+                else:
+                    out = out + " "
+            else:
+                out = out + ch
+        return out

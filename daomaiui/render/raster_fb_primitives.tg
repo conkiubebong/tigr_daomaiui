@@ -1,0 +1,284 @@
+# UiFbPrimitives: clip, blending, spans, rectangles and lines.
+
+from daomaiui.text.font_bitmap import dui_font5x7_columns
+from daomaiui.render.paint import dui_paint_target, dui_paint_clip, dui_paint_rrect, dui_paint_rrect_stroke, dui_paint_line, DUI_STROKE_INSIDE, DUI_CAP_ROUND
+from daomaiui.render.raster_bounds import _dui_corner_inset
+from daomaiui.render.raster_fb_state import UiFramebufferState
+
+
+class UiFbPrimitives(UiFramebufferState):
+    def resize(self, w: int, h: int):
+        """Allocate w x h pixels, all 0 (transparent black), and load the font."""
+        p: list[int] = []
+        n = w * h
+        i = 0
+        while i < n:
+            p.append(0)
+            i += 1
+        self.pix = p
+        self.blend_pixels.clear()
+        self.w = w
+        self.h = h
+        dui_paint_target(self.paint, w, h)
+        self.set_clip(0, 0, w, h)
+        if len(self.font) == 0:
+            cols = dui_font5x7_columns()
+            for c in cols:
+                self.font.append(c)
+
+    def add_skipped(self):
+        self.skipped += 1
+
+    def set_clip(self, x: int, y: int, w: int, h: int):
+        x0 = x
+        y0 = y
+        x1 = x + w
+        y1 = y + h
+        if x0 < self.rx0:
+            x0 = self.rx0
+        if y0 < self.ry0:
+            y0 = self.ry0
+        if x1 > self.rx1:
+            x1 = self.rx1
+        if y1 > self.ry1:
+            y1 = self.ry1
+        if x0 < 0:
+            x0 = 0
+        if y0 < 0:
+            y0 = 0
+        if x1 > self.w:
+            x1 = self.w
+        if y1 > self.h:
+            y1 = self.h
+        if x1 < x0:
+            x1 = x0
+        if y1 < y0:
+            y1 = y0
+        self.cx0 = x0
+        self.cy0 = y0
+        self.cx1 = x1
+        self.cy1 = y1
+        dui_paint_clip(self.paint, x0, y0, x1 - x0, y1 - y0)
+
+    def _blend_begin(self, x: int, y: int, w: int, h: int, opacity: int, solid: int):
+        x0 = max(self.cx0, x)
+        y0 = max(self.cy0, y)
+        x1 = max(x0, min(self.cx1, x + w))
+        y1 = max(y0, min(self.cy1, y + h))
+        if opacity == 255:
+            x1 = x0
+        start = self.blend_used
+        needed = start
+        if solid < 0:
+            needed += (x1 - x0) * (y1 - y0)
+        while len(self.blend_pixels) < needed:
+            self.blend_pixels.append(u32(0))
+        at = start
+        if needed > start:
+            for row in range(y0, y1):
+                src = row * self.w + x0
+                for col in range(x1 - x0):
+                    self.blend_pixels[at] = u32(self.pix[src + col])
+                    at += 1
+        self.blend_used = needed
+        self.blend_stack.append(x0)
+        self.blend_stack.append(y0)
+        self.blend_stack.append(x1)
+        self.blend_stack.append(y1)
+        self.blend_stack.append(opacity)
+        self.blend_stack.append(start)
+        self.blend_stack.append(solid)
+
+    def _blend_end(self):
+        if len(self.blend_stack) < 7:
+            self.add_skipped()
+            return
+        solid = self.blend_stack.pop()
+        start = self.blend_stack.pop()
+        opacity = self.blend_stack.pop()
+        y1 = self.blend_stack.pop()
+        x1 = self.blend_stack.pop()
+        y0 = self.blend_stack.pop()
+        x0 = self.blend_stack.pop()
+        self.blend_used = start
+        if x1 <= x0:
+            return
+        other = 255 - opacity
+        if solid >= 0:
+            # Reapply the uniform backdrop over the painted group in one clipped pass.
+            cx0 = self.cx0
+            cy0 = self.cy0
+            cw = self.cx1 - cx0
+            ch = self.cy1 - cy0
+            self.set_clip(x0, y0, x1 - x0, y1 - y0)
+            self.fill_rect(x0, y0, x1 - x0, y1 - y0, (other << 24) | (solid & 0xFFFFFF))
+            self.set_clip(cx0, cy0, cw, ch)
+            return
+        at = start
+        for row in range(y0, y1):
+            dst = row * self.w + x0
+            for col in range(x1 - x0):
+                backdrop = int(self.blend_pixels[at])
+                painted = self.pix[dst + col]
+                if opacity == 0:
+                    self.pix[dst + col] = backdrop
+                elif painted != backdrop:
+                    # Use the same packed 8-bit channel arithmetic as span.
+                    rb = (painted & 0xFF00FF) * opacity + (backdrop & 0xFF00FF) * other + 0x800080
+                    rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF
+                    g = (painted & 0xFF00) * opacity + (backdrop & 0xFF00) * other + 0x8000
+                    g = ((g + ((g >> 8) & 0xFF00)) >> 8) & 0xFF00
+                    self.pix[dst + col] = 0xFF000000 | rb | g
+                at += 1
+
+    def pixel(self, x: int, y: int) -> int:
+        return self.pix[y * self.w + x]
+
+    def span(self, y: int, x0: int, x1: int, color: int):
+        """Blend `color` over the pixels [x0, x1) of row y, clipped."""
+        if y < self.cy0 or y >= self.cy1:
+            return
+        if x0 < self.cx0:
+            x0 = self.cx0
+        if x1 > self.cx1:
+            x1 = self.cx1
+        if x1 <= x0:
+            return
+        a = (color >> 24) & 255
+        if a == 0:
+            return
+        i = y * self.w + x0
+        end = y * self.w + x1
+        if a == 255:
+            while i < end:
+                self.pix[i] = color
+                i += 1
+            return
+        # [ONO-0403] Red and blue blended together in two 16-bit lanes, green
+        # alone; (v + 128 + ((v + 128) >> 8)) >> 8 is (v + 127) // 255 exactly
+        # for v <= 255 * 255 (the same pixels as the per-channel division,
+        # about three times faster: a modal's scrim is a full-surface blend).
+        srb = (color & 0xFF00FF) * a + 0x800080
+        sgg = (color & 0xFF00) * a + 0x8000
+        na = 255 - a
+        while i < end:
+            d = self.pix[i]
+            rb = (d & 0xFF00FF) * na + srb
+            rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF
+            g = (d & 0xFF00) * na + sgg
+            g = ((g + ((g >> 8) & 0xFF00)) >> 8) & 0xFF00
+            self.pix[i] = 0xFF000000 | rb | g
+            i += 1
+
+    def fill_rect(self, x: int, y: int, w: int, h: int, color: int):
+        j = y
+        if j < self.cy0:
+            j = self.cy0
+        end = y + h
+        if end > self.cy1:
+            end = self.cy1
+        while j < end:
+            self.span(j, x, x + w, color)
+            j += 1
+
+    def round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int):
+        """Filled (stroke == 0) or outlined rounded rectangle. The outline is
+        `stroke` pixels wide and lies inside the rectangle."""
+        if w <= 0 or h <= 0:
+            return
+        r = radius
+        if 2 * r > w:
+            r = w // 2
+        if 2 * r > h:
+            r = h // 2
+        if r < 0:
+            r = 0
+        # Inner shape of an outline: inset by `stroke`, radius reduced.
+        t = stroke
+        ir = r - t
+        if ir < 0:
+            ir = 0
+        ix = x + t
+        iy = y + t
+        iw = w - 2 * t
+        ih = h - 2 * t
+        j = 0
+        while j < h:
+            ins = _dui_corner_inset(r, j, h)
+            if t == 0 or iw <= 0 or ih <= 0 or j < t or j >= h - t:
+                self.span(y + j, x + ins, x + w - ins, color)
+            else:
+                iins = _dui_corner_inset(ir, j - t, ih)
+                self.span(y + j, x + ins, ix + iins, color)
+                self.span(y + j, ix + iw - iins, x + w - ins, color)
+            j += 1
+
+    def line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int):
+        """Bresenham line stamped with a thickness x thickness square."""
+        t = thickness
+        if t < 1:
+            t = 1
+        o = t // 2
+        dx = x1 - x0
+        if dx < 0:
+            dx = 0 - dx
+        dy = y1 - y0
+        if dy < 0:
+            dy = 0 - dy
+        sx = 1
+        if x0 > x1:
+            sx = -1
+        sy = 1
+        if y0 > y1:
+            sy = -1
+        err = dx - dy
+        x = x0
+        y = y0
+        going = True
+        while going:
+            self.fill_rect(x - o, y - o, t, t, color)
+            if x == x1 and y == y1:
+                going = False
+            else:
+                e2 = 2 * err
+                if e2 > 0 - dy:
+                    err -= dy
+                    x += sx
+                if e2 < dx:
+                    err += dx
+                    y += sy
+
+    def aa_round_rect(self, x: int, y: int, w: int, h: int, color: int, radius: int, stroke: int):
+        """A rounded RECT command through the painter: anti-aliased corners,
+        hard straight edges (they are pixel-aligned). Same geometry as
+        `round_rect`: the outline lies inside the rectangle."""
+        if w <= 0 or h <= 0:
+            return
+        if stroke <= 0:
+            dui_paint_rrect(self.paint, self.pix, x * 256, y * 256, w * 256, h * 256, radius * 256, color)
+        else:
+            dui_paint_rrect_stroke(self.paint, self.pix, x * 256, y * 256, w * 256, h * 256, radius * 256, stroke * 256, DUI_STROKE_INSIDE, color)
+
+    def aa_line(self, x0: int, y0: int, x1: int, y1: int, color: int, thickness: int):
+        """A LINE command. Axis-aligned: the pixels `line` stamps, as one
+        rectangle. Otherwise an anti-aliased capsule through the centres of
+        the squares `line` would stamp, round caps."""
+        t = thickness
+        if t < 1:
+            t = 1
+        o = t // 2
+        if x0 == x1 or y0 == y1:
+            ax = x0
+            bx = x1
+            if bx < ax:
+                ax = x1
+                bx = x0
+            ay = y0
+            by = y1
+            if by < ay:
+                ay = y1
+                by = y0
+            self.fill_rect(ax - o, ay - o, bx - ax + t, by - ay + t, color)
+            return
+        c = t * 128 - o * 256
+        dui_paint_line(self.paint, self.pix, x0 * 256 + c, y0 * 256 + c, x1 * 256 + c, y1 * 256 + c, t * 256, DUI_CAP_ROUND, color)

@@ -1,0 +1,155 @@
+# Bounds of draw commands under transforms.
+
+from daomaiui.core.types import UiDrawList, DUI_CMD_CLIP, DUI_CMD_RECT, DUI_CMD_LINE, DUI_CMD_TEXT, DUI_CMD_IMAGE, DUI_CMD_RRECT, DUI_CMD_RRECT_STROKE, DUI_CMD_SHADOW, DUI_CMD_ELLIPSE, DUI_CMD_ARC, DUI_CMD_SWEEP, DUI_CMD_PATH
+from daomaiui.core.types import DUI_CMD_BLEND_BEGIN, DUI_CMD_BLEND_END
+from daomaiui.render.paint import DUI_CMD_XFORM
+from daomaiui.render.raster_box import DuiBox
+
+
+def _dui_corner_inset(r: int, j: int, h: int) -> int:
+    """How many pixels row j (0 = top) of an h-row shape with corner radius r
+    is inset from the left/right edge. Pixel centres are tested against the
+    corner circle (2x coordinates keep it in integers)."""
+    if r <= 0:
+        return 0
+    row = j
+    if j >= h - r:
+        row = h - 1 - j
+    if row >= r:
+        return 0
+    dy = 2 * (r - row) - 1
+    rr = 4 * r * r
+    ins = 0
+    while ins < r:
+        dx = 2 * (r - ins) - 1
+        if dx * dx + dy * dy <= rr:
+            return ins
+        ins += 1
+    return r
+
+
+def _dui_fx_lo(v: int) -> int:
+    return v >> 8
+
+
+def _dui_fx_hi(v: int) -> int:
+    return (v + 255) >> 8
+
+
+def dui_cmd_bounds(draw: UiDrawList, i: int, b: DuiBox):
+    """[ONO-0407] Pixels the command at offset `i` of `draw.cmds` may touch,
+    before clipping, into `b` (empty for CLIP). Generous where the exact
+    extent is costly to know (text: half a line on every side for glyph
+    overhang; shadows: twice the blur), never too small: the dirty-rectangle
+    repaint relies on it."""
+    kind = draw.cmds[i]
+    x = draw.cmds[i + 1]
+    y = draw.cmds[i + 2]
+    w = draw.cmds[i + 3]
+    h = draw.cmds[i + 4]
+    p1 = draw.cmds[i + 6]
+    if kind == DUI_CMD_CLIP or kind == DUI_CMD_XFORM:    # (ONO-0444: XFORM is state, like CLIP)
+        b.set(0, 0, 0, 0)
+    elif kind == DUI_CMD_RECT or kind == DUI_CMD_BLEND_BEGIN or kind == DUI_CMD_BLEND_END:
+        b.set(x, y, x + w, y + h)
+    elif kind == DUI_CMD_LINE:
+        t = p1
+        if t < 1:
+            t = 1
+        ax = x
+        bx = w
+        if bx < ax:
+            ax = w
+            bx = x
+        ay = y
+        by = h
+        if by < ay:
+            ay = h
+            by = y
+        b.set(ax - t - 1, ay - t - 1, bx + t + 2, by + t + 2)
+    elif kind == DUI_CMD_TEXT:
+        m = h // 2 + 2
+        b.set(x - m, y - m, x + w + m, y + h + m)
+    elif kind == DUI_CMD_IMAGE or kind == DUI_CMD_RRECT:
+        b.set(_dui_fx_lo(x), _dui_fx_lo(y), _dui_fx_hi(x + w), _dui_fx_hi(y + h))
+    elif kind == DUI_CMD_RRECT_STROKE:
+        g = 256
+        if p1 > 0 and p1 + 4 < len(draw.ext):
+            g = draw.ext[p1 + 4] + 256
+        b.set(_dui_fx_lo(x - g), _dui_fx_lo(y - g), _dui_fx_hi(x + w + g), _dui_fx_hi(y + h + g))
+    elif kind == DUI_CMD_SHADOW:
+        dx = 0
+        dy = 0
+        blur = 0
+        spread = 0
+        if p1 > 0 and p1 + 7 < len(draw.ext):
+            dx = draw.ext[p1 + 4]
+            dy = draw.ext[p1 + 5]
+            blur = draw.ext[p1 + 6]
+            spread = draw.ext[p1 + 7]
+        if spread < 0:
+            spread = 0
+        e = (((blur + 255) >> 8) * 2 + 4) * 256 + spread
+        b.set(_dui_fx_lo(x + dx - e), _dui_fx_lo(y + dy - e), _dui_fx_hi(x + dx + w + e), _dui_fx_hi(y + dy + h + e))
+    elif kind == DUI_CMD_ELLIPSE:
+        g = p1 // 2 + 256
+        b.set(_dui_fx_lo(x - g), _dui_fx_lo(y - g), _dui_fx_hi(x + w + g), _dui_fx_hi(y + h + g))
+    elif kind == DUI_CMD_ARC:
+        g = w + h + 256
+        b.set(_dui_fx_lo(x - g), _dui_fx_lo(y - g), _dui_fx_hi(x + g), _dui_fx_hi(y + g))
+    elif kind == DUI_CMD_SWEEP:
+        g = 512
+        if p1 > 0 and p1 + 1 < len(draw.ext):
+            g = draw.ext[p1 + 1] + 512
+        b.set(_dui_fx_lo(x - g), _dui_fx_lo(y - g), _dui_fx_hi(x + w + g), _dui_fx_hi(y + h + g))
+    elif kind == DUI_CMD_PATH:
+        b.set(_dui_fx_lo(x - 256), _dui_fx_lo(y - 256), _dui_fx_hi(x + w + 256), _dui_fx_hi(y + h + 256))
+    else:
+        b.set(-1073741824, -1073741824, 1073741824, 1073741824)
+
+
+# --- ONO-0444: bounds of a command under a transform ---
+
+def dui_xform_bounds(draw: UiDrawList, at: int, b: DuiBox):
+    """Replace the pixel box `b` (what a command touches in its own
+    coordinates, `dui_cmd_bounds`) by the box of its image under the matrix
+    stored at `draw.ext[at]` (the `p1` of the XFORM command in force; 0 or an
+    offset outside `ext` leaves `b` alone). One pixel generous on every
+    side."""
+    if at <= 0 or at + 12 > len(draw.ext) or b.x1 <= b.x0 or b.y1 <= b.y0:
+        return
+    a = draw.ext[at]
+    bb = draw.ext[at + 1]
+    c = draw.ext[at + 2]
+    d = draw.ext[at + 3]
+    e = draw.ext[at + 4]
+    f = draw.ext[at + 5]
+    lx0 = b.x0 * 256
+    ly0 = b.y0 * 256
+    lx1 = b.x1 * 256
+    ly1 = b.y1 * 256
+    x0 = (a * lx0 + c * ly0) >> 16
+    y0 = (bb * lx0 + d * ly0) >> 16
+    x1 = x0
+    y1 = y0
+    k = 1
+    while k < 4:
+        px = lx1
+        py = ly0
+        if k == 2:
+            py = ly1
+        elif k == 3:
+            px = lx0
+            py = ly1
+        tx = (a * px + c * py) >> 16
+        ty = (bb * px + d * py) >> 16
+        if tx < x0:
+            x0 = tx
+        if tx > x1:
+            x1 = tx
+        if ty < y0:
+            y0 = ty
+        if ty > y1:
+            y1 = ty
+        k += 1
+    b.set(((x0 + e) >> 8) - 1, ((y0 + f) >> 8) - 1, ((x1 + e + 255) >> 8) + 1, ((y1 + f + 255) >> 8) + 1)

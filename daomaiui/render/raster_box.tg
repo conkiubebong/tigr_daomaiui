@@ -1,0 +1,20 @@
+# DuiBox: an integer rectangle.
+
+class DuiBox:
+    """A rectangle as edges, half-open: [x0, x1) x [y0, y1), pixels."""
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+
+    def __init__(self):
+        self.x0 = 0
+        self.y0 = 0
+        self.x1 = 0
+        self.y1 = 0
+
+    def set(self, x0: int, y0: int, x1: int, y1: int):
+        self.x0 = x0
+        self.y0 = y0
+        self.x1 = x1
+        self.y1 = y1

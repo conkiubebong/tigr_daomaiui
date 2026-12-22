@@ -1,0 +1,176 @@
+# UiFbCommands: drawing draw-list commands: shapes, images and text.
+
+from daomaiui.core.types import UiDrawList, DUI_CMD_RRECT, DUI_CMD_RRECT_STROKE, DUI_CMD_SHADOW, DUI_CMD_ELLIPSE, DUI_CMD_ARC, DUI_CMD_SWEEP, DUI_CMD_PATH
+from daomaiui.text.labels import dui_builtin_scale, DUI_BUILTIN_CELL_W, DUI_BUILTIN_GLYPH_W, DUI_BUILTIN_GLYPH_H
+from daomaiui.text.font_bitmap import DUI_FONT5X7_FIRST, DUI_FONT5X7_LAST
+from daomaiui.text.font_registry import dui_fonts_draw_text
+from daomaiui.render.paint import dui_paint_rrect4, dui_paint_rrect4_stroke, dui_paint_shadow4, dui_paint_ellipse, dui_paint_ellipse_stroke, dui_paint_arc, dui_paint_rrect_sweep, dui_paint_line, dui_paint_polyline, dui_paint_polygon, dui_paint_gradient, DUI_CAP_BUTT
+from daomaiui.render.images import UiImages, dui_img_map_setup, dui_img_draw, DUI_IMG_EXT
+from daomaiui.render.paint import DUI_GRAD_RADIAL, dui_paint_gradient_radial
+from daomaiui.render.raster_fb_primitives import UiFbPrimitives
+
+
+class UiFbCommands(UiFbPrimitives):
+    def _arm_gradient(self, draw: UiDrawList, g: int):
+        """Arm the gradient block at ext offset `g` for the next shape."""
+        if g <= 0 or g + 6 > len(draw.ext):
+            return
+        n = draw.ext[g + 5]
+        gp: list[int] = []
+        gc: list[int] = []
+        i = 0
+        while i < n:
+            k = g + 6 + 2 * i
+            gp.append(draw.ext[k])
+            gc.append(draw.ext[k + 1])
+            i += 1
+        self.gpos = gp
+        self.gcol = gc
+        bx = draw.ext[g]
+        by = draw.ext[g + 1]
+        bw = draw.ext[g + 2]
+        bh = draw.ext[g + 3]
+        deg = draw.ext[g + 4]
+        if deg == DUI_GRAD_RADIAL:       # --- ONO-0444 ---
+            dui_paint_gradient_radial(self.paint, bx, by, bw, bh, self.gpos, self.gcol)
+            return
+        dui_paint_gradient(self.paint, bx, by, bw, bh, deg, self.gpos, self.gcol)
+
+    def paint_cmd(self, draw: UiDrawList, kind: int, x: int, y: int, w: int, h: int, color: int, p1: int, p2: int):
+        """Draw one painter command (DUI_CMD_RRECT .. DUI_CMD_PATH); 24.8
+        geometry, parameter blocks in `draw.ext`."""
+        if kind == DUI_CMD_RRECT:
+            tl = draw.ext[p1]
+            tr = draw.ext[p1 + 1]
+            br = draw.ext[p1 + 2]
+            bl = draw.ext[p1 + 3]
+            self._arm_gradient(draw, p2)
+            dui_paint_rrect4(self.paint, self.pix, x, y, w, h, tl, tr, br, bl, color)
+        elif kind == DUI_CMD_RRECT_STROKE:
+            tl = draw.ext[p1]
+            tr = draw.ext[p1 + 1]
+            br = draw.ext[p1 + 2]
+            bl = draw.ext[p1 + 3]
+            sw = draw.ext[p1 + 4]
+            al = draw.ext[p1 + 5]
+            self._arm_gradient(draw, p2)
+            dui_paint_rrect4_stroke(self.paint, self.pix, x, y, w, h, tl, tr, br, bl, sw, al, color)
+        elif kind == DUI_CMD_SHADOW:
+            tl = draw.ext[p1]
+            tr = draw.ext[p1 + 1]
+            br = draw.ext[p1 + 2]
+            bl = draw.ext[p1 + 3]
+            dx = draw.ext[p1 + 4]
+            dy = draw.ext[p1 + 5]
+            blur = draw.ext[p1 + 6]
+            spread = draw.ext[p1 + 7]
+            occ = (p2 & 1) != 0
+            dui_paint_shadow4(self.paint, self.pix, x, y, w, h, tl, tr, br, bl, dx, dy, blur, spread, color, occ)
+        elif kind == DUI_CMD_ELLIPSE:
+            rx = w // 2
+            ry = h // 2
+            self._arm_gradient(draw, p2)
+            if p1 <= 0:
+                dui_paint_ellipse(self.paint, self.pix, x + rx, y + ry, rx, ry, color)
+            else:
+                dui_paint_ellipse_stroke(self.paint, self.pix, x + rx, y + ry, rx, ry, p1, color)
+        elif kind == DUI_CMD_ARC:
+            a0 = draw.ext[p1]
+            a1 = draw.ext[p1 + 1]
+            cap = draw.ext[p1 + 2]
+            dui_paint_arc(self.paint, self.pix, x, y, w, h, a0, a1, cap, color)
+        elif kind == DUI_CMD_SWEEP:
+            r = draw.ext[p1]
+            sw = draw.ext[p1 + 1]
+            t0 = draw.ext[p1 + 2]
+            t1 = draw.ext[p1 + 3]
+            cap = draw.ext[p1 + 4]
+            dui_paint_rrect_sweep(self.paint, self.pix, x, y, w, h, r, sw, t0, t1, cap, color)
+        elif kind == DUI_CMD_PATH:
+            flags = draw.ext[p1]
+            width = draw.ext[p1 + 1]
+            n = draw.ext[p1 + 2]
+            if (flags & 4) != 0 and n == 2:
+                ax = draw.ext[p1 + 3]
+                ay = draw.ext[p1 + 4]
+                bx = draw.ext[p1 + 5]
+                by = draw.ext[p1 + 6]
+                dui_paint_line(self.paint, self.pix, ax, ay, bx, by, width, DUI_CAP_BUTT, color)
+                return
+            xs: list[int] = []
+            ys: list[int] = []
+            i = 0
+            while i < n:
+                k = p1 + 3 + 2 * i
+                xs.append(draw.ext[k])
+                ys.append(draw.ext[k + 1])
+                i += 1
+            self.pxs = xs
+            self.pys = ys
+            if (flags & 1) != 0:
+                self._arm_gradient(draw, p2)
+                dui_paint_polygon(self.paint, self.pix, self.pxs, self.pys, color)
+            else:
+                dui_paint_polyline(self.paint, self.pix, self.pxs, self.pys, width, (flags & 2) != 0, color)
+        else:
+            self.skipped += 1
+
+    def image_cmd(self, draw: UiDrawList, images: UiImages, x: int, y: int, w: int, h: int, tint: int, p1: int):
+        """[ONO-0407] Draw one IMAGE command (24.8 box, parameter block at
+        `draw.ext[p1]`) from `images`. An unknown image id draws nothing and
+        is counted in `skipped`."""
+        if p1 <= 0 or p1 + DUI_IMG_EXT > len(draw.ext):
+            self.skipped += 1
+            return
+        img = draw.ext[p1]
+        s = images.slot_of(img)
+        if s < 0:
+            self.skipped += 1
+            return
+        sx = draw.ext[p1 + 2]
+        sy = draw.ext[p1 + 3]
+        sw = draw.ext[p1 + 4]
+        sh = draw.ext[p1 + 5]
+        tl = draw.ext[p1 + 6]
+        tr = draw.ext[p1 + 7]
+        br = draw.ext[p1 + 8]
+        bl = draw.ext[p1 + 9]
+        mode = draw.ext[p1 + 10]
+        self.images_drawn += 1
+        if dui_img_map_setup(self.imap, images, s, x, y, w, h, sx, sy, sw, sh, tint, mode):
+            dui_img_draw(self.paint, self.pix, images.pool, self.imap, x, y, w, h, tl, tr, br, bl)
+
+    def text(self, x: int, y: int, s: str, color: int, font: int, boost_coverage: bool = False):
+        """Draw a single-line run whose box has its top-left at (x, y).
+
+        Font id 0 (handle < 65536): the built-in font at pixel scale k; code
+        points outside ASCII 32..126 are drawn as a hollow box. Font id >= 1:
+        the TrueType face of that id in the registry (dui_fonts), anti-aliased,
+        with the baseline `ascent` below y. A handle whose font is not
+        registered draws nothing and is counted in `skipped`."""
+        if font >= 65536:
+            adv = dui_fonts_draw_text(self.pix, self.w, self.h, self.cx0, self.cy0, self.cx1, self.cy1, x, y, s, font, color, boost_coverage)
+            if adv < 0:
+                self.skipped += 1
+            return
+        k = dui_builtin_scale(font)
+        pen = x
+        for ch in s:
+            cp = ord(ch)
+            if cp >= DUI_FONT5X7_FIRST and cp <= DUI_FONT5X7_LAST:
+                base = (cp - DUI_FONT5X7_FIRST) * DUI_BUILTIN_GLYPH_W
+                col = 0
+                while col < DUI_BUILTIN_GLYPH_W:
+                    bits = self.font[base + col]
+                    row = 0
+                    while bits != 0:
+                        if (bits & 1) != 0:
+                            self.fill_rect(pen + col * k, y + row * k, k, k, color)
+                        bits = bits >> 1
+                        row += 1
+                    col += 1
+            else:
+                self.round_rect(pen, y, DUI_BUILTIN_GLYPH_W * k, DUI_BUILTIN_GLYPH_H * k, color, 0, k)
+            pen += DUI_BUILTIN_CELL_W * k
+
+    # --- ONO-0444: drawing under a transform (DESIGN.md 3.13) ---

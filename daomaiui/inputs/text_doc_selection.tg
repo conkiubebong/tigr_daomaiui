@@ -1,0 +1,134 @@
+# DinDocSelection: caret, selection, words and lines.
+
+from daomaiui.inputs._shared.cp import _din_cp
+from daomaiui.text.edit_buffer import dui_te_is_word_cp
+from daomaiui.inputs.text_doc_lines import DinDocLines
+
+
+class DinDocSelection(DinDocLines):
+    def has_selection(self) -> bool:
+        return self.cl != self.al or self.cc != self.ac
+
+    def _caret_first(self) -> bool:
+        if self.cl != self.al:
+            return self.cl < self.al
+        return self.cc <= self.ac
+
+    def sel_l0(self) -> int:
+        if self._caret_first():
+            return self.cl
+        return self.al
+
+    def sel_c0(self) -> int:
+        if self._caret_first():
+            return self.cc
+        return self.ac
+
+    def sel_l1(self) -> int:
+        if self._caret_first():
+            return self.al
+        return self.cl
+
+    def sel_c1(self) -> int:
+        if self._caret_first():
+            return self.ac
+        return self.cc
+
+    def range_text(self, l0: int, c0: int, l1: int, c1: int) -> str:
+        if l0 == l1:
+            s0 = self.lines[l0]
+            return s0[c0:c1]
+        first = self.lines[l0]
+        out = first[c0:]
+        i = l0 + 1
+        while i < l1:
+            out = out + "\n" + self.lines[i]
+            i += 1
+        last = self.lines[l1]
+        return out + "\n" + last[0:c1]
+
+    def selected_text(self) -> str:
+        return self.range_text(self.sel_l0(), self.sel_c0(), self.sel_l1(), self.sel_c1())
+
+    def move_to(self, l: int, c: int, extend: bool):
+        """Caret to (l, c), clamped; `extend` keeps the anchor."""
+        n = len(self.lines)
+        ll = l
+        if ll < 0:
+            ll = 0
+        if ll >= n:
+            ll = n - 1
+        col = c
+        ln = len(self.lines[ll])
+        if col < 0:
+            col = 0
+        if col > ln:
+            col = ln
+        if ll != self.cl or col != self.cc or ((not extend) and self.has_selection()):
+            self.moved = True
+        self.cl = ll
+        self.cc = col
+        if not extend:
+            self.al = ll
+            self.ac = col
+        self.typing = False
+
+    def select_all(self):
+        n = len(self.lines)
+        self.al = 0
+        self.ac = 0
+        self.cl = n - 1
+        self.cc = len(self.lines[n - 1])
+        self.moved = True
+        self.typing = False
+
+    def select_word(self, l: int, c: int):
+        """Double click: the word at (l, c) (words as for Ctrl+Left/Right)."""
+        s = self.lines[l]
+        n = len(s)
+        a = c
+        b = c
+        if c < n and dui_te_is_word_cp(_din_cp(s, c)):
+            while a > 0 and dui_te_is_word_cp(_din_cp(s, a - 1)):
+                a -= 1
+            while b < n and dui_te_is_word_cp(_din_cp(s, b)):
+                b += 1
+        elif c > 0 and dui_te_is_word_cp(_din_cp(s, c - 1)):
+            while a > 0 and dui_te_is_word_cp(_din_cp(s, a - 1)):
+                a -= 1
+        elif c < n:
+            b = c + 1
+        self.al = l
+        self.ac = a
+        self.cl = l
+        self.cc = b
+        self.moved = True
+        self.typing = False
+
+    def select_line(self, l: int):
+        """Triple click: the whole line, with its line break."""
+        self.al = l
+        self.ac = 0
+        if l + 1 < len(self.lines):
+            self.cl = l + 1
+            self.cc = 0
+        else:
+            self.cl = l
+            self.cc = len(self.lines[l])
+        self.moved = True
+        self.typing = False
+
+    # ------------------------------------------------------- raw editing ---
+
+    def _end_of(self, l: int, c: int, t: str):
+        """End position of text `t` inserted at (l, c) -> el, ec."""
+        ln = l
+        col = c
+        for ch in t:
+            if ord(ch) == 10:
+                ln += 1
+                col = 0
+            else:
+                col += 1
+        self.el = ln
+        self.ec = col
