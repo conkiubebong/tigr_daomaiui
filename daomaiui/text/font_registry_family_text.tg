@@ -1,0 +1,88 @@
+# Measuring, hit-testing and drawing text through a font family (per code point face choice).
+
+from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.font_registry_face_ops import _dui_face_metric, _dui_face_measure_px, _dui_face_draw_base
+from daomaiui.text.font_registry_family import dui_font_family_pick
+
+
+# ---------------------------------------------------- family measure/draw ---
+
+def _dui_family_measure_px(fam: int, s: str, size_64: int) -> int:
+    """Width of `s` in whole pixels, each code point measured in the face the
+    chain picks for it. Per code point (no cross-face kerning) so that width,
+    fit and caret placement stay exactly consistent."""
+    total = 0
+    for ch in s:
+        fid = dui_font_family_pick(fam, ord(ch))
+        if fid != 0:
+            total += _dui_face_measure_px(fid, ch, size_64)
+    return total
+
+
+def _dui_family_metric(fam: int, which: int, size_64: int) -> int:
+    """Line metric of a family: the largest over the faces in its chain, so the
+    line box holds every face that might appear on it."""
+    best = 0
+    i = 0
+    n = len(_DUI_FONTS.fam_owner)
+    while i < n:
+        if _DUI_FONTS.fam_owner[i] == fam:
+            v = _dui_face_metric(_DUI_FONTS.fam_fid[i], which, size_64)
+            if v > best:
+                best = v
+        i += 1
+    return best
+
+
+def _dui_family_index_at(fam: int, s: str, size_64: int, x: int) -> int:
+    if x <= 0:
+        return 0
+    pen = 0
+    last_pos = 0
+    i = 0
+    for ch in s:
+        fid = dui_font_family_pick(fam, ord(ch))
+        adv = 0
+        if fid != 0:
+            adv = _dui_face_measure_px(fid, ch, size_64)
+        pen += adv
+        if 2 * x < last_pos + pen:
+            return i
+        last_pos = pen
+        i += 1
+    return i
+
+
+def _dui_family_fit(fam: int, s: str, size_64: int, max_w: int) -> int:
+    if max_w < 0:
+        return 0
+    pen = 0
+    i = 0
+    for ch in s:
+        fid = dui_font_family_pick(fam, ord(ch))
+        if fid != 0:
+            pen += _dui_face_measure_px(fid, ch, size_64)
+        if pen > max_w:
+            return i
+        i += 1
+    return i
+
+
+def _dui_family_draw(fam: int, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, y: int, s: str, size_64: int, color: int, boost_coverage: bool) -> int:
+    """Draw `s` with per-code-point fallback: maximal runs of one face are
+    drawn with that face, all on the family's shared baseline."""
+    base = y + _dui_family_metric(fam, 0, size_64)
+    penx = x
+    run = ""
+    cur = 0
+    for ch in s:
+        fid = dui_font_family_pick(fam, ord(ch))
+        if fid != cur:
+            if len(run) > 0 and cur != 0:
+                penx += _dui_face_draw_base(cur, pix, pw, ph, cx0, cy0, cx1, cy1, penx, base, run, size_64, color, boost_coverage)
+            run = ""
+            cur = fid
+        run = run + ch
+    if len(run) > 0 and cur != 0:
+        penx += _dui_face_draw_base(cur, pix, pw, ph, cx0, cy0, cx1, cy1, penx, base, run, size_64, color, boost_coverage)
+    return penx - x

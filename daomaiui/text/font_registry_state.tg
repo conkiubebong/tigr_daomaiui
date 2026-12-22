@@ -1,0 +1,62 @@
+# DuiFontRegistry: the process-wide table of loaded faces and font families.
+
+from daomaiui.text.glyph_cache import DuiFace
+
+
+class DuiFontRegistry:
+    f1: DuiFace
+    f2: DuiFace
+    f3: DuiFace
+    f4: DuiFace
+    f5: DuiFace
+    f6: DuiFace
+    f7: DuiFace
+    f8: DuiFace
+    f9: DuiFace
+    f10: DuiFace
+    f11: DuiFace
+    f12: DuiFace
+    f13: DuiFace
+    f14: DuiFace
+    f15: DuiFace
+    f16: DuiFace
+    count: int               # registered faces; their ids are 1..count
+    paths: list[str]         # source path per face ("" for a face loaded from bytes)
+    # Families. `fam_names[i]` is the name of family i+1. The chains are stored
+    # flat, in append order: entry k belongs to family `fam_owner[k]` and names
+    # face `fam_fid[k]`.
+    fam_count: int
+    fam_names: list[str]
+    fam_owner: list[int]
+    fam_fid: list[int]
+
+    def __init__(self):
+        self.f1 = DuiFace()
+        self.f2 = DuiFace()
+        self.f3 = DuiFace()
+        self.f4 = DuiFace()
+        self.f5 = DuiFace()
+        self.f6 = DuiFace()
+        self.f7 = DuiFace()
+        self.f8 = DuiFace()
+        self.f9 = DuiFace()
+        self.f10 = DuiFace()
+        self.f11 = DuiFace()
+        self.f12 = DuiFace()
+        self.f13 = DuiFace()
+        self.f14 = DuiFace()
+        self.f15 = DuiFace()
+        self.f16 = DuiFace()
+        self.count = 0
+        self.paths = []
+        self.fam_count = 0
+        self.fam_names = []
+        self.fam_owner = []
+        self.fam_fid = []
+        # The three predefined families, ids 1, 2, 3.
+        self.fam_names.append("Proportional")
+        self.fam_names.append("Monospace")
+        self.fam_names.append("Icon")
+        self.fam_count = 3
+
+_DUI_FONTS = DuiFontRegistry()

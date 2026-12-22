@@ -1,0 +1,135 @@
+# Loading faces into the registry and building font handles.
+
+from daomaiui.text.font_size import DUI_FONT_MAX_PX
+from daomaiui.text.glyph_cache import dui_face_load_file, dui_face_load, dui_face_ok
+from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.font_registry_constants import DUI_FONTS_MAX
+
+
+def _dui_fonts_registered(path: str) -> int:
+    _DUI_FONTS.paths.append(path)
+    _DUI_FONTS.count = _DUI_FONTS.count + 1
+    return _DUI_FONTS.count
+
+
+def dui_fonts_load_file(path: str) -> int:
+    """Load a .ttf file and register it. Returns its font id (1..), or 0 when
+    the file is missing, is not a usable TrueType font, or the registry is
+    full. Loading the same path again returns the id it already has."""
+    i = 0
+    for p in _DUI_FONTS.paths:
+        if p == path and p != "":
+            return i + 1
+        i += 1
+    n = _DUI_FONTS.count
+    if n >= DUI_FONTS_MAX:
+        return 0
+    # (the face is stored from the local that owns it: a parameter is a
+    # borrow and cannot be moved into the registry, E0403)
+    fc = dui_face_load_file(path)
+    if not dui_face_ok(fc):
+        return 0
+    if n == 0:
+        _DUI_FONTS.f1 = fc
+    elif n == 1:
+        _DUI_FONTS.f2 = fc
+    elif n == 2:
+        _DUI_FONTS.f3 = fc
+    elif n == 3:
+        _DUI_FONTS.f4 = fc
+    elif n == 4:
+        _DUI_FONTS.f5 = fc
+    elif n == 5:
+        _DUI_FONTS.f6 = fc
+    elif n == 6:
+        _DUI_FONTS.f7 = fc
+    elif n == 7:
+        _DUI_FONTS.f8 = fc
+    elif n == 8:
+        _DUI_FONTS.f9 = fc
+    elif n == 9:
+        _DUI_FONTS.f10 = fc
+    elif n == 10:
+        _DUI_FONTS.f11 = fc
+    elif n == 11:
+        _DUI_FONTS.f12 = fc
+    elif n == 12:
+        _DUI_FONTS.f13 = fc
+    elif n == 13:
+        _DUI_FONTS.f14 = fc
+    elif n == 14:
+        _DUI_FONTS.f15 = fc
+    else:
+        _DUI_FONTS.f16 = fc
+    return _dui_fonts_registered(path)
+
+
+def dui_fonts_load_bytes(data: list[int]) -> int:
+    """Register a face from font bytes (copied). Returns its font id or 0. An
+    add-on font module hands its bytes here, then appends the returned id to a
+    family with `dui_font_family_add`."""
+    n = _DUI_FONTS.count
+    if n >= DUI_FONTS_MAX:
+        return 0
+    fc = dui_face_load(data)
+    if not dui_face_ok(fc):
+        return 0
+    if n == 0:
+        _DUI_FONTS.f1 = fc
+    elif n == 1:
+        _DUI_FONTS.f2 = fc
+    elif n == 2:
+        _DUI_FONTS.f3 = fc
+    elif n == 3:
+        _DUI_FONTS.f4 = fc
+    elif n == 4:
+        _DUI_FONTS.f5 = fc
+    elif n == 5:
+        _DUI_FONTS.f6 = fc
+    elif n == 6:
+        _DUI_FONTS.f7 = fc
+    elif n == 7:
+        _DUI_FONTS.f8 = fc
+    elif n == 8:
+        _DUI_FONTS.f9 = fc
+    elif n == 9:
+        _DUI_FONTS.f10 = fc
+    elif n == 10:
+        _DUI_FONTS.f11 = fc
+    elif n == 11:
+        _DUI_FONTS.f12 = fc
+    elif n == 12:
+        _DUI_FONTS.f13 = fc
+    elif n == 13:
+        _DUI_FONTS.f14 = fc
+    elif n == 14:
+        _DUI_FONTS.f15 = fc
+    else:
+        _DUI_FONTS.f16 = fc
+    return _dui_fonts_registered("")
+
+
+def dui_fonts_count() -> int:
+    """Number of registered faces; valid font ids are 1..count."""
+    return _DUI_FONTS.count
+
+
+def dui_fonts_has(font_id: int) -> bool:
+    return font_id >= 1 and font_id <= _DUI_FONTS.count
+
+
+def dui_fonts_size_px(font_pt: int, scale_permille: int) -> int:
+    """Pixels per em for a text size in typographic points (1/72 inch) at
+    the given DPI scale (1000 = 96 dpi): pt * scale * 96 / (72 * 1000),
+    rounded, at least 1."""
+    px = (font_pt * scale_permille * 96 + 36000) // 72000
+    if px < 1:
+        return 1
+    if px > DUI_FONT_MAX_PX:
+        return DUI_FONT_MAX_PX
+    return px
+
+
+def dui_fonts_handle(font_id: int, font_pt: int, scale_permille: int) -> int:
+    """Font handle `(font_id << 16) | size_px` for a registered face."""
+    return font_id * 65536 + dui_fonts_size_px(font_pt, scale_permille)

@@ -1,0 +1,16 @@
+# Limits and ids of the font registry: face slots and the predefined families.
+
+DUI_FONTS_MAX = 16           # faces the registry can hold
+
+# Family handles live above the face-id range so a family handle and a face
+# handle never collide. family_id is 1.. ; the handle's high word is
+# 0x4000 + family_id.
+_DUI_FAMILY_BASE = 0x4000
+
+# Predefined families, created (empty) when the registry is constructed. An app
+# appends faces to them; a code point no face covers falls through to .notdef.
+DUI_FAMILY_PROPORTIONAL = 1
+
+DUI_FAMILY_MONOSPACE = 2
+
+DUI_FAMILY_ICON = 3

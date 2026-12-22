@@ -1,0 +1,147 @@
+# The text API on font handles: advances, metrics, line height, index, fit and draw.
+
+from daomaiui.text.font_size import _dui_font_id, dui_font_size_64, _dui_font_clamp_64
+from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.font_registry_constants import _DUI_FAMILY_BASE
+from daomaiui.text.font_registry_face_ops import _dui_face_metric, _dui_face_measure_64, _dui_face_scan, _dui_face_draw_base
+from daomaiui.text.font_registry_family import _dui_fonts_family_of
+from daomaiui.text.font_registry_family_text import _dui_family_measure_px, _dui_family_metric, _dui_family_index_at, _dui_family_fit, _dui_family_draw
+
+
+# -------------------------------------------- public text ops by handle ---
+# Each honours a family handle (per-code-point fallback) or a face handle (one
+# face), so widgets that already pass face handles are unchanged.
+
+def dui_fonts_text_advance(s: str, font: int) -> int:
+    """Advance of a single-line run in whole pixels."""
+    return (dui_fonts_text_advance_64(s, font) + 32) >> 6
+
+
+def dui_fonts_text_advance_64(s: str, font: int) -> int:
+    """Advance in 1/64 physical pixels. Families use their rounded per-face advances."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_measure_px(fam, s, size_64) * 64
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_measure_64(fid, s, size_64)
+
+
+def dui_fonts_ascent(font: int) -> int:
+    """Pixels from the top of a line box to the baseline."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_metric(fam, 0, size_64)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_metric(fid, 0, size_64)
+
+
+def dui_fonts_descent(font: int) -> int:
+    """Pixels from the baseline to the bottom of a line box (positive)."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_metric(fam, 1, size_64)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_metric(fid, 1, size_64)
+
+
+def dui_fonts_center_offset_fx(font: int) -> int:
+    """24.8 offset from a single registered face's typographic center to its draw origin."""
+    fid = _dui_font_id(font)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_metric(fid, 3, _dui_font_clamp_64(dui_font_size_64(font)))
+
+
+def dui_fonts_typographic_metrics(font: int) -> list[int]:
+    """Return units per em, ascent, positive descent, and signed line gap.
+
+    These are the face's unscaled design metrics. Bitmap, family, and
+    unregistered handles return an empty list.
+    """
+    fid = _dui_font_id(font)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return []
+    return [_dui_face_metric(fid, 4, 0), _dui_face_metric(fid, 5, 0),
+            _dui_face_metric(fid, 6, 0), _dui_face_metric(fid, 7, 0)]
+
+
+def dui_fonts_text_height(font: int) -> int:
+    """Height of a one-line run's box: ascent + descent."""
+    return dui_fonts_ascent(font) + dui_fonts_descent(font)
+
+
+def dui_fonts_line_height(font: int) -> int:
+    """Baseline-to-baseline distance: ascent + descent + line gap."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_metric(fam, 2, size_64)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_metric(fid, 2, size_64)
+
+
+def dui_fonts_text_index_at(s: str, font: int, x: int) -> int:
+    """Caret stop (code-point index, 0..len(s)) nearest to pixel offset `x`
+    from the start of the run."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_index_at(fam, s, size_64, x)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_scan(fid, 0, s, size_64, x)
+
+
+def dui_fonts_text_fit(s: str, font: int, max_w: int) -> int:
+    """How many leading code points of `s` fit in `max_w` pixels."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return 0
+        return _dui_family_fit(fam, s, size_64, max_w)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return 0
+    return _dui_face_scan(fid, 1, s, size_64, max_w)
+
+
+def dui_fonts_draw_text(pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, y: int, s: str, font: int, color: int, boost_coverage: bool = False) -> int:
+    """Draw a single-line run whose line box has its top-left at (x, y) into
+    a `pw` x `ph` pixel buffer (0xAARRGGBB, row-major), clipped to
+    [cx0, cx1) x [cy0, cy1). Returns the advance in pixels, or -1 when the
+    handle's font id is not registered (nothing is drawn). The optional
+    coverage boost applies 2c - c² to the glyph mask before blending."""
+    fid = _dui_font_id(font)
+    size_64 = _dui_font_clamp_64(dui_font_size_64(font))
+    if fid >= _DUI_FAMILY_BASE:
+        fam = _dui_fonts_family_of(font)
+        if fam == 0:
+            return -1
+        return _dui_family_draw(fam, pix, pw, ph, cx0, cy0, cx1, cy1, x, y, s, size_64, color, boost_coverage)
+    if fid < 1 or fid > _DUI_FONTS.count:
+        return -1
+    base = y + _dui_face_metric(fid, 0, size_64)
+    return _dui_face_draw_base(fid, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)

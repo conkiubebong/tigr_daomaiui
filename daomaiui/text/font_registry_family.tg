@@ -1,0 +1,160 @@
+# Font families: ordered fallback chains of faces and their handles.
+
+from daomaiui.text.font_size import DUI_FONT_MAX_PX, _dui_font_id
+from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.font_registry_constants import _DUI_FAMILY_BASE
+from daomaiui.text.font_registry_face_ops import _dui_face_present
+from daomaiui.text.font_registry_faces import dui_fonts_load_file, dui_fonts_load_bytes, dui_fonts_size_px
+
+
+# ------------------------------------------------------------- family API ---
+
+def dui_font_family(name: str) -> int:
+    """Family id for `name`, creating an empty family (with that name) if none
+    exists. The three predefined names are Proportional, Monospace and Icon."""
+    i = 0
+    while i < _DUI_FONTS.fam_count:
+        if _DUI_FONTS.fam_names[i] == name:
+            return i + 1
+        i += 1
+    _DUI_FONTS.fam_names.append(name)
+    _DUI_FONTS.fam_count = _DUI_FONTS.fam_count + 1
+    return _DUI_FONTS.fam_count
+
+
+def dui_font_family_by_name(name: str) -> int:
+    """Family id for `name`, or 0 when no such family exists."""
+    i = 0
+    while i < _DUI_FONTS.fam_count:
+        if _DUI_FONTS.fam_names[i] == name:
+            return i + 1
+        i += 1
+    return 0
+
+
+def dui_font_family_count() -> int:
+    return _DUI_FONTS.fam_count
+
+
+def dui_font_family_name(family_id: int) -> str:
+    if family_id < 1 or family_id > _DUI_FONTS.fam_count:
+        return ""
+    return _DUI_FONTS.fam_names[family_id - 1]
+
+
+def dui_font_family_add(family_id: int, font_id: int) -> bool:
+    """Append face `font_id` to the end of family `family_id`'s fallback chain
+    (lowest priority so far). The face must be registered (1..count) and the
+    family must exist. A face may belong to several families. Returns False on
+    a bad id or if the face is already the last link added for this family."""
+    if family_id < 1 or family_id > _DUI_FONTS.fam_count:
+        return False
+    if font_id < 1 or font_id > _DUI_FONTS.count:
+        return False
+    # Ignore an exact duplicate append (idempotent chain building).
+    k = len(_DUI_FONTS.fam_owner) - 1
+    while k >= 0:
+        if _DUI_FONTS.fam_owner[k] == family_id:
+            if _DUI_FONTS.fam_fid[k] == font_id:
+                return False
+            k = -1
+        else:
+            k -= 1
+    _DUI_FONTS.fam_owner.append(family_id)
+    _DUI_FONTS.fam_fid.append(font_id)
+    return True
+
+
+def dui_font_family_add_file(family_id: int, path: str) -> int:
+    """Load the .ttf at `path` and append it to family `family_id`'s chain in
+    one call; returns the face id, or 0 when the file is missing / unusable (so
+    an app can list optional drop-in or add-on fonts and skip the ones absent).
+    A path already loaded reuses its face id."""
+    fid = dui_fonts_load_file(path)
+    if fid > 0:
+        dui_font_family_add(family_id, fid)
+    return fid
+
+
+def dui_font_family_add_bytes(family_id: int, data: list[int]) -> int:
+    """Register a face from font bytes and append it to family `family_id`'s
+    chain; returns the face id or 0. An add-on font module (e.g. a CJK pack)
+    hands its bytes here to join a family that the core kit defined."""
+    fid = dui_fonts_load_bytes(data)
+    if fid > 0:
+        dui_font_family_add(family_id, fid)
+    return fid
+
+
+def dui_font_family_len(family_id: int) -> int:
+    """How many faces are in the family's chain."""
+    c = 0
+    i = 0
+    n = len(_DUI_FONTS.fam_owner)
+    while i < n:
+        if _DUI_FONTS.fam_owner[i] == family_id:
+            c += 1
+        i += 1
+    return c
+
+
+def dui_font_family_at(family_id: int, index: int) -> int:
+    """The face id at position `index` (0-based) of the family's chain, or 0."""
+    c = 0
+    i = 0
+    n = len(_DUI_FONTS.fam_owner)
+    while i < n:
+        if _DUI_FONTS.fam_owner[i] == family_id:
+            if c == index:
+                return _DUI_FONTS.fam_fid[i]
+            c += 1
+        i += 1
+    return 0
+
+
+def dui_font_family_pick(family_id: int, cp: int) -> int:
+    """The face id the chain uses for code point `cp`: the first link that has
+    a glyph for it, or the first link (its .notdef) when none do, or 0 when the
+    chain is empty."""
+    first = 0
+    i = 0
+    n = len(_DUI_FONTS.fam_owner)
+    while i < n:
+        if _DUI_FONTS.fam_owner[i] == family_id:
+            fid = _DUI_FONTS.fam_fid[i]
+            if first == 0:
+                first = fid
+            if _dui_face_present(fid, cp):
+                return fid
+        i += 1
+    return first
+
+
+def dui_font_family_handle(family_id: int, size_px: int) -> int:
+    """A text handle that selects family `family_id` at `size_px` pixels. Pass
+    it anywhere a face handle is accepted (`dui_text_*`, `paint_text`); each
+    code point is resolved through the chain."""
+    px = size_px
+    if px < 1:
+        px = 1
+    if px > DUI_FONT_MAX_PX:
+        px = DUI_FONT_MAX_PX
+    return (_DUI_FAMILY_BASE + family_id) * 65536 + px
+
+
+def dui_font_family_select(family_id: int, font_pt: int, scale_permille: int) -> int:
+    """`dui_font_family_handle` sized like a face handle: `font_pt` points at
+    the DPI scale."""
+    return dui_font_family_handle(family_id, dui_fonts_size_px(font_pt, scale_permille))
+
+
+def dui_font_is_family(font: int) -> bool:
+    """True when `font` is a family handle (not a face handle)."""
+    return _dui_font_id(font) >= _DUI_FAMILY_BASE
+
+
+def _dui_fonts_family_of(font: int) -> int:
+    fam = _dui_font_id(font) - _DUI_FAMILY_BASE
+    if fam < 1 or fam > _DUI_FONTS.fam_count:
+        return 0
+    return fam
