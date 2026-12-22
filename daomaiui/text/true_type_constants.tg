@@ -1,0 +1,30 @@
+# TrueType error codes, table tags and parser limits.
+
+TTF_OK = 0
+TTF_ERR_NO_FILE = 1          # the file does not exist
+TTF_ERR_TRUNCATED = 2        # shorter than its own header / directory says
+TTF_ERR_NOT_TRUETYPE = 3     # unknown sfnt version
+TTF_ERR_CFF = 4              # 'OTTO': OpenType with CFF outlines (later phase)
+TTF_ERR_COLLECTION = 5       # 'ttcf': font collection (later phase)
+TTF_ERR_MISSING_TABLE = 6    # a required table is absent
+TTF_ERR_BAD_TABLE = 7        # a required table is out of bounds or inconsistent
+TTF_ERR_NO_CMAP = 8          # no Unicode cmap subtable in format 4 or 12
+
+_TTF_TAG_HEAD = 0x68656164
+_TTF_TAG_MAXP = 0x6D617870
+_TTF_TAG_HHEA = 0x68686561
+_TTF_TAG_HMTX = 0x686D7478
+_TTF_TAG_CMAP = 0x636D6170
+_TTF_TAG_LOCA = 0x6C6F6361
+_TTF_TAG_GLYF = 0x676C7966
+_TTF_TAG_KERN = 0x6B65726E
+_TTF_VER_1 = 0x00010000
+_TTF_VER_TRUE = 0x74727565
+_TTF_VER_OTTO = 0x4F54544F
+_TTF_VER_TTCF = 0x74746366
+_TTF_HEAD_MAGIC = 0x5F0F3CF5
+
+# Limits that keep malformed composite glyphs from running away.
+_TTF_MAX_DEPTH = 8
+_TTF_MAX_COMPONENTS = 256
+_TTF_MAX_POINTS = 65536

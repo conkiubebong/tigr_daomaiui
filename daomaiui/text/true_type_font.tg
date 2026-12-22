@@ -1,0 +1,107 @@
+# TtfFont and TtfOutline: the parsed font and one glyph outline.
+
+class TtfFont:
+    data: list[int]
+    n: int                   # len(data)
+    err: int                 # TTF_OK or a TTF_ERR_* code
+    off_head: int
+    len_head: int
+    off_maxp: int
+    len_maxp: int
+    off_hhea: int
+    len_hhea: int
+    off_hmtx: int
+    len_hmtx: int
+    off_cmap: int
+    len_cmap: int
+    off_loca: int
+    len_loca: int
+    off_glyf: int
+    len_glyf: int
+    off_kern: int
+    len_kern: int
+    off_os2: int
+    typo_ascent: int
+    typo_descent: int
+    typo_gap: int
+    units_per_em: int
+    loc_format: int          # 0: loca holds u16 offsets / 2, 1: u32 offsets
+    num_glyphs: int
+    ascent: int              # hhea, font units, positive above the baseline
+    descent: int             # hhea, font units, negative below the baseline
+    line_gap: int            # hhea, font units
+    num_hmetrics: int
+    x_min: int               # head: bounding box of all glyphs, font units
+    y_min: int
+    x_max: int
+    y_max: int
+    cmap4: int               # absolute offset of the format 4 subtable, 0 = none
+    cmap4_segx2: int
+    cmap12: int              # absolute offset of the format 12 subtable, 0 = none
+    cmap12_groups: int
+    kern_pairs: int          # absolute offset of the first kern pair, 0 = none
+    kern_count: int
+
+    def __init__(self):
+        self.data = []
+        self.n = 0
+        self.err = 0
+        self.off_head = 0
+        self.len_head = 0
+        self.off_maxp = 0
+        self.len_maxp = 0
+        self.off_hhea = 0
+        self.len_hhea = 0
+        self.off_hmtx = 0
+        self.len_hmtx = 0
+        self.off_cmap = 0
+        self.len_cmap = 0
+        self.off_loca = 0
+        self.len_loca = 0
+        self.off_glyf = 0
+        self.len_glyf = 0
+        self.off_kern = 0
+        self.len_kern = 0
+        self.off_os2 = 0
+        self.typo_ascent = 0
+        self.typo_descent = 0
+        self.typo_gap = 0
+        self.units_per_em = 0
+        self.loc_format = 0
+        self.num_glyphs = 0
+        self.ascent = 0
+        self.descent = 0
+        self.line_gap = 0
+        self.num_hmetrics = 0
+        self.x_min = 0
+        self.y_min = 0
+        self.x_max = 0
+        self.y_max = 0
+        self.cmap4 = 0
+        self.cmap4_segx2 = 0
+        self.cmap12 = 0
+        self.cmap12_groups = 0
+        self.kern_pairs = 0
+        self.kern_count = 0
+
+
+class TtfOutline:
+    """One glyph's outline in font units (y up), composites already resolved.
+
+    The contours are stored flat: point i is (xs[i], ys[i]); on[i] is 1 for an
+    on-curve point and 0 for a quadratic control point; contour c covers the
+    points (ends[c-1], ends[c]] (ends[-1] taken as -1). Two consecutive
+    off-curve points imply an on-curve point at their midpoint (TrueType
+    rule); `dui_glyph.tg` expands that when it flattens the curves."""
+    xs: list[int]
+    ys: list[int]
+    on: list[int]
+    ends: list[int]
+    components: int          # components visited (0 for a simple glyph)
+
+    def __init__(self):
+        self.xs = []
+        self.ys = []
+        self.on = []
+        self.ends = []
+        self.components = 0

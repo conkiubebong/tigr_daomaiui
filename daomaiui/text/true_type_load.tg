@@ -1,0 +1,272 @@
+# Reading and parsing a TrueType file: checked readers, tables, cmap, kern, loading and error text.
+
+import fs as dui_ttf_fs
+from daomaiui.text.true_type_constants import _TTF_HEAD_MAGIC, _TTF_TAG_CMAP, _TTF_TAG_GLYF, _TTF_TAG_HEAD, _TTF_TAG_HHEA, _TTF_TAG_HMTX, _TTF_TAG_KERN, _TTF_TAG_LOCA, _TTF_TAG_MAXP, _TTF_VER_1, _TTF_VER_OTTO, _TTF_VER_TRUE, _TTF_VER_TTCF, TTF_ERR_BAD_TABLE, TTF_ERR_CFF, TTF_ERR_COLLECTION, TTF_ERR_MISSING_TABLE, TTF_ERR_NO_CMAP, TTF_ERR_NO_FILE, TTF_ERR_NOT_TRUETYPE, TTF_ERR_TRUNCATED, TTF_OK
+from daomaiui.text.true_type_font import TtfFont
+
+
+# ------------------------------------------------------- checked readers ---
+
+def _dui_ttf_u8(f: TtfFont, o: int) -> int:
+    if o < 0 or o >= f.n:
+        return 0
+    return f.data[o]
+
+
+def _dui_ttf_u16(f: TtfFont, o: int) -> int:
+    if o < 0 or o + 2 > f.n:
+        return 0
+    return f.data[o] * 256 + f.data[o + 1]
+
+
+def _dui_ttf_i16(f: TtfFont, o: int) -> int:
+    if o < 0 or o + 2 > f.n:
+        return 0
+    v = f.data[o] * 256 + f.data[o + 1]
+    if v >= 32768:
+        v -= 65536
+    return v
+
+
+def _dui_ttf_u32(f: TtfFont, o: int) -> int:
+    if o < 0 or o + 4 > f.n:
+        return 0
+    return f.data[o] * 16777216 + f.data[o + 1] * 65536 + f.data[o + 2] * 256 + f.data[o + 3]
+
+
+# ---------------------------------------------------------------- loading ---
+
+def _dui_ttf_parse_cmap(f: TtfFont):
+    """Pick the Unicode subtables. Format 12 (full repertoire) is preferred
+    for lookup when present; format 4 (BMP) is the fallback."""
+    base = f.off_cmap
+    end = base + f.len_cmap
+    if f.len_cmap < 4:
+        return
+    count = _dui_ttf_u16(f, base + 2)
+    if 4 + 8 * count > f.len_cmap:
+        return
+    i = 0
+    while i < count:
+        rec = base + 4 + 8 * i
+        plat = _dui_ttf_u16(f, rec)
+        enc = _dui_ttf_u16(f, rec + 2)
+        sub = base + _dui_ttf_u32(f, rec + 4)
+        unicode = False
+        if plat == 0:
+            unicode = True
+        if plat == 3 and (enc == 1 or enc == 10):
+            unicode = True
+        if unicode and sub + 16 <= end:
+            fmt = _dui_ttf_u16(f, sub)
+            if fmt == 4 and f.cmap4 == 0:
+                segx2 = _dui_ttf_u16(f, sub + 6)
+                if (segx2 & 1) == 0 and segx2 > 0 and sub + 16 + 4 * segx2 <= end:
+                    f.cmap4 = sub
+                    f.cmap4_segx2 = segx2
+            if fmt == 12 and f.cmap12 == 0:
+                groups = _dui_ttf_u32(f, sub + 12)
+                if groups > 0 and sub + 16 + 12 * groups <= end:
+                    f.cmap12 = sub
+                    f.cmap12_groups = groups
+        i += 1
+
+
+def _dui_ttf_parse_kern(f: TtfFont):
+    """Find the first horizontal format 0 subtable of a version 0 `kern`
+    table. Anything unexpected leaves the font without kerning."""
+    base = f.off_kern
+    end = base + f.len_kern
+    if f.len_kern < 4:
+        return
+    if _dui_ttf_u16(f, base) != 0:
+        return
+    tables = _dui_ttf_u16(f, base + 2)
+    p = base + 4
+    t = 0
+    while t < tables and p + 14 <= end:
+        length = _dui_ttf_u16(f, p + 2)
+        coverage = _dui_ttf_u16(f, p + 4)
+        fmt = coverage >> 8
+        # bit 0 horizontal, bit 1 minimum, bit 2 cross-stream
+        if fmt == 0 and (coverage & 7) == 1:
+            pairs = _dui_ttf_u16(f, p + 6)
+            # The 16-bit `length` field overflows in large tables, so trust
+            # the pair count checked against the table end instead.
+            if p + 14 + 6 * pairs <= end:
+                f.kern_pairs = p + 14
+                f.kern_count = pairs
+            return
+        if length < 6:
+            return
+        p += length
+        t += 1
+
+
+def _dui_ttf_parse(f: TtfFont):
+    f.n = len(f.data)
+    if f.n < 12:
+        f.err = TTF_ERR_TRUNCATED
+        return
+    ver = _dui_ttf_u32(f, 0)
+    if ver == _TTF_VER_OTTO:
+        f.err = TTF_ERR_CFF
+        return
+    if ver == _TTF_VER_TTCF:
+        f.err = TTF_ERR_COLLECTION
+        return
+    if ver != _TTF_VER_1 and ver != _TTF_VER_TRUE:
+        f.err = TTF_ERR_NOT_TRUETYPE
+        return
+    tables = _dui_ttf_u16(f, 4)
+    if 12 + 16 * tables > f.n:
+        f.err = TTF_ERR_TRUNCATED
+        return
+    i = 0
+    while i < tables:
+        rec = 12 + 16 * i
+        tag = _dui_ttf_u32(f, rec)
+        off = _dui_ttf_u32(f, rec + 8)
+        ln = _dui_ttf_u32(f, rec + 12)
+        inside = off + ln <= f.n
+        if tag == 0x4F532F32 and inside and ln >= 78:
+            f.off_os2 = off
+        elif tag == _TTF_TAG_KERN:
+            if inside:
+                f.off_kern = off
+                f.len_kern = ln
+        elif tag == _TTF_TAG_HEAD or tag == _TTF_TAG_MAXP or tag == _TTF_TAG_HHEA or tag == _TTF_TAG_HMTX or tag == _TTF_TAG_CMAP or tag == _TTF_TAG_LOCA or tag == _TTF_TAG_GLYF:
+            if not inside:
+                f.err = TTF_ERR_BAD_TABLE
+                return
+            if tag == _TTF_TAG_HEAD:
+                f.off_head = off
+                f.len_head = ln
+            elif tag == _TTF_TAG_MAXP:
+                f.off_maxp = off
+                f.len_maxp = ln
+            elif tag == _TTF_TAG_HHEA:
+                f.off_hhea = off
+                f.len_hhea = ln
+            elif tag == _TTF_TAG_HMTX:
+                f.off_hmtx = off
+                f.len_hmtx = ln
+            elif tag == _TTF_TAG_CMAP:
+                f.off_cmap = off
+                f.len_cmap = ln
+            elif tag == _TTF_TAG_LOCA:
+                f.off_loca = off
+                f.len_loca = ln
+            else:
+                f.off_glyf = off
+                f.len_glyf = ln
+        i += 1
+    if f.off_head == 0 or f.off_maxp == 0 or f.off_hhea == 0 or f.off_hmtx == 0 or f.off_cmap == 0 or f.off_loca == 0 or f.off_glyf == 0:
+        f.err = TTF_ERR_MISSING_TABLE
+        return
+    if f.len_head < 54 or f.len_maxp < 6 or f.len_hhea < 36:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    if _dui_ttf_u32(f, f.off_head + 12) != _TTF_HEAD_MAGIC:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    f.units_per_em = _dui_ttf_u16(f, f.off_head + 18)
+    f.x_min = _dui_ttf_i16(f, f.off_head + 36)
+    f.y_min = _dui_ttf_i16(f, f.off_head + 38)
+    f.x_max = _dui_ttf_i16(f, f.off_head + 40)
+    f.y_max = _dui_ttf_i16(f, f.off_head + 42)
+    f.loc_format = _dui_ttf_i16(f, f.off_head + 50)
+    f.num_glyphs = _dui_ttf_u16(f, f.off_maxp + 4)
+    f.ascent = _dui_ttf_i16(f, f.off_hhea + 4)
+    f.descent = _dui_ttf_i16(f, f.off_hhea + 6)
+    f.line_gap = _dui_ttf_i16(f, f.off_hhea + 8)
+    _dui_ttf_read_typographic_metrics(f)
+    f.num_hmetrics = _dui_ttf_u16(f, f.off_hhea + 34)
+    if f.units_per_em < 16 or f.units_per_em > 16384:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    if f.loc_format != 0 and f.loc_format != 1:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    if f.num_glyphs < 1 or f.num_hmetrics < 1 or f.num_hmetrics > f.num_glyphs:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    if f.len_hmtx < 4 * f.num_hmetrics:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    loca_need = (f.num_glyphs + 1) * 2
+    if f.loc_format == 1:
+        loca_need = (f.num_glyphs + 1) * 4
+    if f.len_loca < loca_need:
+        f.err = TTF_ERR_BAD_TABLE
+        return
+    _dui_ttf_parse_cmap(f)
+    if f.cmap4 == 0 and f.cmap12 == 0:
+        f.err = TTF_ERR_NO_CMAP
+        return
+    if f.off_kern != 0:
+        _dui_ttf_parse_kern(f)
+
+
+def dui_ttf_load(data: list[int]) -> TtfFont:
+    """Parse a font from bytes (one int 0..255 per byte). The bytes are
+    copied; the caller keeps `data`. Check `.err` on the result."""
+    f = TtfFont()
+    for b in data:
+        f.data.append(b & 255)
+    _dui_ttf_parse(f)
+    return f
+
+
+def dui_ttf_load_file(path: str) -> TtfFont:
+    """Read and parse a .ttf file. A missing file gives err TTF_ERR_NO_FILE
+    (no trap). The bytes are not copied."""
+    f = TtfFont()
+    if not dui_ttf_fs.exists(path):
+        f.err = TTF_ERR_NO_FILE
+        return f
+    f.data = dui_ttf_fs.read_bytes(path)
+    _dui_ttf_parse(f)
+    return f
+
+
+def dui_ttf_error_text(err: int) -> str:
+    if err == TTF_OK:
+        return "ok"
+    if err == TTF_ERR_NO_FILE:
+        return "file not found"
+    if err == TTF_ERR_TRUNCATED:
+        return "truncated file"
+    if err == TTF_ERR_NOT_TRUETYPE:
+        return "not a TrueType font"
+    if err == TTF_ERR_CFF:
+        return "OpenType/CFF outlines are not supported"
+    if err == TTF_ERR_COLLECTION:
+        return "font collections (.ttc) are not supported"
+    if err == TTF_ERR_MISSING_TABLE:
+        return "a required table is missing"
+    if err == TTF_ERR_BAD_TABLE:
+        return "a required table is malformed"
+    if err == TTF_ERR_NO_CMAP:
+        return "no Unicode cmap (format 4 or 12)"
+    return "unknown error"
+
+
+
+def _dui_ttf_read_typographic_metrics(f: TtfFont):
+    """Resolve ascent, positive descent and gap once when loading the face."""
+    f.typo_ascent = f.ascent
+    f.typo_descent = -f.descent
+    f.typo_gap = f.line_gap
+    os2 = f.off_os2
+    if os2 <= 0:
+        return
+    use_typo = (_dui_ttf_u16(f, os2 + 62) & 128) != 0
+    if use_typo or (f.ascent == 0 and f.descent == 0):
+        f.typo_ascent = _dui_ttf_i16(f, os2 + 68)
+        f.typo_descent = -_dui_ttf_i16(f, os2 + 70)
+        f.typo_gap = _dui_ttf_i16(f, os2 + 72)
+        if not use_typo and f.typo_ascent == 0 and f.typo_descent == 0:
+            f.typo_ascent = _dui_ttf_u16(f, os2 + 74)
+            f.typo_descent = _dui_ttf_u16(f, os2 + 76)
+            f.typo_gap = 0
