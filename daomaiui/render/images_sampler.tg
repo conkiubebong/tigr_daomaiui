@@ -1,0 +1,130 @@
+# DuiImgMap: the transform from a destination pixel to a source sample, and its setup.
+
+from daomaiui.render.images_store import UiImages
+
+
+# ----------------------------------------------------------------- sampler ---
+
+class DuiImgMap:
+    """How one IMAGE command maps destination pixels to source pixels. The
+    source position of destination pixel (X, Y) (its centre) is
+    is computed in 16.16 source pixels. Odd quarter turns exchange the
+    destination axes. Sampling any span gives the same pixels whether it
+    is drawn in one piece or split by clipping or dirty regions."""
+
+    off: int                 # pool offset of the image's pixel (0, 0)
+    stride: int              # its width
+    sx0: int                 # source rectangle, whole pixels, half-open:
+    sy0: int                 #   samples are clamped into it (edge pixels
+    sx1: int                 #   repeat, no bleeding from outside the rect)
+    sy1: int
+    u0: int
+    du: int
+    v0: int
+    dv: int
+    mode: int                # DUI_SAMPLE_*
+    turn: int                # clockwise quarter turns
+    op: int                  # tint alpha (opacity) 0..255
+    tinted: bool             # tint RGB is not white: multiply
+    tr: int
+    tg: int
+    tb: int
+    opaque: bool             # every source pixel has alpha 255
+
+    def __init__(self):
+        self.off = 0
+        self.stride = 0
+        self.sx0 = 0
+        self.sy0 = 0
+        self.sx1 = 0
+        self.sy1 = 0
+        self.u0 = 0
+        self.du = 0
+        self.v0 = 0
+        self.dv = 0
+        self.mode = 0
+        self.turn = 0
+        self.op = 255
+        self.tinted = False
+        self.tr = 255
+        self.tg = 255
+        self.tb = 255
+        self.opaque = True
+
+
+def dui_img_map_setup(m: DuiImgMap, images: UiImages, slot: int, dx: int, dy: int, dw: int, dh: int, sx: int, sy: int, sw: int, sh: int, tint: int, mode: int) -> bool:
+    """Prepare `m` for drawing slot `slot` into the destination box (dx, dy,
+    dw, dh) from the source rectangle (sx, sy, sw, sh), all 24.8 (sw <= 0:
+    the whole image). `mode` holds the filter and bits 2-3 encode clockwise
+    quarter turns. False when there is nothing to draw."""
+    iw = images.ws[slot]
+    ih = images.hs[slot]
+    if iw <= 0 or ih <= 0 or dw <= 0 or dh <= 0:
+        return False
+    if sw <= 0 or sh <= 0:
+        sx = 0
+        sy = 0
+        sw = iw * 256
+        sh = ih * 256
+    m.off = images.offs[slot]
+    m.stride = iw
+    x0 = sx >> 8
+    y0 = sy >> 8
+    x1 = (sx + sw + 255) >> 8
+    y1 = (sy + sh + 255) >> 8
+    if x0 < 0:
+        x0 = 0
+    if y0 < 0:
+        y0 = 0
+    if x1 > iw:
+        x1 = iw
+    if y1 > ih:
+        y1 = ih
+    if x1 <= x0 or y1 <= y0:
+        return False
+    m.sx0 = x0
+    m.sy0 = y0
+    m.sx1 = x1
+    m.sy1 = y1
+    # Derive the phase at the destination's first pixel, then rebase it for
+    # absolute raster coordinates using the same fixed-point step as the span.
+    # Measuring the phase from framebuffer pixel zero made the result drift
+    # when the same destination rectangle moved across the framebuffer.
+    left = dx >> 8
+    top = dy >> 8
+    px = 128 - (dx & 255)
+    py = 128 - (dy & 255)
+    m.du = (sw << 16) // dw
+    m.dv = (sh << 16) // dh
+    m.u0 = (sx << 8) + ((px * sw) << 8) // dw
+    m.v0 = (sy << 8) + ((py * sh) << 8) // dh
+    m.mode = mode & 3
+    m.turn = (mode >> 2) & 3
+    if m.turn == 1:
+        m.du = (sw << 16) // dh
+        m.dv = -((sh << 16) // dw)
+        m.u0 = (sx << 8) + ((py * sw) << 8) // dh
+        m.v0 = ((sy + sh) << 8) - ((px * sh) << 8) // dw
+    elif m.turn == 2:
+        m.du = -m.du
+        m.dv = -m.dv
+        m.u0 = ((sx + sw) << 8) - ((px * sw) << 8) // dw
+        m.v0 = ((sy + sh) << 8) - ((py * sh) << 8) // dh
+    elif m.turn == 3:
+        m.du = -((sw << 16) // dh)
+        m.dv = (sh << 16) // dw
+        m.u0 = ((sx + sw) << 8) - ((py * sw) << 8) // dh
+        m.v0 = (sy << 8) + ((px * sh) << 8) // dw
+    if (m.turn & 1) != 0:
+        m.u0 -= top * m.du
+        m.v0 -= left * m.dv
+    else:
+        m.u0 -= left * m.du
+        m.v0 -= top * m.dv
+    m.op = (tint >> 24) & 255
+    m.tr = (tint >> 16) & 255
+    m.tg = (tint >> 8) & 255
+    m.tb = tint & 255
+    m.tinted = (tint & 0xFFFFFF) != 0xFFFFFF
+    m.opaque = images.opq[slot] != 0
+    return m.op > 0

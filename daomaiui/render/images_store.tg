@@ -1,0 +1,256 @@
+# UiImages: the table of registered images (slots, pixels, reuse).
+
+from daomaiui.core.types import UiDrawList, DUI_CMD_STRIDE, DUI_CMD_IMAGE
+from daomaiui.render.images_pool import _dui_img_all_opaque, _dui_img_copy, _dui_img_copy_from_pool, _dui_img_grow, _dui_img_zero, DUI_IMG_EXT
+
+
+class UiImages:
+    """Registry of images by id (>= 1). Version counters start at 1 and grow
+    by one on every update; `stamp` copies them into a draw list."""
+
+    ids: list[int]           # per slot: the id held (slot + 1), 0 = free
+    ws: list[int]
+    hs: list[int]
+    vers: list[int]
+    offs: list[int]          # where the slot's pixels start in `pool`
+    caps: list[int]          # room at `offs[slot]`, pixels
+    opq: list[int]           # 1: every pixel has alpha 255
+    pool: list[int]
+    wasted: int              # pixels of the pool no slot uses
+    updates: int             # statistics: register + update calls
+    copied: int              # statistics: pixels copied in by them
+
+    def __init__(self):
+        self.ids = []
+        self.ws = []
+        self.hs = []
+        self.vers = []
+        self.offs = []
+        self.caps = []
+        self.opq = []
+        self.pool = []
+        self.wasted = 0
+        self.updates = 0
+        self.copied = 0
+
+    def slot_of(self, image: int) -> int:
+        """Slot of image `image`, or -1 when it is not registered."""
+        s = image - 1
+        if s < 0 or s >= len(self.ids):
+            return -1
+        if self.ids[s] != image:
+            return -1
+        return s
+
+    def count(self) -> int:
+        """Images registered now."""
+        c = 0
+        for v in self.ids:
+            if v != 0:
+                c += 1
+        return c
+
+    def width(self, image: int) -> int:
+        s = self.slot_of(image)
+        if s < 0:
+            return 0
+        return self.ws[s]
+
+    def height(self, image: int) -> int:
+        s = self.slot_of(image)
+        if s < 0:
+            return 0
+        return self.hs[s]
+
+    def version(self, image: int) -> int:
+        """Current version of `image` (1 after `register`), -1 if unknown."""
+        s = self.slot_of(image)
+        if s < 0:
+            return -1
+        return self.vers[s]
+
+    def is_opaque(self, image: int) -> bool:
+        s = self.slot_of(image)
+        if s < 0:
+            return False
+        return self.opq[s] != 0
+
+    def offset(self, image: int) -> int:
+        """Where the pixels of `image` start in `pool` (row-major, `width`
+        per row); -1 if unknown. For code that writes pixels in place, which
+        must then call `touch`."""
+        s = self.slot_of(image)
+        if s < 0:
+            return -1
+        return self.offs[s]
+
+    def pixel(self, image: int, x: int, y: int) -> int:
+        s = self.slot_of(image)
+        if s < 0:
+            return 0
+        return self.pool[self.offs[s] + y * self.ws[s] + x]
+
+    def _alloc(self, n: int) -> int:
+        at = len(self.pool)
+        _dui_img_grow(self.pool, n)
+        return at
+
+    def register(self, w: int, h: int, pixels: list[int]) -> int:
+        """Add an image of w x h pixels (0xAARRGGBB, row-major; `pixels` may
+        be shorter: the rest is transparent). Returns its id (>= 1)."""
+        if w < 0:
+            w = 0
+        if h < 0:
+            h = 0
+        n = w * h
+        s = -1
+        i = 0
+        while i < len(self.ids) and s < 0:
+            if self.ids[i] == 0:
+                s = i
+            i += 1
+        if s < 0:
+            s = len(self.ids)
+            self.ids.append(0)
+            self.ws.append(0)
+            self.hs.append(0)
+            self.vers.append(0)
+            self.offs.append(0)
+            self.caps.append(0)
+            self.opq.append(0)
+        if self.caps[s] < n:
+            self.wasted += self.caps[s]
+            self.offs[s] = self._alloc(n)
+            self.caps[s] = n
+        self.ids[s] = s + 1
+        self.ws[s] = w
+        self.hs[s] = h
+        self.vers[s] = 1
+        self._fill(s, pixels, n, True)
+        self.updates += 1
+        self._maybe_compact()
+        return s + 1
+
+    def _fill(self, s: int, pixels: list[int], n: int, scan: bool):
+        off = self.offs[s]
+        m = len(pixels)
+        if m > n:
+            m = n
+        _dui_img_copy(self.pool, off, pixels, m)
+        if m < n:
+            _dui_img_zero(self.pool, off + m, n - m)
+        self.copied += m
+        op = 1
+        if m < n:
+            op = 0
+        elif scan:
+            if not _dui_img_all_opaque(self.pool, off, n):
+                op = 0
+        self.opq[s] = op
+
+    def update(self, image: int, w: int, h: int, pixels: list[int]) -> bool:
+        """New pixels for `image` (the size may change). Its version grows
+        by one. False when the id is unknown."""
+        return self._update(image, w, h, pixels, True)
+
+    def update_opaque(self, image: int, w: int, h: int, pixels: list[int]) -> bool:
+        """`update` for pixels the caller knows to be opaque (a decoded
+        video frame): no scan, the opaque fast paths are taken."""
+        return self._update(image, w, h, pixels, False)
+
+    def _update(self, image: int, w: int, h: int, pixels: list[int], scan: bool) -> bool:
+        s = self.slot_of(image)
+        if s < 0:
+            return False
+        if w < 0:
+            w = 0
+        if h < 0:
+            h = 0
+        n = w * h
+        if self.caps[s] < n:
+            self.wasted += self.caps[s]
+            self.offs[s] = self._alloc(n)
+            self.caps[s] = n
+        self.ws[s] = w
+        self.hs[s] = h
+        self.vers[s] = self.vers[s] + 1
+        self._fill(s, pixels, n, scan)
+        self.updates += 1
+        self._maybe_compact()
+        return True
+
+    def update_bgra(self, image: int, w: int, h: int, data: list[u8], stride: int) -> bool:
+        """New pixels from a packed 32-bit B, G, R, A byte buffer (what most
+        decoders and Windows produce), `stride` bytes per row. One
+        conversion pass; the image then draws like any other."""
+        px: list[int] = []
+        y = 0
+        while y < h:
+            o = y * stride
+            x = 0
+            while x < w:
+                px.append(data.read_u32_le(o))
+                o += 4
+                x += 1
+            y += 1
+        return self._update(image, w, h, px, True)
+
+    def touch(self, image: int, opaque: bool):
+        """The pixels of `image` were changed in place (through `offset`):
+        count a new version."""
+        s = self.slot_of(image)
+        if s < 0:
+            return
+        self.vers[s] = self.vers[s] + 1
+        if opaque:
+            self.opq[s] = 1
+        else:
+            self.opq[s] = 0
+
+    def free(self, image: int):
+        """Forget `image`; its id may be handed out again by `register`."""
+        s = self.slot_of(image)
+        if s < 0:
+            return
+        self.ids[s] = 0
+        self.ws[s] = 0
+        self.hs[s] = 0
+        self.vers[s] = 0
+
+    def _maybe_compact(self):
+        if self.wasted > 65536 and self.wasted * 2 > len(self.pool):
+            self.compact()
+
+    def compact(self):
+        """Move every image to the front of a new pool, dropping the holes
+        left by freed or grown images."""
+        np: list[int] = []
+        s = 0
+        n = len(self.ids)
+        while s < n:
+            if self.ids[s] != 0:
+                k = self.ws[s] * self.hs[s]
+                at = len(np)
+                _dui_img_grow(np, k)
+                _dui_img_copy_from_pool(np, at, self.pool, self.offs[s], k)
+                self.offs[s] = at
+                self.caps[s] = k
+            else:
+                self.caps[s] = 0
+            s += 1
+        self.pool = np
+        self.wasted = 0
+
+    def stamp(self, draw: UiDrawList):
+        """Write the current version of every image an IMAGE command of
+        `draw` refers to into its parameter block (-1 for an unknown id).
+        Back ends call this before comparing or rendering a draw list."""
+        n = len(draw.cmds)
+        i = 0
+        while i < n:
+            if draw.cmds[i] == DUI_CMD_IMAGE:
+                p1 = draw.cmds[i + 6]
+                if p1 > 0 and p1 + DUI_IMG_EXT <= len(draw.ext):
+                    img = draw.ext[p1]
+                    draw.ext[p1 + 1] = self.version(img)
+            i += DUI_CMD_STRIDE

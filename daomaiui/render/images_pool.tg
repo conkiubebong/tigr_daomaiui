@@ -1,0 +1,48 @@
+# Image pool constants and the low-level pool helpers (grow, copy, zero, opacity test, solid colour).
+
+DUI_SAMPLE_NEAREST = 0
+DUI_SAMPLE_BILINEAR = 1
+DUI_IMG_EXT = 11             # ints per IMAGE parameter block in UiDrawList.ext:
+                             #   id, version, sx, sy, sw, sh, tl, tr, br, bl, sampling
+
+
+
+# ------------------------------------------------------------ pool helpers ---
+# (list FIELDS cannot take resize / copy_from directly in this compiler: the
+# list is passed to a helper as a parameter instead.)
+
+def _dui_img_grow(p: list[int], n: int):
+    p.resize(len(p) + n)
+
+
+def _dui_img_copy(pool: list[int], off: int, src: list[int], n: int):
+    if n > 0:
+        pool.copy_from(src, 0, off, n)
+
+
+def _dui_img_copy_from_pool(dst: list[int], at: int, pool: list[int], off: int, n: int):
+    if n > 0:
+        dst.copy_from(pool, off, at, n)
+
+
+def _dui_img_zero(pool: list[int], off: int, n: int):
+    if n > 0:
+        pool.fill(0, off, n)
+
+
+def _dui_img_all_opaque(pool: list[int], off: int, n: int) -> bool:
+    i = off
+    end = off + n
+    while i < end:
+        if pool[i] < 0xFF000000 or pool[i] > 0xFFFFFFFF:
+            return False
+        i += 1
+    return True
+
+
+def dui_image_pixels(w: int, h: int, color: int) -> list[int]:
+    """A w x h pixel list filled with `color` (to register a blank image)."""
+    p: list[int] = []
+    p.resize(w * h)
+    p.fill(color)
+    return p

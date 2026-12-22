@@ -1,0 +1,91 @@
+# Drawing an IMAGE command into a pixel buffer.
+
+from daomaiui.render.paint import DuiPainter, _dp_begin, _dp_fit_radii, _dp_rrect_path
+from daomaiui.render.images_sampler import DuiImgMap
+from daomaiui.render.images_span import dui_img_span
+
+
+def _dui_img_sweep(pt: DuiPainter, pix: list[int], src: list[int], m: DuiImgMap):
+    """`_dp_sweep` of dui_paint with the image as the paint source: the
+    accumulated cells of the shape (a rounded rectangle) become coverage
+    spans, each filled with image samples."""
+    nrows = pt.ry1 - pt.ry0
+    cx0 = pt.cx0
+    cx1 = pt.cx1
+    w = pt.w
+    row = 0
+    while row < nrows:
+        c = pt.row_head[row]
+        if c >= 0:
+            y = pt.ry0 + row
+            acc = 0
+            px = cx0
+            while c >= 0:
+                x = pt.c_x[c]
+                if acc != 0 and x > px:
+                    a = acc * 512
+                    if a < 0:
+                        a = 0 - a
+                    v = (a * 255 + 65536) >> 17
+                    if v > 255:
+                        v = 255
+                    if v > 0:
+                        dui_img_span(pix, w, src, m, y, px, x, v)
+                acc += pt.c_cover[c]
+                if x >= cx0:
+                    a = acc * 512 - pt.c_area[c]
+                    if a < 0:
+                        a = 0 - a
+                    v = (a * 255 + 65536) >> 17
+                    if v > 255:
+                        v = 255
+                    if v > 0:
+                        dui_img_span(pix, w, src, m, y, x, x + 1, v)
+                    px = x + 1
+                c = pt.c_next[c]
+            if acc != 0 and px < cx1:
+                a = acc * 512
+                if a < 0:
+                    a = 0 - a
+                v = (a * 255 + 65536) >> 17
+                if v > 255:
+                    v = 255
+                if v > 0:
+                    dui_img_span(pix, w, src, m, y, px, cx1, v)
+        row += 1
+
+
+def dui_img_draw(pt: DuiPainter, pix: list[int], src: list[int], m: DuiImgMap, x: int, y: int, w: int, h: int, tl: int, tr: int, br: int, bl: int):
+    """Draw the image mapped by `m` into the box (x, y, w, h) (24.8) with
+    the given corner radii, under the painter's clip. A pixel-aligned box
+    with square corners is filled row by row; anything else goes through
+    the painter's exact-area coverage (anti-aliased rounded corners and
+    fractional edges)."""
+    if w <= 0 or h <= 0:
+        return
+    sq = tl <= 0 and tr <= 0 and br <= 0 and bl <= 0
+    if sq and (x & 255) == 0 and (y & 255) == 0 and (w & 255) == 0 and (h & 255) == 0:
+        X0 = x >> 8
+        Y0 = y >> 8
+        X1 = (x + w) >> 8
+        Y1 = (y + h) >> 8
+        if X0 < pt.cx0:
+            X0 = pt.cx0
+        if Y0 < pt.cy0:
+            Y0 = pt.cy0
+        if X1 > pt.cx1:
+            X1 = pt.cx1
+        if Y1 > pt.cy1:
+            Y1 = pt.cy1
+        if X1 <= X0:
+            return
+        yy = Y0
+        while yy < Y1:
+            dui_img_span(pix, pt.w, src, m, yy, X0, X1, 255)
+            yy += 1
+        return
+    if not _dp_begin(pt, x, y, x + w, y + h):
+        return
+    _dp_fit_radii(pt, w, h, tl, tr, br, bl)
+    _dp_rrect_path(pt, x, y, x + w, y + h, pt.q_tl, pt.q_tr, pt.q_br, pt.q_bl, False)
+    _dui_img_sweep(pt, pix, src, m)

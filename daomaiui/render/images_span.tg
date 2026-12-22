@@ -1,0 +1,231 @@
+# Sampling one scan line of an image: nearest, bilinear, turned and blended spans.
+
+from daomaiui.render.images_pool import DUI_SAMPLE_NEAREST
+from daomaiui.render.images_sampler import DuiImgMap
+
+
+def _dui_img_blend(pix: list[int], i: int, c: int, a: int):
+    """Straight-alpha source-over of colour `c` (its alpha ignored) with
+    alpha `a` (1..254) onto an opaque destination: the formula of
+    UiFramebuffer.span, so an image pixel blends like a translucent rect."""
+    d = pix[i]
+    na = 255 - a
+    rb = (d & 0xFF00FF) * na + (c & 0xFF00FF) * a + 0x800080
+    rb = ((rb + ((rb >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF
+    g = (d & 0xFF00) * na + (c & 0xFF00) * a + 0x8000
+    g = ((g + ((g >> 8) & 0xFF00)) >> 8) & 0xFF00
+    pix[i] = 0xFF000000 | rb | g
+
+
+def _dui_img_bilinear(src: list[int], m: DuiImgMap, u: int, r0: int, r1: int, fy: int) -> int:
+    """Bilinear sample at u (16.16) between rows r0 and r1 (pool offsets of
+    their first pixel) with weight fy (0..256) of r1. Opaque images are
+    interpolated on the stored values, others premultiplied."""
+    uu = u - 32768
+    i0 = uu >> 16
+    fx = (uu >> 8) & 255
+    i1 = i0 + 1
+    if i0 < m.sx0:
+        i0 = m.sx0
+        if i1 < m.sx0:
+            i1 = m.sx0
+    if i1 >= m.sx1:
+        i1 = m.sx1 - 1
+        if i0 >= m.sx1:
+            i0 = m.sx1 - 1
+    c00 = src[r0 + i0]
+    c01 = src[r0 + i1]
+    c10 = src[r1 + i0]
+    c11 = src[r1 + i1]
+    gx = 256 - fx
+    gy = 256 - fy
+    if m.opaque:
+        rbt = ((c00 & 0xFF00FF) * gx + (c01 & 0xFF00FF) * fx + 0x800080) >> 8
+        gt = ((c00 & 0xFF00) * gx + (c01 & 0xFF00) * fx + 0x8000) >> 8
+        rbb = ((c10 & 0xFF00FF) * gx + (c11 & 0xFF00FF) * fx + 0x800080) >> 8
+        gb = ((c10 & 0xFF00) * gx + (c11 & 0xFF00) * fx + 0x8000) >> 8
+        rbt = rbt & 0xFF00FF
+        rbb = rbb & 0xFF00FF
+        gt = gt & 0xFF00
+        gb = gb & 0xFF00
+        rb = ((rbt * gy + rbb * fy + 0x800080) >> 8) & 0xFF00FF
+        g = ((gt * gy + gb * fy + 0x8000) >> 8) & 0xFF00
+        return 0xFF000000 | rb | g
+    # Premultiplied: weights w00..w11 sum to 65536.
+    w00 = gx * gy
+    w01 = fx * gy
+    w10 = gx * fy
+    w11 = fx * fy
+    a00 = (c00 >> 24) & 255
+    a01 = (c01 >> 24) & 255
+    a10 = (c10 >> 24) & 255
+    a11 = (c11 >> 24) & 255
+    aa = a00 * w00 + a01 * w01 + a10 * w10 + a11 * w11
+    if aa <= 0:
+        return 0
+    r = ((c00 >> 16) & 255) * a00 * w00 + ((c01 >> 16) & 255) * a01 * w01 + ((c10 >> 16) & 255) * a10 * w10 + ((c11 >> 16) & 255) * a11 * w11
+    g2 = ((c00 >> 8) & 255) * a00 * w00 + ((c01 >> 8) & 255) * a01 * w01 + ((c10 >> 8) & 255) * a10 * w10 + ((c11 >> 8) & 255) * a11 * w11
+    b = (c00 & 255) * a00 * w00 + (c01 & 255) * a01 * w01 + (c10 & 255) * a10 * w10 + (c11 & 255) * a11 * w11
+    half = aa // 2
+    rr = (r + half) // aa
+    gg = (g2 + half) // aa
+    bb = (b + half) // aa
+    a = (aa + 32768) >> 16
+    return (a << 24) | (rr << 16) | (gg << 8) | bb
+
+
+def _dui_img_turn_span(pix: list[int], dst: int, src: list[int], m: DuiImgMap, y: int, x0: int, x1: int, opacity: int):
+    u = m.u0 + x0 * m.du
+    v = m.v0 + y * m.dv
+    du = m.du
+    dv = 0
+    if m.turn != 2:
+        u = m.u0 + y * m.du
+        v = m.v0 + x0 * m.dv
+        du = 0
+        dv = m.dv
+    plain = opacity == 255 and m.opaque and not m.tinted
+    stop = dst + x1 - x0
+    while dst < stop:
+        c = 0
+        if m.mode == DUI_SAMPLE_NEAREST:
+            iy = max(m.sy0, min(m.sy1 - 1, v >> 16))
+            ix = max(m.sx0, min(m.sx1 - 1, u >> 16))
+            c = src[m.off + iy * m.stride + ix]
+        else:
+            vv = v - 32768
+            ry = vv >> 16
+            r0 = m.off + max(m.sy0, min(m.sy1 - 1, ry)) * m.stride
+            r1 = m.off + max(m.sy0, min(m.sy1 - 1, ry + 1)) * m.stride
+            c = _dui_img_bilinear(src, m, u, r0, r1, (vv >> 8) & 255)
+        if plain:
+            pix[dst] = c
+        else:
+            _dui_img_put(pix, dst, c, opacity, m)
+        u += du
+        v += dv
+        dst += 1
+
+
+def dui_img_span(pix: list[int], w: int, src: list[int], m: DuiImgMap, y: int, x0: int, x1: int, cov: int):
+    """Draw the image into pixels [x0, x1) of row y (already clipped) with
+    shape coverage `cov` (1..255)."""
+    k = m.op
+    if cov < 255:
+        k = (k * cov + 127) // 255
+    if k <= 0:
+        return
+    i = y * w + x0
+    if m.turn != 0:
+        _dui_img_turn_span(pix, i, src, m, y, x0, x1, k)
+        return
+    end = y * w + x1
+    u = m.u0 + x0 * m.du
+    v = m.v0 + y * m.dv
+    plain = k == 255 and m.opaque and not m.tinted
+    if m.mode == DUI_SAMPLE_NEAREST:
+        row = v >> 16
+        if row < m.sy0:
+            row = m.sy0
+        if row >= m.sy1:
+            row = m.sy1 - 1
+        base = m.off + row * m.stride
+        ua = u >> 16
+        ub = (u + (x1 - 1 - x0) * m.du) >> 16
+        inside = ua >= m.sx0 and ub < m.sx1
+        if plain and inside:
+            if m.du == 65536:
+                # 1:1 opaque: one memory copy for the whole span.
+                pix.copy_from(src, base + ua, i, x1 - x0)
+                return
+            while i < end:
+                pix[i] = src[base + (u >> 16)]
+                u += m.du
+                i += 1
+            return
+        while i < end:
+            sxi = u >> 16
+            if sxi < m.sx0:
+                sxi = m.sx0
+            elif sxi >= m.sx1:
+                sxi = m.sx1 - 1
+            c = src[base + sxi]
+            _dui_img_put(pix, i, c, k, m)
+            u += m.du
+            i += 1
+        return
+    # Bilinear.
+    vv = v - 32768
+    ry0 = vv >> 16
+    fy = (vv >> 8) & 255
+    ry1 = ry0 + 1
+    if ry0 < m.sy0:
+        ry0 = m.sy0
+        if ry1 < m.sy0:
+            ry1 = m.sy0
+    if ry1 >= m.sy1:
+        ry1 = m.sy1 - 1
+        if ry0 >= m.sy1:
+            ry0 = m.sy1 - 1
+    r0 = m.off + ry0 * m.stride
+    r1 = m.off + ry1 * m.stride
+    if plain:
+        # Opaque, untinted, full coverage: `_dui_img_bilinear` inlined (same
+        # arithmetic, so the same pixels) - the common case of a video tile.
+        sx0 = m.sx0
+        sxl = m.sx1 - 1
+        du = m.du
+        gy = 256 - fy
+        while i < end:
+            uu = u - 32768
+            i0 = uu >> 16
+            fx = (uu >> 8) & 255
+            i1 = i0 + 1
+            if i0 < sx0:
+                i0 = sx0
+                if i1 < sx0:
+                    i1 = sx0
+            if i1 > sxl:
+                i1 = sxl
+                if i0 > sxl:
+                    i0 = sxl
+            c00 = src[r0 + i0]
+            c01 = src[r0 + i1]
+            c10 = src[r1 + i0]
+            c11 = src[r1 + i1]
+            gx = 256 - fx
+            rbt = (((c00 & 0xFF00FF) * gx + (c01 & 0xFF00FF) * fx + 0x800080) >> 8) & 0xFF00FF
+            gt = (((c00 & 0xFF00) * gx + (c01 & 0xFF00) * fx + 0x8000) >> 8) & 0xFF00
+            rbb = (((c10 & 0xFF00FF) * gx + (c11 & 0xFF00FF) * fx + 0x800080) >> 8) & 0xFF00FF
+            gb = (((c10 & 0xFF00) * gx + (c11 & 0xFF00) * fx + 0x8000) >> 8) & 0xFF00
+            pix[i] = 0xFF000000 | (((rbt * gy + rbb * fy + 0x800080) >> 8) & 0xFF00FF) | (((gt * gy + gb * fy + 0x8000) >> 8) & 0xFF00)
+            u += du
+            i += 1
+        return
+    while i < end:
+        c = _dui_img_bilinear(src, m, u, r0, r1, fy)
+        if plain:
+            pix[i] = c
+        else:
+            _dui_img_put(pix, i, c, k, m)
+        u += m.du
+        i += 1
+
+
+def _dui_img_put(pix: list[int], i: int, c: int, k: int, m: DuiImgMap):
+    """Tint `c`, scale its alpha by k / 255 and blend it into pix[i]."""
+    sa = (c >> 24) & 255
+    if m.tinted:
+        r = (((c >> 16) & 255) * m.tr + 127) // 255
+        g = (((c >> 8) & 255) * m.tg + 127) // 255
+        b = ((c & 255) * m.tb + 127) // 255
+        c = (r << 16) | (g << 8) | b
+    a = sa
+    if k < 255:
+        a = (sa * k + 127) // 255
+    if a <= 0:
+        return
+    if a >= 255:
+        pix[i] = 0xFF000000 | (c & 0xFFFFFF)
+        return
+    _dui_img_blend(pix, i, c, a)
