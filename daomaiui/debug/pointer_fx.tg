@@ -1,0 +1,454 @@
+"""An animated cartoon pointer for the debug driver. When a tool clicks or scrolls through the
+inspector, a cute animal (mouse, cat, bunny, chick, bear, frog or panda, a different one each time)
+runs to the widget, outlines it, squishes as it presses, and a ripple with sparkles marks the click.
+A small label names what is being pressed. It only paints: it never receives input.
+
+Everything is drawn from circles, rounded rectangles and lines, so no image files are needed.
+Used by `daomaiui.debug.driver`; call `dui_fx_draw` just before `ui.end_frame()`."""
+
+from daomaiui.core.context import Ui
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.text.labels import dui_text_advance, dui_text_height
+
+
+def _dfx_text_w(ui: Ui, s: str, size: int, kind: int) -> int:
+    return dui_text_advance(s, ui.font)
+
+
+def _dfx_text(ui: Ui, x: int, y: int, s: str, size: int, kind: int, color: int) -> int:
+    return ui.paint_text(x, y, s, ui.font, color)
+
+
+def _dfx_disc(ui: Ui, cx: int, cy: int, r: int, color: int) -> None:
+    if r < 1:
+        r = 1
+    ui.paint_circle(cx * 256, cy * 256, r * 256, color)
+
+
+def _dfx_rect(ui: Ui, x: int, y: int, w: int, h: int, r: int, color: int) -> None:
+    ui.paint_rrect(x * 256, y * 256, w * 256, h * 256, r * 256, color)
+
+
+def _dfx_frame(ui: Ui, x: int, y: int, w: int, h: int, r: int, color: int) -> None:
+    ui.paint_stroke(x * 256, y * 256, w * 256, h * 256, r * 256, 256, DUI_STROKE_INSIDE, color)
+
+
+def _dfx_line(ui: Ui, x0: int, y0: int, x1: int, y1: int, color: int) -> None:
+    ui.paint_line(x0 * 256, y0 * 256, x1 * 256, y1 * 256, 256, 0, color)
+
+
+def _dfx_shadow(ui: Ui, x: int, y: int, w: int, h: int, r: int, dy: int, blur: int, color: int) -> None:
+    ui.paint_shadow1(x * 256, y * 256, w * 256, h * 256, r * 256, 0, dy * 256, blur * 256, 0, color, False)
+
+DUI_FX_IDLE: int = 0
+DUI_FX_MOVE: int = 1
+DUI_FX_PRESS: int = 2
+DUI_FX_RELEASE: int = 3
+
+DUI_PET_MOUSE: int = 0
+DUI_PET_CAT: int = 1
+DUI_PET_BUNNY: int = 2
+DUI_PET_CHICK: int = 3
+DUI_PET_BEAR: int = 4
+DUI_PET_FROG: int = 5
+DUI_PET_PANDA: int = 6
+DUI_PET_COUNT: int = 7
+
+_DFX_MOVE_MIN_MS: int = 260
+_DFX_MOVE_MAX_MS: int = 720
+_DFX_PRESS_MS: int = 170
+_DFX_RELEASE_MS: int = 330
+_DFX_LINGER_MS: int = 2600
+_DFX_RIPPLE_MS: int = 520
+
+
+class DuiPointerFx:
+    stage: int
+    shown: bool
+    x: int          # where the nose is now
+    y: int
+    sx: int         # where this run started
+    sy: int
+    tx: int         # where it is going
+    ty: int
+    t0: int         # when the current stage started
+    dur: int        # length of the move
+    last_ms: int
+    click_ms: int   # when the press landed (ripple clock)
+    label: str
+    hx: int         # outline of the target widget (hw = 0: none)
+    hy: int
+    hw: int
+    hh: int
+    pet: int        # which animal (PET_*)
+    count: int
+
+    def __init__(self) -> None:
+        self.pet = DUI_PET_MOUSE
+        self.count = 0
+        self.stage = DUI_FX_IDLE
+        self.shown = False
+        self.x = 0
+        self.y = 0
+        self.sx = 0
+        self.sy = 0
+        self.tx = 0
+        self.ty = 0
+        self.t0 = 0
+        self.dur = _DFX_MOVE_MIN_MS
+        self.last_ms = 0
+        self.click_ms = -100000
+        self.label = ""
+        self.hx = 0
+        self.hy = 0
+        self.hw = 0
+        self.hh = 0
+
+
+def _dfx_ease(t: int) -> int:
+    """Smoothstep of t in 0..1000 -> 0..1000."""
+    if t <= 0:
+        return 0
+    if t >= 1000:
+        return 1000
+    return t * t * (3000 - 2 * t) // 1000000
+
+
+def _dfx_alpha(color: int, a: int) -> int:
+    """`color` (0xAARRGGBB) with alpha a in 0..255."""
+    if a < 0:
+        a = 0
+    if a > 255:
+        a = 255
+    return (a << 24) | (color & 0xFFFFFF)
+
+
+def dui_fx_start(fx: DuiPointerFx, now: int, sw: int, sh: int, tx: int, ty: int, label: str, hx: int, hy: int, hw: int, hh: int) -> None:
+    """Send the mouse to (tx, ty). The first run starts from the bottom-right corner."""
+    if not fx.shown:
+        fx.x = sw - 60
+        fx.y = sh - 60
+    fx.shown = True
+    # a different animal each click
+    fx.count += 1
+    p: int = (now // 7 + fx.count * 3) % DUI_PET_COUNT
+    if p == fx.pet:
+        p = (p + 1) % DUI_PET_COUNT
+    fx.pet = p
+    fx.sx = fx.x
+    fx.sy = fx.y
+    fx.tx = tx
+    fx.ty = ty
+    dx: int = tx - fx.x
+    dy: int = ty - fx.y
+    if dx < 0:
+        dx = -dx
+    if dy < 0:
+        dy = -dy
+    d: int = dx + dy
+    fx.dur = _DFX_MOVE_MIN_MS + d // 2
+    if fx.dur > _DFX_MOVE_MAX_MS:
+        fx.dur = _DFX_MOVE_MAX_MS
+    fx.stage = DUI_FX_MOVE
+    fx.t0 = now
+    fx.last_ms = now
+    fx.label = label
+    fx.hx = hx
+    fx.hy = hy
+    fx.hw = hw
+    fx.hh = hh
+
+
+def dui_fx_update(fx: DuiPointerFx, now: int) -> int:
+    """Advance the animation. Returns 1 when the mouse arrives (press now), 2 when it lets go
+    (the click happens now), else 0."""
+    ev: int = 0
+    if fx.stage == DUI_FX_MOVE:
+        t: int = (now - fx.t0) * 1000 // fx.dur
+        e: int = _dfx_ease(t)
+        fx.x = fx.sx + (fx.tx - fx.sx) * e // 1000
+        fx.y = fx.sy + (fx.ty - fx.sy) * e // 1000
+        if t >= 1000:
+            fx.x = fx.tx
+            fx.y = fx.ty
+            fx.stage = DUI_FX_PRESS
+            fx.t0 = now
+            fx.click_ms = now
+            ev = 1
+    elif fx.stage == DUI_FX_PRESS:
+        if now - fx.t0 >= _DFX_PRESS_MS:
+            fx.stage = DUI_FX_RELEASE
+            fx.t0 = now
+            ev = 2
+    elif fx.stage == DUI_FX_RELEASE:
+        if now - fx.t0 >= _DFX_RELEASE_MS:
+            fx.stage = DUI_FX_IDLE
+    if fx.stage != DUI_FX_IDLE:
+        fx.last_ms = now
+    return ev
+
+
+def dui_fx_busy(fx: DuiPointerFx) -> bool:
+    return fx.stage != DUI_FX_IDLE
+
+
+def dui_fx_visible(fx: DuiPointerFx, now: int) -> bool:
+    return fx.shown and (fx.stage != DUI_FX_IDLE or now - fx.last_ms < _DFX_LINGER_MS)
+
+
+def _dfx_squish(fx: DuiPointerFx, now: int) -> int:
+    """Size of the mouse in permille: it flattens while pressing and bounces back."""
+    if fx.stage == DUI_FX_PRESS:
+        t: int = (now - fx.t0) * 1000 // _DFX_PRESS_MS
+        return 1000 - 190 * _dfx_ease(t) // 1000
+    if fx.stage == DUI_FX_RELEASE:
+        t2: int = (now - fx.t0) * 1000 // _DFX_RELEASE_MS
+        return 810 + 190 * _dfx_ease(t2) // 1000
+    return 1000
+
+
+def _dfx_k(v: int, u: int, s: int) -> int:
+    """v design units scaled by density u and the squish s (permille)."""
+    return v * u * s // 1000
+
+
+def _dfx_eyes(ui: Ui, cx: int, cy: int, u: int, s: int, blink: bool, dx: int, dy: int, r: int) -> None:
+    """Big shiny eyes (or happy closed ones while blinking), dx apart from the centre."""
+    ex: int = _dfx_k(dx, u, s)
+    ey: int = cy + _dfx_k(dy, u, s)
+    er: int = _dfx_k(r, u, s)
+    if blink:
+        # happy ^ ^ eyes
+        _dfx_line(ui, cx - ex - er, ey + u, cx - ex, ey - er // 2, 0xFF3A3532)
+        _dfx_line(ui, cx - ex, ey - er // 2, cx - ex + er, ey + u, 0xFF3A3532)
+        _dfx_line(ui, cx + ex - er, ey + u, cx + ex, ey - er // 2, 0xFF3A3532)
+        _dfx_line(ui, cx + ex, ey - er // 2, cx + ex + er, ey + u, 0xFF3A3532)
+        return
+    _dfx_disc(ui, cx - ex, ey, er, 0xFF2E2A27)
+    _dfx_disc(ui, cx + ex, ey, er, 0xFF2E2A27)
+    hl: int = er // 2
+    if hl < 1:
+        hl = 1
+    _dfx_disc(ui, cx - ex - er // 3, ey - er // 3, hl, 0xFFFFFFFF)
+    _dfx_disc(ui, cx + ex - er // 3, ey - er // 3, hl, 0xFFFFFFFF)
+
+
+def _dfx_smile(ui: Ui, cx: int, cy: int, u: int, s: int, w: int, color: int) -> None:
+    """A little 'u' mouth, w design units wide, with its middle at (cx, cy)."""
+    a: int = _dfx_k(w, u, s)
+    b: int = _dfx_k(2, u, s) + 1
+    _dfx_line(ui, cx - a, cy - b, cx - a // 2, cy + b, color)
+    _dfx_line(ui, cx - a // 2, cy + b, cx + a // 2, cy + b, color)
+    _dfx_line(ui, cx + a // 2, cy + b, cx + a, cy - b, color)
+
+
+def _dfx_blush(ui: Ui, cx: int, cy: int, u: int, s: int, dx: int, dy: int) -> None:
+    _dfx_disc(ui, cx - _dfx_k(dx, u, s), cy + _dfx_k(dy, u, s), _dfx_k(3, u, s) + 1, _dfx_alpha(0xFF8FA3, 150))
+    _dfx_disc(ui, cx + _dfx_k(dx, u, s), cy + _dfx_k(dy, u, s), _dfx_k(3, u, s) + 1, _dfx_alpha(0xFF8FA3, 150))
+
+
+def _dfx_draw_pet(ui: Ui, x: int, y: int, s: int, blink: bool, pet: int) -> None:
+    """A round cartoon animal drawn from discs and lines; (x, y) is its nose, the point that clicks."""
+    u: int = ui.px(1)
+    hr: int = _dfx_k(14, u, s)
+    cx: int = x
+    cy: int = y - _dfx_k(10, u, s)
+    ink: int = 0xFF8A817A
+    _dfx_shadow(ui, cx - hr, cy - hr + 3 * u, 2 * hr, 2 * hr, hr, 3 * u, 6 * u, _dfx_alpha(0x000000, 70))
+    head: int = 0xFFFBFAF8
+    if pet == DUI_PET_CAT:
+        head = 0xFFFFD6A0
+    elif pet == DUI_PET_CHICK:
+        head = 0xFFFFE266
+    elif pet == DUI_PET_BEAR:
+        head = 0xFFD39A66
+    elif pet == DUI_PET_FROG:
+        head = 0xFF93D66E
+    # behind the head: ears
+    ex: int = _dfx_k(10, u, s)
+    ey: int = cy - _dfx_k(10, u, s)
+    if pet == DUI_PET_MOUSE:
+        _dfx_disc(ui, cx - ex - u, ey, _dfx_k(7, u, s), 0xFFC4BCB6)
+        _dfx_disc(ui, cx + ex + u, ey, _dfx_k(7, u, s), 0xFFC4BCB6)
+        _dfx_disc(ui, cx - ex - u, ey, _dfx_k(5, u, s), 0xFFFFB6C1)
+        _dfx_disc(ui, cx + ex + u, ey, _dfx_k(5, u, s), 0xFFFFB6C1)
+    elif pet == DUI_PET_CAT:
+        _dfx_disc(ui, cx - ex, ey - u, _dfx_k(5, u, s), head)
+        _dfx_disc(ui, cx + ex, ey - u, _dfx_k(5, u, s), head)
+        _dfx_disc(ui, cx - ex, ey, _dfx_k(3, u, s), 0xFFFFB6C1)
+        _dfx_disc(ui, cx + ex, ey, _dfx_k(3, u, s), 0xFFFFB6C1)
+        _dfx_disc(ui, cx - ex + u, ey - 4 * u, _dfx_k(3, u, s), head)
+        _dfx_disc(ui, cx + ex - u, ey - 4 * u, _dfx_k(3, u, s), head)
+    elif pet == DUI_PET_BUNNY:
+        bw: int = _dfx_k(8, u, s)
+        bh: int = _dfx_k(24, u, s)
+        _dfx_rect(ui, cx - _dfx_k(10, u, s) - bw // 2, cy - hr - bh + _dfx_k(6, u, s), bw, bh, bw // 2, 0xFFE9E4E0)
+        _dfx_rect(ui, cx + _dfx_k(10, u, s) - bw // 2, cy - hr - bh + _dfx_k(6, u, s), bw, bh, bw // 2, 0xFFE9E4E0)
+        _dfx_rect(ui, cx - _dfx_k(10, u, s) - bw // 4, cy - hr - bh + _dfx_k(10, u, s), bw // 2, bh * 2 // 3, bw // 4, 0xFFFFB6C1)
+        _dfx_rect(ui, cx + _dfx_k(10, u, s) - bw // 4, cy - hr - bh + _dfx_k(10, u, s), bw // 2, bh * 2 // 3, bw // 4, 0xFFFFB6C1)
+    elif pet == DUI_PET_BEAR:
+        _dfx_disc(ui, cx - ex, ey + u, _dfx_k(6, u, s), 0xFFB67C4C)
+        _dfx_disc(ui, cx + ex, ey + u, _dfx_k(6, u, s), 0xFFB67C4C)
+        _dfx_disc(ui, cx - ex, ey + u, _dfx_k(3, u, s), 0xFFF1D3B0)
+        _dfx_disc(ui, cx + ex, ey + u, _dfx_k(3, u, s), 0xFFF1D3B0)
+    elif pet == DUI_PET_PANDA:
+        _dfx_disc(ui, cx - ex, ey + u, _dfx_k(6, u, s), 0xFF2E2A27)
+        _dfx_disc(ui, cx + ex, ey + u, _dfx_k(6, u, s), 0xFF2E2A27)
+    # head
+    _dfx_disc(ui, cx, cy, hr, head)
+    _dfx_frame(ui, cx - hr, cy - hr, 2 * hr, 2 * hr, hr, ink)
+    # the face
+    if pet == DUI_PET_MOUSE:
+        for sgn in [-1, 1]:
+            _dfx_line(ui, cx + sgn * _dfx_k(9, u, s), cy + _dfx_k(3, u, s), cx + sgn * _dfx_k(23, u, s), cy, ink)
+            _dfx_line(ui, cx + sgn * _dfx_k(9, u, s), cy + _dfx_k(5, u, s), cx + sgn * _dfx_k(23, u, s), cy + _dfx_k(8, u, s), ink)
+        _dfx_eyes(ui, cx, cy, u, s, blink, 5, -3, 3)
+        _dfx_blush(ui, cx, cy, u, s, 9, 3)
+        _dfx_disc(ui, cx, cy + _dfx_k(4, u, s), _dfx_k(3, u, s), 0xFFFF8FA3)
+        _dfx_smile(ui, cx, cy + _dfx_k(8, u, s), u, s, 3, 0xFF5A4E48)
+    elif pet == DUI_PET_CAT:
+        for sgn2 in [-1, 1]:
+            _dfx_line(ui, cx + sgn2 * _dfx_k(3, u, s), cy - hr + 2 * u, cx + sgn2 * _dfx_k(3, u, s), cy - hr + 5 * u, 0xFFE0A060)
+            _dfx_line(ui, cx + sgn2 * _dfx_k(9, u, s), cy + _dfx_k(4, u, s), cx + sgn2 * _dfx_k(22, u, s), cy + _dfx_k(2, u, s), ink)
+            _dfx_line(ui, cx + sgn2 * _dfx_k(9, u, s), cy + _dfx_k(6, u, s), cx + sgn2 * _dfx_k(22, u, s), cy + _dfx_k(9, u, s), ink)
+        _dfx_line(ui, cx, cy - hr + 2 * u, cx, cy - hr + 6 * u, 0xFFE0A060)
+        _dfx_eyes(ui, cx, cy, u, s, blink, 5, -2, 3)
+        _dfx_blush(ui, cx, cy, u, s, 9, 3)
+        _dfx_disc(ui, cx, cy + _dfx_k(3, u, s), _dfx_k(2, u, s) + 1, 0xFFFF7F96)
+        # cat 'w' mouth
+        _dfx_smile(ui, cx - _dfx_k(2, u, s), cy + _dfx_k(7, u, s), u, s, 2, 0xFF5A4E48)
+        _dfx_smile(ui, cx + _dfx_k(2, u, s), cy + _dfx_k(7, u, s), u, s, 2, 0xFF5A4E48)
+    elif pet == DUI_PET_BUNNY:
+        _dfx_eyes(ui, cx, cy, u, s, blink, 5, -2, 3)
+        _dfx_blush(ui, cx, cy, u, s, 9, 3)
+        _dfx_disc(ui, cx, cy + _dfx_k(3, u, s), _dfx_k(2, u, s) + 1, 0xFFFF8FA3)
+        _dfx_smile(ui, cx, cy + _dfx_k(7, u, s), u, s, 3, 0xFF5A4E48)
+        _dfx_rect(ui, cx - _dfx_k(2, u, s), cy + _dfx_k(9, u, s), _dfx_k(4, u, s), _dfx_k(4, u, s), u, 0xFFFFFFFF)
+        _dfx_line(ui, cx, cy + _dfx_k(9, u, s), cx, cy + _dfx_k(13, u, s), ink)
+    elif pet == DUI_PET_CHICK:
+        for q in [-3, 0, 3]:
+            _dfx_disc(ui, cx + _dfx_k(q, u, s) * 2, cy - hr - u, _dfx_k(3, u, s), head)
+        _dfx_eyes(ui, cx, cy, u, s, blink, 6, -2, 3)
+        _dfx_blush(ui, cx, cy, u, s, 10, 3)
+        _dfx_rect(ui, cx - _dfx_k(3, u, s), cy + _dfx_k(2, u, s), _dfx_k(6, u, s), _dfx_k(4, u, s), _dfx_k(2, u, s), 0xFFFF9A3C)
+    elif pet == DUI_PET_BEAR:
+        _dfx_disc(ui, cx, cy + _dfx_k(5, u, s), _dfx_k(6, u, s), 0xFFF1D3B0)
+        _dfx_eyes(ui, cx, cy, u, s, blink, 6, -3, 3)
+        _dfx_blush(ui, cx, cy, u, s, 10, 2)
+        _dfx_disc(ui, cx, cy + _dfx_k(3, u, s), _dfx_k(2, u, s) + 1, 0xFF3A2E28)
+        _dfx_smile(ui, cx, cy + _dfx_k(8, u, s), u, s, 2, 0xFF3A2E28)
+    elif pet == DUI_PET_FROG:
+        for sgn3 in [-1, 1]:
+            _dfx_disc(ui, cx + sgn3 * _dfx_k(8, u, s), cy - hr + _dfx_k(2, u, s), _dfx_k(6, u, s), head)
+            _dfx_frame(ui, cx + sgn3 * _dfx_k(8, u, s) - _dfx_k(6, u, s), cy - hr + _dfx_k(2, u, s) - _dfx_k(6, u, s), 2 * _dfx_k(6, u, s), 2 * _dfx_k(6, u, s), _dfx_k(6, u, s), ink)
+        _dfx_disc(ui, cx - _dfx_k(8, u, s), cy - hr + _dfx_k(2, u, s), _dfx_k(4, u, s), 0xFFFFFFFF)
+        _dfx_disc(ui, cx + _dfx_k(8, u, s), cy - hr + _dfx_k(2, u, s), _dfx_k(4, u, s), 0xFFFFFFFF)
+        _dfx_eyes(ui, cx, cy - hr + _dfx_k(3, u, s), u, s, blink, 8, 0, 2)
+        _dfx_blush(ui, cx, cy, u, s, 9, 4)
+        _dfx_smile(ui, cx, cy + _dfx_k(6, u, s), u, s, 7, 0xFF3F6B2A)
+    else:
+        # panda: black eye patches with a shiny eye on each
+        _dfx_disc(ui, cx - _dfx_k(5, u, s), cy - _dfx_k(2, u, s), _dfx_k(4, u, s), 0xFF2E2A27)
+        _dfx_disc(ui, cx + _dfx_k(5, u, s), cy - _dfx_k(2, u, s), _dfx_k(4, u, s), 0xFF2E2A27)
+        if blink:
+            _dfx_line(ui, cx - _dfx_k(7, u, s), cy - _dfx_k(2, u, s), cx - _dfx_k(3, u, s), cy - _dfx_k(2, u, s), 0xFFFFFFFF)
+            _dfx_line(ui, cx + _dfx_k(3, u, s), cy - _dfx_k(2, u, s), cx + _dfx_k(7, u, s), cy - _dfx_k(2, u, s), 0xFFFFFFFF)
+        else:
+            _dfx_disc(ui, cx - _dfx_k(5, u, s), cy - _dfx_k(2, u, s), _dfx_k(2, u, s), 0xFFFFFFFF)
+            _dfx_disc(ui, cx + _dfx_k(5, u, s), cy - _dfx_k(2, u, s), _dfx_k(2, u, s), 0xFFFFFFFF)
+            _dfx_disc(ui, cx - _dfx_k(5, u, s), cy - _dfx_k(2, u, s), u, 0xFF2E2A27)
+            _dfx_disc(ui, cx + _dfx_k(5, u, s), cy - _dfx_k(2, u, s), u, 0xFF2E2A27)
+        _dfx_blush(ui, cx, cy, u, s, 10, 5)
+        _dfx_disc(ui, cx, cy + _dfx_k(3, u, s), _dfx_k(2, u, s) + 1, 0xFF2E2A27)
+        _dfx_smile(ui, cx, cy + _dfx_k(7, u, s), u, s, 3, 0xFF2E2A27)
+
+
+def dui_fx_draw(ui: Ui, fx: DuiPointerFx, now: int, sw: int, sh: int) -> None:
+    """Paint the mouse, the target outline, the ripple and the label on top of everything."""
+    if not dui_fx_visible(fx, now):
+        fx.shown = False
+        return
+    u: int = ui.px(1)
+    fade: int = 255
+    if fx.stage == DUI_FX_IDLE:
+        left: int = _DFX_LINGER_MS - (now - fx.last_ms)
+        if left < 500:
+            fade = left * 255 // 500
+    # outline of the target, pulsing while the mouse is on its way and while it presses
+    if fx.hw > 0 and fx.stage != DUI_FX_IDLE:
+        pulse: int = (now // 6) % 120
+        if pulse > 60:
+            pulse = 120 - pulse
+        a: int = 120 + pulse
+        _dfx_frame(ui, fx.hx - 3 * u, fx.hy - 3 * u, fx.hw + 6 * u, fx.hh + 6 * u, 8 * u, _dfx_alpha(ui.style.col_accent, a))
+        _dfx_frame(ui, fx.hx - 4 * u, fx.hy - 4 * u, fx.hw + 8 * u, fx.hh + 8 * u, 9 * u, _dfx_alpha(ui.style.col_accent, a // 2))
+    # trail while moving
+    if fx.stage == DUI_FX_MOVE:
+        k: int = 1
+        while k <= 4:
+            tt: int = (now - fx.t0 - 38 * k) * 1000 // fx.dur
+            e: int = _dfx_ease(tt)
+            px: int = fx.sx + (fx.tx - fx.sx) * e // 1000
+            py: int = fx.sy + (fx.ty - fx.sy) * e // 1000
+            _dfx_disc(ui, px, py - 9 * u, (6 - k) * u, _dfx_alpha(ui.style.col_accent, 120 - k * 25))
+            k += 1
+    # ripple and sparkles
+    age: int = now - fx.click_ms
+    if age >= 0 and age < _DFX_RIPPLE_MS:
+        t: int = age * 1000 // _DFX_RIPPLE_MS
+        e2: int = _dfx_ease(t)
+        r: int = (6 + 34 * e2 // 1000) * u
+        a2: int = 200 - 200 * t // 1000
+        _dfx_frame(ui, fx.tx - r, fx.ty - r, 2 * r, 2 * r, r, _dfx_alpha(ui.style.col_accent, a2))
+        r2: int = r * 6 // 10
+        _dfx_frame(ui, fx.tx - r2, fx.ty - r2, 2 * r2, 2 * r2, r2, _dfx_alpha(ui.style.col_accent, a2 * 6 // 10))
+        n: int = 0
+        while n < 8:
+            ang: int = n * 45
+            dx: int = _DFX_SPARK_X[n] * (10 + 26 * e2 // 1000) * u // 100
+            dy: int = _DFX_SPARK_Y[n] * (10 + 26 * e2 // 1000) * u // 100
+            col: int = 0xFFFFC83D
+            if n % 2 == 1:
+                col = ui.style.col_accent
+            _dfx_disc(ui, fx.tx + dx, fx.ty + dy, (3 - 2 * t // 1000) * u, _dfx_alpha(col, a2))
+            n += 1
+    # the pet hops while it runs
+    hop: int = 0
+    if fx.stage == DUI_FX_MOVE:
+        ph: int = ((now - fx.t0) // 3) % 200
+        if ph > 100:
+            ph = 200 - ph
+        hop = 9 * u * ph // 100
+    elif fx.stage == DUI_FX_IDLE and (now // 900) % 5 == 0:
+        hop = 2 * u
+    blink: bool = fx.stage == DUI_FX_PRESS or (fx.stage == DUI_FX_RELEASE and now - fx.t0 < 160) or (now // 130) % 23 == 0
+    _dfx_draw_pet(ui, fx.x, fx.y - hop, _dfx_squish(fx, now), blink, fx.pet)
+    # label
+    if fx.label != "" and fade > 40:
+        lw: int = _dfx_text_w(ui, fx.label, 12, 1) + 18 * u
+        lh: int = 22 * u
+        lx: int = fx.x + 22 * u
+        if lx + lw > sw - 4 * u:
+            lx = fx.x - 22 * u - lw
+        ly: int = fx.y - 8 * u
+        if ly < 4 * u:
+            ly = 4 * u
+        if ly + lh > sh - 4 * u:
+            ly = sh - 4 * u - lh
+        _dfx_rect(ui, lx, ly, lw, lh, 11 * u, _dfx_alpha(0x201E1C, fade * 215 // 255))
+        _dfx_text(ui, lx + 9 * u, ly + 3 * u, fx.label, 12, 1, _dfx_alpha(0xFFFFFF, fade))
+
+
+def dui_fx_gallery(ui: Ui, x: int, y: int, blink: bool) -> None:
+    """Every animal in a row (for pictures)."""
+    u: int = ui.px(1)
+    _dfx_rect(ui, x - 30 * u, y - 70 * u, DUI_PET_COUNT * 70 * u + 20 * u, 110 * u, 12 * u, 0xFFFFF4F2)
+    p: int = 0
+    while p < DUI_PET_COUNT:
+        _dfx_draw_pet(ui, x + p * 70 * u, y, 1000, blink, p)
+        p += 1
+
+
+# unit vectors (x100) of the eight sparkle directions
+_DFX_SPARK_X: list[int] = [100, 71, 0, -71, -100, -71, 0, 71]
+_DFX_SPARK_Y: list[int] = [0, 71, 100, 71, 0, -71, -100, -71]

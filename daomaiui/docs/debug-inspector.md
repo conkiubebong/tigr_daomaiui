@@ -95,6 +95,22 @@ A custom widget names its kind with
 a widget whose id has no readable label. Without a
 kind a widget shows as `unknown`; `ui.area` shows as `custom`.
 
+## Watching the actions (animated pointer)
+
+`UiDebugDriver` (in `daomaiui.debug.driver`) applies the actions an MCP client posts (`click`, `scroll`,
+`drag`, `type`, `key`) and shows them: a random cartoon animal runs to the widget, outlines it, squishes
+as it presses and leaves a ripple, with a chip such as "Bấm: Save". It is opt-in and only paints; the
+click itself is the same pointer event a mouse would send.
+
+```
+drv = UiDebugDriver(dbg, ["Run flash"])   # labels in the list are never clicked
+drv.before_frame(ui, inp)                 # before ui.begin_frame
+...widgets...
+drv.draw(ui, inp)                         # before ui.end_frame
+```
+
+Use `drv.wait_ms(...)` for the window's poll timeout. For stress runs set `drv.animate = False` (or send
+`"fx": false` in one action): actions then land within two frames and nothing is drawn.
 ## MCP (Windows)
 
 Install `tigr_net` and `tigr_json`, build the stdio server and register it:

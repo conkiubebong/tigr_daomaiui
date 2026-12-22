@@ -1,0 +1,301 @@
+"""Applies the actions an MCP client (or curl) posts to `UiDebugServer`, and shows them with an
+animated pointer, so a person watching can see what is being pressed.
+
+    dbg = UiDebugServer(8765, "token")
+    drv = UiDebugDriver(dbg)
+    while win.poll(inp, drv.wait_ms(ui.out.repaint_after_ms)):
+        drv.before_frame(ui, inp)         # takes the next action, moves the pointer
+        ui.begin_frame(inp)
+        ...your widgets...
+        drv.draw(ui, inp)                 # the animal, outline and ripple, on top
+        ui.end_frame()
+        inp.frame_done()
+        ...render, present...
+        dbg.poll_frame(ui, framebuffer)
+
+Actions (JSON, as `ui.click`, `ui.scroll`, `ui.type`, `ui.key` and `ui.drag` of daomaiui-mcp send):
+    {"action":"click","label":"Save"}          widget by label (exact, else the first that starts with it)
+    {"action":"click","x":100,"y":200}
+    {"action":"scroll","x":300,"y":400,"dy":-3}
+    {"action":"drag","x":10,"y":20,"x2":200,"y2":20}
+    {"action":"type","text":"abc"}
+    {"action":"key","key":4}                   a DUI_KEY_* code (press and release)
+Optional on click, scroll and drag: "say":"text" replaces the label shown, "fx":false skips the
+animation for that action. `drv.animate = False` skips it for all, so scripted stress runs stay fast.
+The animation changes nothing a test can see except the time an action takes: the clicks themselves
+are the same pointer events.
+
+`blocked` lists widget labels that are never clicked (the action is dropped), e.g. a "confirm
+flash" button on an app that must not be driven by a script."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY
+from daomaiui.debug.server import UiDebugServer
+from daomaiui.debug.pointer_fx import DuiPointerFx, dui_fx_start, dui_fx_update, dui_fx_draw, dui_fx_busy, dui_fx_visible, DUI_FX_MOVE
+
+_ACT_NONE = 0
+_ACT_CLICK = 1
+_ACT_SCROLL = 2
+_ACT_DRAG = 3
+
+
+def _hex4(s: str, at: int) -> int:
+    v = 0
+    i = 0
+    while i < 4:
+        c = ord(s[at + i])
+        d = -1
+        if c >= 48 and c <= 57:
+            d = c - 48
+        elif c >= 97 and c <= 102:
+            d = c - 87
+        elif c >= 65 and c <= 70:
+            d = c - 55
+        if d < 0:
+            return -1
+        v = v * 16 + d
+        i += 1
+    return v
+
+
+def _find_key(body: str, key: str) -> int:
+    """Index just after `"key":` in a flat JSON object, or -1."""
+    pat = '"' + key + '":'
+    n = len(body)
+    m = len(pat)
+    i = 0
+    while i + m <= n:
+        if body[i:i + m] == pat:
+            return i + m
+        i += 1
+    return -1
+
+
+def _json_str(body: str, key: str) -> str:
+    """A string value, with \\uXXXX escapes decoded ("" when absent)."""
+    at = _find_key(body, key)
+    if at < 0 or at >= len(body) or body[at] != '"':
+        return ""
+    out = ""
+    j = at + 1
+    while j < len(body) and body[j] != '"':
+        if body[j] == "\\" and j + 1 < len(body):
+            if body[j + 1] == "u" and j + 5 < len(body):
+                code = _hex4(body, j + 2)
+                if code >= 0:
+                    out += chr(code)
+                    j += 6
+                    continue
+            out += body[j + 1:j + 2]
+            j += 2
+            continue
+        out += body[j:j + 1]
+        j += 1
+    return out
+
+
+def _json_int(body: str, key: str, default: int) -> int:
+    at = _find_key(body, key)
+    if at < 0:
+        return default
+    j = at
+    neg = False
+    if j < len(body) and body[j] == "-":
+        neg = True
+        j += 1
+    v = 0
+    got = False
+    while j < len(body) and ord(body[j]) >= 48 and ord(body[j]) <= 57:
+        v = v * 10 + (ord(body[j]) - 48)
+        got = True
+        j += 1
+    if not got:
+        return default
+    if neg:
+        return -v
+    return v
+
+
+def _json_false(body: str, key: str) -> bool:
+    at = _find_key(body, key)
+    return at >= 0 and body[at:at + 5] == "false"
+
+
+def dui_debug_find(ui: Ui, label: str) -> list[int]:
+    """[x, y, w, h] of the widget of the last frame whose label is `label` (exact, else the first
+    that starts with it); an empty list when there is none. Labels are recorded while `ui.inspect`
+    is on, which `UiDebugServer.poll` switches on."""
+    best: list[int] = []
+    prefix: list[int] = []
+    k = 0
+    while k + 5 < len(ui.hits):
+        wid = ui.hits[k]
+        r = 0
+        while r < len(ui.label_ids):
+            if ui.label_ids[r] == wid:
+                name = ui.labels[r]
+                if name == label and len(best) == 0:
+                    best = [ui.hits[k + 1], ui.hits[k + 2], ui.hits[k + 3], ui.hits[k + 4]]
+                elif len(prefix) == 0 and len(name) >= len(label) and name[0:len(label)] == label:
+                    prefix = [ui.hits[k + 1], ui.hits[k + 2], ui.hits[k + 3], ui.hits[k + 4]]
+            r += 1
+        k += 6
+    if len(best) > 0:
+        return best
+    return prefix
+
+
+class UiDebugDriver:
+    server: UiDebugServer
+    fx: DuiPointerFx
+    animate: bool            # False: apply every action at once, with no animation
+    blocked: list[str]       # labels that are never clicked
+    kind: int
+    wheel_dy: int
+    dest_x: int
+    dest_y: int
+    drag_x: int
+    drag_y: int
+    instant: list[int]       # [x, y, kind, dx, dy, x2, y2] of an action waiting for its frame, or empty
+    stage_down: bool
+
+    def __init__(self, server: UiDebugServer, blocked: list[str] = []) -> None:
+        self.server = server
+        self.fx = DuiPointerFx()
+        self.animate = True
+        self.blocked = blocked
+        self.kind = _ACT_NONE
+        self.wheel_dy = 0
+        self.dest_x = 0
+        self.dest_y = 0
+        self.drag_x = 0
+        self.drag_y = 0
+        self.instant = []
+        self.stage_down = False
+
+    def _is_blocked(self, label: str) -> bool:
+        for b in self.blocked:
+            if b == label:
+                return True
+        return False
+
+    def busy(self) -> bool:
+        """An action is being shown or waiting for its frame."""
+        return dui_fx_busy(self.fx) or len(self.instant) > 0
+
+    def wait_ms(self, wanted: int) -> int:
+        """How long the window's poll may wait: no wait while an action runs, at most 50 ms
+        otherwise (so the server is served), 16 ms while the animal lingers."""
+        w = wanted
+        if w < 0 or w > 50:
+            w = 50
+        if self.busy():
+            return 0
+        if dui_fx_visible(self.fx, self.fx.last_ms + 1) and w > 16:
+            return 16
+        return w
+
+    def _take(self, ui: Ui, inp: UiInput) -> None:
+        act = self.server.take_action()
+        if act == "":
+            return
+        what = _json_str(act, "action")
+        if what == "type":
+            inp.text(_json_str(act, "text"))
+            return
+        if what == "key":
+            code = _json_int(act, "key", 0)
+            if code > 0:
+                inp.key(code, True)
+                inp.key(code, False)
+            return
+        if what != "click" and what != "touch" and what != "scroll" and what != "drag":
+            return
+        label = _json_str(act, "label")
+        say = _json_str(act, "say")
+        x = _json_int(act, "x", -1)
+        y = _json_int(act, "y", -1)
+        hx = 0
+        hy = 0
+        hw = 0
+        hh = 0
+        if label != "":
+            if self._is_blocked(label):
+                return
+            r = dui_debug_find(ui, label)
+            if len(r) == 0:
+                return
+            hx = r[0]
+            hy = r[1]
+            hw = r[2]
+            hh = r[3]
+            x = hx + hw // 2
+            y = hy + hh // 2
+            if say == "":
+                say = label
+        elif say == "" and x >= 0:
+            say = "(" + str(x) + ", " + str(y) + ")"
+        if x < 0 or y < 0:
+            return
+        verb = "Bấm: "
+        self.kind = _ACT_CLICK
+        if what == "scroll":
+            self.kind = _ACT_SCROLL
+            self.wheel_dy = _json_int(act, "dy", 0)
+            verb = "Cuộn: "
+            hw = 0
+        elif what == "drag":
+            self.kind = _ACT_DRAG
+            self.drag_x = _json_int(act, "x2", x)
+            self.drag_y = _json_int(act, "y2", y)
+            verb = "Kéo: "
+            hw = 0
+        self.dest_x = x
+        self.dest_y = y
+        if self.animate and not _json_false(act, "fx"):
+            dui_fx_start(self.fx, inp.time_ms, inp.screen_w, inp.screen_h, x, y, verb + say, hx, hy, hw, hh)
+        else:
+            self.instant = [x, y]
+
+    def before_frame(self, ui: Ui, inp: UiInput) -> None:
+        """Call before `ui.begin_frame`: takes the next action when idle, moves the real pointer with
+        the animal and delivers the press and release at the right moments."""
+        if len(self.instant) > 0:
+            # no animation: move, press and release over three frames
+            if not self.stage_down:
+                inp.pointer_move(self.instant[0], self.instant[1])
+                self._press(inp)
+                self.stage_down = True
+            else:
+                self._release(inp)
+                self.stage_down = False
+                self.instant = []
+            return
+        if not dui_fx_busy(self.fx):
+            self._take(ui, inp)
+            if len(self.instant) > 0:
+                return
+        if self.fx.stage == DUI_FX_MOVE:
+            inp.pointer_move(self.fx.x, self.fx.y)
+        ev = dui_fx_update(self.fx, inp.time_ms)
+        if ev == 1:
+            inp.pointer_move(self.dest_x, self.dest_y)
+            self._press(inp)
+        elif ev == 2:
+            self._release(inp)
+
+    def _press(self, inp: UiInput) -> None:
+        if self.kind == _ACT_SCROLL:
+            inp.wheel(0, self.wheel_dy)
+        else:
+            inp.pointer_button(DUI_BTN_PRIMARY, True)
+            if self.kind == _ACT_DRAG:
+                inp.pointer_move(self.drag_x, self.drag_y)
+
+    def _release(self, inp: UiInput) -> None:
+        if self.kind == _ACT_CLICK or self.kind == _ACT_DRAG:
+            inp.pointer_button(DUI_BTN_PRIMARY, False)
+
+    def draw(self, ui: Ui, inp: UiInput) -> None:
+        """Call just before `ui.end_frame()`: paints the animal on top of everything."""
+        dui_fx_draw(ui, self.fx, inp.time_ms, inp.screen_w, inp.screen_h)

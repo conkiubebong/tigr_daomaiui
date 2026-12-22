@@ -1,0 +1,119 @@
+"""The debug driver: an action posted to the inspector clicks a widget, with the animated pointer
+(a few dozen frames) or at once, and never clicks a blocked label."""
+
+from tigr_net import dial
+from daomaiui import Ui, UiInput, dcl_push_button
+from daomaiui.widgets.constants import DCL_R_CLICK
+from daomaiui.debug.server import UiDebugServer
+from daomaiui.debug.driver import UiDebugDriver, dui_debug_find
+from daomaiui.render.raster import UiFramebuffer, dui_render
+
+
+def _post(server: UiDebugServer, ui: Ui, fb: UiFramebuffer, body: str) -> str:
+    conn = dial("127.0.0.1:" + str(server.port), 2000)
+    assert conn.err == 0
+    conn.write_text("POST /action HTTP/1.1\r\nHost: 127.0.0.1:" + str(server.port) + "\r\nAuthorization: Bearer tok\r\nContent-Length: " + str(len(body)) + "\r\nContent-Type: text/plain\r\n\r\n" + body)
+    data: list[u8] = []
+    buf: list[u8] = [u8(0)] * 4096
+    turns = 0
+    while turns < 1000:
+        server.poll_frame(ui, fb)
+        turns += 1
+        if conn.wait_readable(5) == 1:
+            got = conn.try_read(buf, 0, 4096)
+            if got == 0:
+                break
+            i = 0
+            while i < got:
+                data.append(buf[i])
+                i += 1
+    conn.close()
+    data.append(u8(0))
+    return data.decode_utf8()
+
+
+class Rig:
+    ui: Ui
+    inp: UiInput
+    fb: UiFramebuffer
+    drv: UiDebugDriver
+    server: UiDebugServer
+    saves: int
+    cancels: int
+    frames: int
+
+    def __init__(self, server: UiDebugServer, blocked: list[str]) -> None:
+        self.ui = Ui()
+        self.inp = UiInput()
+        self.inp.screen_w = 320
+        self.inp.screen_h = 240
+        self.fb = UiFramebuffer()
+        self.fb.resize(320, 240)
+        self.server = server
+        self.drv = UiDebugDriver(server, blocked)
+        self.saves = 0
+        self.cancels = 0
+        self.frames = 0
+
+    def frame(self) -> None:
+        self.inp.time_ms += 16
+        self.frames += 1
+        self.drv.before_frame(self.ui, self.inp)
+        self.ui.begin_frame(self.inp)
+        if (dcl_push_button(self.ui, "Save", 0, False) & DCL_R_CLICK) != 0:
+            self.saves += 1
+        if (dcl_push_button(self.ui, "Cancel", 0, False) & DCL_R_CLICK) != 0:
+            self.cancels += 1
+        self.drv.draw(self.ui, self.inp)
+        self.ui.end_frame()
+        self.inp.frame_done()
+        dui_render(self.fb, self.ui.draw)
+        self.server.poll_frame(self.ui, self.fb)
+
+    def run(self, n: int) -> None:
+        i = 0
+        while i < n:
+            self.frame()
+            i += 1
+
+
+server = UiDebugServer(0, "tok")
+assert server.ok
+r = Rig(server, ["Cancel"])
+r.run(6)
+found = dui_debug_find(r.ui, "Save")
+assert len(found) == 4, "labels are recorded once the server has switched inspection on"
+assert len(dui_debug_find(r.ui, "Nope")) == 0
+
+# animated click: takes many frames, clicks exactly once
+assert _post(server, r.ui, r.fb, '{"action":"click","label":"Save"}').startswith("HTTP/1.1 202")
+r.run(2)
+assert r.saves == 0 and r.drv.busy(), "the pointer is still on its way"
+r.run(80)
+assert r.saves == 1, "the animated click lands exactly once (" + str(r.saves) + ")"
+assert not r.drv.busy()
+
+# a blocked label is dropped: nothing moves, nothing clicks
+assert _post(server, r.ui, r.fb, '{"action":"click","label":"Cancel"}').startswith("HTTP/1.1 202")
+r.run(80)
+assert r.cancels == 0 and not r.drv.busy(), "a blocked label is never clicked"
+
+# animation off for one action: the click comes within a few frames
+assert _post(server, r.ui, r.fb, '{"action":"click","label":"Save","fx":false}').startswith("HTTP/1.1 202")
+before = r.frames
+r.run(8)
+assert r.saves == 2, "fx:false clicks at once (" + str(r.saves) + ")"
+
+# animation off for the driver
+r.drv.animate = False
+assert _post(server, r.ui, r.fb, '{"action":"click","label":"Save"}').startswith("HTTP/1.1 202")
+r.run(8)
+assert r.saves == 3, "animate=False clicks at once (" + str(r.saves) + ")"
+
+# coordinates and an unknown label
+assert _post(server, r.ui, r.fb, '{"action":"click","label":"Missing"}').startswith("HTTP/1.1 202")
+r.run(10)
+assert r.saves == 3 and r.cancels == 0
+
+server.close()
+print("OK")
