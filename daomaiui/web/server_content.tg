@@ -1,0 +1,112 @@
+# WebContent: text, links, status messages and other semantic content.
+
+from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_text_tag, _web_semantic_attrs
+from daomaiui.web.server_settings import WebSettings
+
+
+class WebContent(WebSettings):
+    def text(self, value: str, tag: str = "p", node_id: str = "", role: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        safe_tag = _web_text_tag(tag)
+        self.body.append("<" + safe_tag + _web_semantic_attrs(node_id, role, view_kind, inline_style) + ">"
+            + web_escape_text(value) + "</" + safe_tag + ">")
+
+    def label(self, value: str, for_id: str) -> None:
+        """Associate a visible label with an input id."""
+        self.body.append("<label for=\"" + web_escape_attr(for_id) + "\">"
+            + web_escape_text(value) + "</label>")
+
+    def live_region(self, value: str, politeness: str = "polite") -> None:
+        """Emit an accessible status/live region with a constrained politeness value."""
+        level = "assertive" if politeness == "assertive" else "polite"
+        self.body.append("<div role=\"status\" aria-live=\"" + level + "\">"
+            + web_escape_text(value) + "</div>")
+
+    def skip_link(self, label: str = "Skip to content", target: str = "#main") -> None:
+        """Emit a keyboard-visible skip link for an application landmark."""
+        safe_target = target if target.find("#") == 0 else "#main"
+        self.css_rules.append(".tigr-skip-link{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}")
+        self.css_rules.append(".tigr-skip-link:focus{left:8px;top:8px;width:auto;height:auto;padding:8px;background:#fff;color:#000;z-index:1000}")
+        self.body.append("<a class=\"tigr-skip-link\" href=\"" + web_escape_attr(safe_target)
+            + "\">" + web_escape_text(label) + "</a>")
+
+    def tooltip(self, label: str, message: str, node_id: str = "") -> None:
+        """Emit a hover/focus tooltip with an accessible described-by relation."""
+        trigger = node_id if node_id != "" else "tooltip-trigger-" + str(len(self.body))
+        tip_id = trigger + "-tooltip"
+        self.css_rules.append("[data-tigr-tooltip]{position:relative}")
+        self.css_rules.append("[data-tigr-tooltip] [role=tooltip]{display:none;position:absolute;z-index:10;max-width:20rem;padding:4px 8px;background:#222;color:#fff;border-radius:4px}")
+        self.css_rules.append("[data-tigr-tooltip]:hover [role=tooltip],[data-tigr-tooltip]:focus-within [role=tooltip]{display:block}")
+        self.body.append("<span data-tigr-tooltip=\"1\""
+            + _web_semantic_attrs(trigger) + " aria-describedby=\"" + web_escape_attr(tip_id)
+            + "\" tabindex=\"0\"><span>" + web_escape_text(label) + "</span><span role=\"tooltip\" id=\""
+            + web_escape_attr(tip_id) + "\">" + web_escape_text(message) + "</span></span>")
+
+    def status_panel(self, message: str, kind: str = "info", node_id: str = "") -> None:
+        """Emit a semantic loading/empty/error/info status panel."""
+        safe_kind = kind if kind == "loading" or kind == "empty" or kind == "error" else "info"
+        role = "alert" if safe_kind == "error" else "status"
+        self.body.append("<div data-tigr-status=\"" + safe_kind + "\" role=\"" + role
+            + "\" aria-live=\"polite\"" + _web_semantic_attrs(node_id) + ">"
+            + web_escape_text(message) + "</div>")
+
+    def loading(self, message: str = "Loading", node_id: str = "") -> None:
+        self.status_panel(message, "loading", node_id)
+
+    def empty(self, message: str = "No results", node_id: str = "") -> None:
+        self.status_panel(message, "empty", node_id)
+
+    def error(self, message: str = "Something went wrong", node_id: str = "") -> None:
+        self.status_panel(message, "error", node_id)
+
+    def error_boundary(self, message: str = "Something went wrong", retry_href: str = "",
+                       node_id: str = "") -> None:
+        """Emit a server-safe error boundary with an ordinary retry fallback."""
+        attrs = _web_semantic_attrs(node_id)
+        retry = ""
+        if retry_href != "":
+            retry = ("<a href=\"" + web_escape_attr(web_safe_url(retry_href))
+                + "\" data-tigr-retry-href=\"1\">Retry</a>")
+        self.body.append("<section data-tigr-error-boundary=\"1\" data-tigr-error-state=\"error\""
+            + attrs + " role=\"alert\" aria-live=\"assertive\">"
+            + "<p data-tigr-error-message=\"1\">" + web_escape_text(message) + "</p>"
+            + retry + "</section>")
+
+    def animated_text(self, value: str, tag: str = "span", node_id: str = "") -> None:
+        """Add a semantic text node that can opt into the animation runtime."""
+        safe_tag = _web_text_tag(tag)
+        self.body.append("<" + safe_tag + _web_semantic_attrs(node_id) + " data-tigr-animate=\"1\">"
+            + web_escape_text(value) + "</" + safe_tag + ">")
+
+    def link(self, label: str, href: str, class_name: str = "", node_id: str = "", role: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        cls = ""
+        if class_name != "":
+            cls = " class=\"" + web_escape_attr(class_name) + "\""
+        self.body.append("<a" + cls + _web_semantic_attrs(node_id, role, view_kind, inline_style) + " href=\"" + web_escape_attr(web_safe_url(href)) + "\">"
+            + web_escape_text(label) + "</a>")
+
+    def partial_link(self, label: str, href: str, target: str = "main") -> None:
+        """Add a normal link with an explicit progressive-enhancement target."""
+        self.body.append("<a href=\"" + web_escape_attr(web_safe_url(href))
+            + "\" data-tigr-partial=\"" + web_escape_attr(target) + "\">"
+            + web_escape_text(label) + "</a>")
+
+    def image(self, alt: str, src: str, node_id: str = "") -> None:
+        """Emit an escaped image URL with an accessible alternative."""
+        self.body.append("<img src=\"" + web_escape_attr(web_safe_url(src)) + "\" alt=\""
+            + web_escape_attr(alt) + "\"" + _web_semantic_attrs(node_id, "img") + ">")
+
+    def rich_text(self, value: str, node_id: str = "") -> None:
+        """Render text as an escaped paragraph; raw HTML stays application-owned."""
+        self.body.append("<p" + _web_semantic_attrs(node_id, "paragraph") + ">"
+            + web_escape_text(value) + "</p>")
+
+    def canvas(self, label: str, width: int = 300, height: int = 150, node_id: str = "") -> None:
+        """Emit a canvas with an accessible text fallback and no-JS semantics."""
+        if width < 1:
+            width = 1
+        if height < 1:
+            height = 1
+        self.body.append("<canvas width=\"" + str(width) + "\" height=\"" + str(height)
+            + "\" role=\"img\" aria-label=\"" + web_escape_attr(label) + "\""
+            + _web_semantic_attrs(node_id, "img", "canvas") + ">"
+            + web_escape_text(label) + "</canvas>")

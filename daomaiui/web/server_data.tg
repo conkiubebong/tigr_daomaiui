@@ -1,0 +1,94 @@
+# WebData: progress, tabs, tables, lists, trees and virtual lists.
+
+from daomaiui.web.server_markup import web_escape_text, web_escape_attr, _web_semantic_attrs
+from daomaiui.web.server_forms import WebForms
+
+
+class WebData(WebForms):
+    def progress(self, value: int, total: int, label: str = "", node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        """Emit an accessible determinate progress element."""
+        if total < 1:
+            total = 1
+        if value < 0:
+            value = 0
+        if value > total:
+            value = total
+        aria = label if label != "" else "Progress"
+        self.body.append("<progress max=\"" + str(total) + "\" value=\"" + str(value)
+            + "\" aria-label=\"" + web_escape_attr(aria) + "\""
+            + _web_semantic_attrs(node_id, "progressbar", view_kind, inline_style) + " aria-valuemin=\"0\" aria-valuemax=\""
+            + str(total) + "\" aria-valuenow=\"" + str(value) + "\">" + str(value)
+            + "/" + str(total) + "</progress>")
+
+    def tabs(self, items: list[str], selected: int = 0, node_id: str = "", panels: list[str] = [], view_kind: str = "", inline_style: str = "") -> None:
+        """Emit an ARIA tablist with optional linked tabpanels."""
+        if selected < 0 or selected >= len(items):
+            selected = 0
+        prefix = node_id if node_id != "" else "tabs"
+        self.body.append("<div role=\"tablist\"" + _web_semantic_attrs(node_id, "", view_kind, inline_style) + ">")
+        i = 0
+        while i < len(items):
+            chosen = "true" if i == selected else "false"
+            tab_index = "0" if i == selected else "-1"
+            controls = ""
+            if i < len(panels):
+                controls = " aria-controls=\"" + web_escape_attr(prefix + "-panel-" + str(i)) + "\""
+            tab_id = prefix + "-tab-" + str(i)
+            self.body.append("<button id=\"" + web_escape_attr(tab_id) + "\" type=\"button\" role=\"tab\" aria-selected=\""
+                + chosen + "\" tabindex=\"" + tab_index + "\" data-tigr-tab=\"" + web_escape_attr(items[i]) + "\""
+                + controls + ">"
+                + web_escape_text(items[i]) + "</button>")
+            i += 1
+        self.body.append("</div>")
+        i = 0
+        while i < len(panels):
+            hidden = "" if i == selected else " hidden"
+            self.body.append("<div role=\"tabpanel\" id=\"" + web_escape_attr(prefix + "-panel-" + str(i))
+                + "\" aria-labelledby=\"" + web_escape_attr(prefix + "-tab-" + str(i))
+                + "\" tabindex=\"0\"" + hidden + ">" + web_escape_text(panels[i]) + "</div>")
+            i += 1
+
+    def table(self, headers: list[str], rows: list[list[str]], node_id: str = "") -> None:
+        """Emit a compact semantic table with escaped headers and cells."""
+        self.body.append("<table" + _web_semantic_attrs(node_id, "table") + "><thead><tr>")
+        for header in headers:
+            self.body.append("<th scope=\"col\">" + web_escape_text(header) + "</th>")
+        self.body.append("</tr></thead><tbody>")
+        for row in rows:
+            self.body.append("<tr>")
+            for cell in row:
+                self.body.append("<td>" + web_escape_text(cell) + "</td>")
+            self.body.append("</tr>")
+        self.body.append("</tbody></table>")
+
+    def list(self, items: list[str], ordered: bool = False, node_id: str = "") -> None:
+        """Emit a semantic ordered or unordered list."""
+        tag = "ol" if ordered else "ul"
+        self.body.append("<" + tag + _web_semantic_attrs(node_id, "list") + ">")
+        for item in items:
+            self.body.append("<li>" + web_escape_text(item) + "</li>")
+        self.body.append("</" + tag + ">")
+
+    def tree(self, items: list[str], node_id: str = "") -> None:
+        """Emit a flat accessible tree; nested view nodes can add their own treeitems."""
+        self.body.append("<ul role=\"tree\"" + _web_semantic_attrs(node_id) + ">")
+        for item in items:
+            self.body.append("<li role=\"treeitem\">" + web_escape_text(item) + "</li>")
+        self.body.append("</ul>")
+
+    def virtual_list(self, items: list[str], row_height_px: int = 32, viewport_height_px: int = 320, node_id: str = "") -> None:
+        """Emit a scrollable list with a full HTML fallback and virtual runtime hooks."""
+        if row_height_px < 1:
+            row_height_px = 1
+        if viewport_height_px < row_height_px:
+            viewport_height_px = row_height_px
+        self.body.append("<div data-tigr-virtual=\"1\" data-tigr-row-height=\""
+            + str(row_height_px) + "\" style=\"height:" + str(viewport_height_px)
+            + "px;overflow:auto\"" + _web_semantic_attrs(node_id, "listbox") + ">")
+        i = 0
+        while i < len(items):
+            self.body.append("<div role=\"option\" data-tigr-index=\"" + str(i)
+                + "\" style=\"min-height:" + str(row_height_px) + "px\">"
+                + web_escape_text(items[i]) + "</div>")
+            i += 1
+        self.body.append("</div>")

@@ -1,0 +1,169 @@
+# Constants and small helpers of the WebDocument context, split out of server.tg so every layer can import them.
+
+WEB_MODE_SERVER = 0
+WEB_MODE_ENHANCED = 1
+
+
+def web_escape_text(value: str) -> str:
+    """Escape text for an HTML text node."""
+    return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def web_escape_attr(value: str) -> str:
+    """Escape text for an HTML attribute value."""
+    return web_escape_text(value).replace('"', "&quot;").replace("'", "&#39;")
+
+
+def web_safe_url(value: str, socket: bool = False) -> str:
+    """Allow relative/http URLs and explicit ws(s) endpoints only."""
+    lower = value.lower()
+    if value.find("\n") >= 0 or value.find("\r") >= 0:
+        return "#"
+    # Protocol-relative and backslash-prefixed URLs can escape the current
+    # origin in browsers; they are not local relative paths.
+    if value.find("//") == 0 or value.find("\\") == 0:
+        return "#"
+    if lower.find("javascript:") == 0 or lower.find("data:") == 0 or lower.find("vbscript:") == 0:
+        return "#"
+    if lower.find("ws://") == 0 or lower.find("wss://") == 0:
+        return value if socket else "#"
+    if lower.find("http://") == 0 or lower.find("https://") == 0:
+        return value
+    if value.find(":") >= 0:
+        return "#"
+    return value
+
+
+def web_csp_header(nonce: str = "", connect_src: str = "", trusted_types: bool = False) -> str:
+    """Return a CSP header, optionally enforcing the DaoMaiUI TT policy."""
+    safe_nonce = nonce.replace("'", "").replace(";", "").replace("\r", "").replace("\n", "")
+    safe_connect = connect_src.replace(";", "").replace("\r", "").replace("\n", "")
+    # render_html() emits inline CSS when no external stylesheet is supplied.
+    # Keep the default header compatible with that baseline; applications that
+    # provide an application nonce get the strict style policy below.
+    style = "'self' 'unsafe-inline'"
+    if safe_nonce != "":
+        style = "'self' 'nonce-" + safe_nonce + "'"
+    value = "default-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; style-src " + style + "; script-src 'self'; connect-src 'self'"
+    if safe_connect != "":
+        value = value + " " + safe_connect
+    if trusted_types:
+        value = value + "; require-trusted-types-for 'script'; trusted-types tigr-daomaiui"
+    return "Content-Security-Policy: " + value
+
+
+def web_security_headers(nonce: str = "", connect_src: str = "", trusted_types: bool = False) -> list[str]:
+    """Return baseline response headers; the application writes them to HTTP."""
+    return [web_csp_header(nonce, connect_src, trusted_types),
+        "X-Content-Type-Options: nosniff",
+        "Referrer-Policy: strict-origin-when-cross-origin",
+        "Permissions-Policy: camera=(), microphone=(), geolocation=()"]
+
+
+def _web_css_value(value: str) -> str:
+    """Keep CSS token values declarative; separators and markup are rejected."""
+    out = value.replace(";", "").replace("{", "").replace("}", "")
+    out = out.replace("<", "").replace(">", "").replace("\"", "").replace("'", "")
+    return out
+
+
+def _web_text_tag(tag: str) -> str:
+    """Allow only semantic text containers supplied by the renderer API."""
+    if tag == "p" or tag == "span" or tag == "label" or tag == "small":
+        return tag
+    if tag == "h1" or tag == "h2" or tag == "h3" or tag == "div":
+        return tag
+    if tag == "main" or tag == "section":
+        return tag
+    return "p"
+
+
+def _web_scoped_selector(selector: str, scope: str) -> str:
+    safe = _web_css_value(selector)
+    if scope == "":
+        return safe
+    return _web_css_value(scope) + " " + safe
+
+
+def _web_semantic_attrs(node_id: str = "", role: str = "", view_kind: str = "", inline_style: str = "") -> str:
+    attrs = ""
+    if node_id != "":
+        attrs = attrs + " id=\"" + web_escape_attr(node_id) + "\" data-tigr-id=\"" + web_escape_attr(node_id) + "\""
+    if role != "":
+        attrs = attrs + " role=\"" + web_escape_attr(role) + "\""
+    if view_kind != "":
+        attrs = attrs + " data-tigr-view-kind=\"" + web_escape_attr(view_kind) + "\""
+    if inline_style != "":
+        attrs = attrs + " style=\"" + web_escape_attr(inline_style) + "\""
+    return attrs
+
+
+class WebStyle:
+    color: str
+    background: str
+    radius_px: int
+    border_px: int
+    padding_px: int
+    transition: str
+    animation: str
+    transform: str
+    opacity: str
+    font_size_px: int
+    font_weight: int
+    gap_px: int
+    display: str
+    width: str
+    height: str
+    class_name: str
+
+    def __init__(self, class_name: str = ""):
+        self.color = ""
+        self.background = ""
+        self.radius_px = 0
+        self.border_px = 0
+        self.padding_px = 0
+        self.transition = ""
+        self.animation = ""
+        self.transform = ""
+        self.opacity = ""
+        self.font_size_px = 0
+        self.font_weight = 0
+        self.gap_px = 0
+        self.display = ""
+        self.width = ""
+        self.height = ""
+        self.class_name = class_name
+
+    def css(self) -> str:
+        parts: list[str] = []
+        if self.color != "":
+            parts.append("color:" + _web_css_value(self.color))
+        if self.background != "":
+            parts.append("background:" + _web_css_value(self.background))
+        if self.radius_px > 0:
+            parts.append("border-radius:" + str(self.radius_px) + "px")
+        if self.border_px > 0:
+            parts.append("border-width:" + str(self.border_px) + "px")
+        if self.padding_px > 0:
+            parts.append("padding:" + str(self.padding_px) + "px")
+        if self.transition != "":
+            parts.append("transition:" + _web_css_value(self.transition))
+        if self.animation != "":
+            parts.append("animation:" + _web_css_value(self.animation))
+        if self.transform != "":
+            parts.append("transform:" + _web_css_value(self.transform))
+        if self.opacity != "":
+            parts.append("opacity:" + _web_css_value(self.opacity))
+        if self.font_size_px > 0:
+            parts.append("font-size:" + str(self.font_size_px) + "px")
+        if self.font_weight > 0:
+            parts.append("font-weight:" + str(self.font_weight))
+        if self.gap_px > 0:
+            parts.append("gap:" + str(self.gap_px) + "px")
+        if self.display != "":
+            parts.append("display:" + _web_css_value(self.display))
+        if self.width != "":
+            parts.append("width:" + _web_css_value(self.width))
+        if self.height != "":
+            parts.append("height:" + _web_css_value(self.height))
+        return ";".join(parts)

@@ -1,0 +1,51 @@
+# WebDocumentFields: every field of a WebDocument and its constructor.
+# The methods live in the layer files that extend this class one after the other.
+
+from daomaiui.web.server_markup import WEB_MODE_SERVER
+
+
+class WebDocumentFields:
+    title: str
+    body: list[str]
+    css_rules: list[str]
+    enhancements: list[str]
+    realtime_url: str
+    debug_url: str
+    state_keys: list[str]
+    state_values: list[str]
+    state_revision: int
+    csrf_token: str
+    csp_nonce: str
+    language: str
+    direction: str
+    scope_selector: str
+    mode: int
+    asset_urls: list[str]
+    asset_kinds: list[str]
+    asset_sources: list[str]
+    asset_sizes: list[int]
+    asset_hashes: list[str]
+    head_links: list[str]
+
+    def __init__(self, title: str = "DaoMaiUI", mode: int = WEB_MODE_SERVER):
+        self.title = title
+        self.body = []
+        self.css_rules = []
+        self.enhancements = []
+        self.realtime_url = ""
+        self.debug_url = ""
+        self.state_keys = []
+        self.state_values = []
+        self.state_revision = 0
+        self.csrf_token = ""
+        self.csp_nonce = ""
+        self.language = "en"
+        self.direction = "ltr"
+        self.scope_selector = ""
+        self.mode = mode
+        self.asset_urls = []
+        self.asset_kinds = []
+        self.asset_sources = []
+        self.asset_sizes = []
+        self.asset_hashes = []
+        self.head_links = []

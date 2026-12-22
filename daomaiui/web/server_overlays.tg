@@ -1,0 +1,42 @@
+# WebOverlays: dialogs, popovers, menus and toasts.
+
+from daomaiui.web.server_markup import WEB_MODE_ENHANCED, web_escape_text, web_escape_attr, _web_semantic_attrs
+from daomaiui.web.server_runtime import WebRuntime
+
+
+class WebOverlays(WebRuntime):
+    def dialog(self, title: str, content: str, node_id: str = "") -> None:
+        """Emit an open native dialog with a no-JS close path."""
+        title_id = ""
+        title_ref = ""
+        if node_id != "":
+            title_id = " id=\"" + web_escape_attr(node_id + "-title") + "\""
+            title_ref = " aria-labelledby=\"" + web_escape_attr(node_id + "-title") + "\""
+        self.body.append("<dialog role=\"dialog\" aria-modal=\"true\" aria-label=\""
+            + web_escape_attr(title) + "\"" + title_ref + _web_semantic_attrs(node_id) + ">"
+            + "<h2" + title_id + ">" + web_escape_text(title) + "</h2><p>" + web_escape_text(content)
+            + "</p><form method=\"dialog\"><button type=\"submit\">Close</button></form></dialog>")
+        if self.mode == WEB_MODE_ENHANCED:
+            self.enhance("dialog")
+
+    def popover(self, label: str, content: str, node_id: str = "") -> None:
+        """Emit a zero-JS disclosure popover with an accessible summary."""
+        self.body.append("<details data-tigr-popover=\"1\"" + _web_semantic_attrs(node_id, "group")
+            + "><summary>" + web_escape_text(label) + "</summary><div role=\"region\">"
+            + web_escape_text(content) + "</div></details>")
+
+    def menu(self, items: list[str], node_id: str = "", label: str = "Menu") -> None:
+        """Emit a navigable menu that remains usable without enhancement."""
+        self.body.append("<nav aria-label=\"" + web_escape_attr(label) + "\""
+            + _web_semantic_attrs(node_id, "navigation") + "><ul role=\"menu\">")
+        for item in items:
+            self.body.append("<li role=\"none\"><a href=\"#" + web_escape_attr(item)
+                + "\" role=\"menuitem\">" + web_escape_text(item) + "</a></li>")
+        self.body.append("</ul></nav>")
+
+    def toast(self, message: str, node_id: str = "", politeness: str = "polite") -> None:
+        """Emit an accessible status/toast; applications control persistence."""
+        level = "assertive" if politeness == "assertive" else "polite"
+        self.body.append("<div data-tigr-toast=\"1\" role=\"status\" aria-live=\""
+            + level + "\"" + _web_semantic_attrs(node_id) + ">"
+            + web_escape_text(message) + "</div>")

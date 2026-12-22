@@ -1,0 +1,21 @@
+# WebSettings: CSRF token, CSP nonce, locale and scope.
+
+from daomaiui.web.server_markup import _web_css_value
+from daomaiui.web.server_styling import WebStyling
+
+
+class WebSettings(WebStyling):
+    def set_csp_nonce(self, nonce: str) -> None:
+        """Set an application-issued nonce for the inline CSS fallback."""
+        self.csp_nonce = nonce
+
+    def set_locale(self, language: str, rtl: bool = False) -> None:
+        """Set the document language and direction for native/Web parity."""
+        if language == "":
+            language = "en"
+        self.language = language.replace('"', "").replace("'", "").replace("<", "").replace(">", "")
+        self.direction = "rtl" if rtl else "ltr"
+
+    def set_scope(self, selector: str) -> None:
+        """Scope subsequent component CSS selectors under a stable root."""
+        self.scope_selector = _web_css_value(selector)

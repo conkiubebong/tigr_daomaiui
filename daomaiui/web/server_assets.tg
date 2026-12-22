@@ -1,0 +1,67 @@
+# WebAssets: packaged assets, icons and font faces.
+
+import fs
+from daomaiui.web.server_markup import web_escape_attr, web_safe_url, _web_css_value
+from daomaiui.web.server_fields import WebDocumentFields
+
+
+class WebAssets(WebDocumentFields):
+    def _register_asset(self, url: str, kind: str) -> None:
+        """Record one packaged asset once for the emitted manifest."""
+        if url == "#" or url == "":
+            return
+        i = 0
+        while i < len(self.asset_urls):
+            if self.asset_urls[i] == url:
+                return
+            i += 1
+        self.asset_urls.append(url)
+        self.asset_kinds.append(kind)
+        self.asset_sources.append("")
+        self.asset_sizes.append(0)
+        self.asset_hashes.append("")
+
+    def asset_file(self, href: str, source_path: str, kind: str = "asset") -> None:
+        """Register a local, flat deployment asset and copy it at emission time.
+
+        `href` must be a single relative filename. Keeping this API flat avoids
+        implicit directory creation and prevents a manifest entry from escaping
+        the caller-owned output directory.
+        """
+        safe = web_safe_url(href)
+        if safe == "#" or safe == "" or safe.find("/") >= 0 or safe.find("\\") >= 0 or safe.find("..") >= 0 or safe.find("?") >= 0 or safe.find("#") >= 0:
+            return
+        if not fs.exists(source_path):
+            raise ValueError("Web asset source does not exist: " + source_path)
+        self._register_asset(safe, kind)
+        i = 0
+        while i < len(self.asset_urls):
+            if self.asset_urls[i] == safe:
+                self.asset_sources[i] = source_path
+                return
+            i += 1
+
+    def icon(self, href: str, mime_type: str = "", sizes: str = "") -> None:
+        """Declare an application icon and include it in the asset manifest."""
+        safe = web_safe_url(href)
+        if safe == "#":
+            return
+        self._register_asset(safe, "icon")
+        attrs = " rel=\"icon\" href=\"" + web_escape_attr(safe) + "\""
+        if mime_type != "":
+            attrs = attrs + " type=\"" + web_escape_attr(mime_type) + "\""
+        if sizes != "":
+            attrs = attrs + " sizes=\"" + web_escape_attr(sizes) + "\""
+        self.head_links.append("<link" + attrs + ">")
+
+    def font_face(self, family: str, src: str, weight: int = 400) -> None:
+        """Declare an application-owned font URL without inline script."""
+        safe_family = _web_css_value(family).replace('"', "")
+        safe_src = web_safe_url(src)
+        if safe_family == "" or safe_src == "#":
+            return
+        self._register_asset(safe_src, "font")
+        if weight < 1:
+            weight = 400
+        self.css_rules.append("@font-face{font-family:\"" + safe_family + "\";src:url(\""
+            + web_escape_attr(safe_src) + "\");font-weight:" + str(weight) + "}")

@@ -1,0 +1,148 @@
+# WebForms: forms, uploads, inputs, buttons and drag and drop.
+
+from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_semantic_attrs
+from daomaiui.web.server_content import WebContent
+
+
+class WebForms(WebContent):
+    def _csrf_field(self) -> str:
+        if self.csrf_token == "":
+            return ""
+        return "<input type=\"hidden\" name=\"_csrf\" value=\"" + web_escape_attr(self.csrf_token) + "\">"
+
+    def form_begin(self, action: str, method: str = "post", class_name: str = "", view_kind: str = "") -> None:
+        cls = ""
+        if class_name != "":
+            cls = " class=\"" + web_escape_attr(class_name) + "\""
+        self.body.append("<form" + cls + _web_semantic_attrs("", "", view_kind) + " action=\"" + web_escape_attr(web_safe_url(action))
+            + "\" method=\"" + web_escape_attr(method.lower()) + "\">" + self._csrf_field())
+
+    def form_end(self) -> None:
+        self.body.append("</form>")
+
+    def upload_form_begin(self, action: str, target: str = "upload-status") -> None:
+        """Open a multipart upload form with a normal-submit fallback."""
+        self.body.append("<form action=\"" + web_escape_attr(web_safe_url(action))
+            + "\" method=\"post\" enctype=\"multipart/form-data\" data-tigr-upload=\""
+            + web_escape_attr(target) + "\">" + self._csrf_field())
+
+    def file_input(self, name: str, accept: str = "", multiple: bool = False,
+                   required: bool = False, node_id: str = "") -> None:
+        """Emit an accessible file picker usable by both fallback and upload runtime."""
+        attrs = ""
+        if accept != "":
+            attrs = attrs + " accept=\"" + web_escape_attr(accept) + "\""
+        if multiple:
+            attrs = attrs + " multiple"
+        if required:
+            attrs = attrs + " required"
+        self.body.append("<input name=\"" + web_escape_attr(name) + "\" type=\"file\""
+            + attrs + _web_semantic_attrs(node_id, "textbox") + " aria-label=\""
+            + web_escape_attr(name) + "\">")
+
+    def upload_status(self, message: str = "", node_id: str = "upload-status") -> None:
+        """Emit a no-JS progress/live region for an optional upload runtime."""
+        self.body.append("<progress max=\"100\" value=\"0\" role=\"status\" aria-live=\"polite\""
+            + _web_semantic_attrs(node_id) + ">" + web_escape_text(message) + "</progress>")
+
+    def download(self, label: str, href: str, filename: str = "", node_id: str = "") -> None:
+        """Emit a safe ordinary download link; browsers handle it without JavaScript."""
+        attr = ""
+        if filename != "":
+            attr = " download=\"" + web_escape_attr(filename) + "\""
+        self.body.append("<a href=\"" + web_escape_attr(web_safe_url(href)) + "\""
+            + attr + _web_semantic_attrs(node_id, "link") + ">" + web_escape_text(label) + "</a>")
+
+    def optimistic_form_begin(self, action: str, method: str = "post", target: str = "main", form_id: str = "") -> None:
+        """Add a normal form that may opt into optimistic fetch updates."""
+        identity = ""
+        if form_id != "":
+            identity = " id=\"" + web_escape_attr(form_id) + "\""
+        self.body.append("<form" + identity + " action=\"" + web_escape_attr(web_safe_url(action))
+            + "\" method=\"" + web_escape_attr(method.lower())
+            + "\" data-tigr-optimistic=\"" + web_escape_attr(target) + "\">" + self._csrf_field())
+
+    def optimistic_retry(self, label: str = "Retry", form_id: str = "") -> None:
+        """Emit an optional retry control for an optimistic form."""
+        self.body.append("<button type=\"button\" data-tigr-retry=\""
+            + web_escape_attr(form_id) + "\" hidden>" + web_escape_text(label) + "</button>")
+
+    def input(self, name: str, value: str = "", input_type: str = "text", required: bool = False, node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        req = " required" if required else ""
+        label = " aria-label=\"" + web_escape_attr(name) + "\"" if name != "" else ""
+        self.body.append("<input name=\"" + web_escape_attr(name) + "\" type=\""
+            + web_escape_attr(input_type) + "\" value=\"" + web_escape_attr(value) + "\""
+            + _web_semantic_attrs(node_id, "textbox", view_kind, inline_style) + label + req + ">")
+
+    def date_input(self, name: str, value: str = "", required: bool = False, node_id: str = "") -> None:
+        """Emit a native date control with a no-JS form fallback."""
+        self.input(name, value, "date", required, node_id, "date")
+
+    def time_input(self, name: str, value: str = "", required: bool = False, node_id: str = "") -> None:
+        """Emit a native time control with a no-JS form fallback."""
+        self.input(name, value, "time", required, node_id, "time")
+
+    def range_input(self, name: str, value: int, lo: int = 0, hi: int = 100, node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        """Emit a native range control with complete slider semantics."""
+        if hi < lo:
+            hi = lo
+        if value < lo:
+            value = lo
+        if value > hi:
+            value = hi
+        self.body.append("<input name=\"" + web_escape_attr(name) + "\" type=\"range\" value=\""
+            + str(value) + "\" min=\"" + str(lo) + "\" max=\"" + str(hi) + "\""
+            + _web_semantic_attrs(node_id, "slider", view_kind, inline_style) + " aria-label=\"" + web_escape_attr(name)
+            + "\" aria-valuemin=\"" + str(lo) + "\" aria-valuemax=\"" + str(hi)
+            + "\" aria-valuenow=\"" + str(value) + "\">")
+
+    def checkbox(self, name: str, label: str, checked: bool = False, node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        """Emit a keyboard-accessible native checkbox and associated label."""
+        mark = " checked" if checked else ""
+        self.body.append("<label><input name=\"" + web_escape_attr(name)
+            + "\" type=\"checkbox\" value=\"1\""
+            + _web_semantic_attrs(node_id, "checkbox", view_kind, inline_style) + mark + ">"
+            + web_escape_text(label) + "</label>")
+
+    def textarea(self, name: str, value: str = "", node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        """Emit a semantic multiline text control."""
+        self.body.append("<textarea name=\"" + web_escape_attr(name) + "\""
+            + _web_semantic_attrs(node_id, "textbox", view_kind, inline_style) + " aria-label=\"" + web_escape_attr(name) + "\">"
+            + web_escape_text(value) + "</textarea>")
+
+    def select(self, name: str, options: list[str], selected: int = 0, node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        """Emit a native select; options are escaped as both value and label."""
+        self.body.append("<select name=\"" + web_escape_attr(name) + "\""
+            + _web_semantic_attrs(node_id, "combobox", view_kind, inline_style) + " aria-label=\"" + web_escape_attr(name) + "\">")
+        i = 0
+        while i < len(options):
+            mark = " selected" if i == selected else ""
+            safe = web_escape_attr(options[i])
+            self.body.append("<option value=\"" + safe + "\"" + mark + ">"
+                + web_escape_text(options[i]) + "</option>")
+            i += 1
+        self.body.append("</select>")
+
+    def button(self, label: str, submit: bool = True, class_name: str = "", node_id: str = "", view_kind: str = "", inline_style: str = "") -> None:
+        kind = "submit" if submit else "button"
+        cls = ""
+        if class_name != "":
+            cls = " class=\"" + web_escape_attr(class_name) + "\""
+        self.body.append("<button" + cls + _web_semantic_attrs(node_id, "button", view_kind, inline_style) + " type=\"" + kind + "\">"
+            + web_escape_text(label) + "</button>")
+
+    def draggable(self, label: str, value: str) -> None:
+        """Add an HTML5 draggable item; without enhancement it remains text."""
+        self.body.append("<div draggable=\"true\" role=\"button\" tabindex=\"0\" aria-label=\""
+            + web_escape_attr(label) + "\" data-tigr-drag=\""
+            + web_escape_attr(value) + "\">" + web_escape_text(label) + "</div>")
+
+    def drop_zone(self, label: str, name: str = "") -> None:
+        """Add a drop target with a stable custom event hook."""
+        attr = ""
+        if name != "":
+            attr = " data-tigr-drop=\"" + web_escape_attr(name) + "\""
+        else:
+            attr = " data-tigr-drop=\"drop\""
+        self.body.append("<div role=\"region\" tabindex=\"0\" aria-label=\"" + web_escape_attr(label)
+            + "\"" + attr + ">" + web_escape_text(label) + "</div>")

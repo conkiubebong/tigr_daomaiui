@@ -1,0 +1,75 @@
+# WebRuntime: realtime endpoint, inspector, shared state, enhancements and rendering.
+
+from daomaiui.web.server_markup import WEB_MODE_ENHANCED, web_escape_text, web_escape_attr, web_safe_url
+from daomaiui.web.server_data import WebData
+
+
+class WebRuntime(WebData):
+    def realtime(self, endpoint: str) -> None:
+        """Opt into a reconnecting WebSocket enhancement with a fallback page."""
+        self.realtime_url = web_safe_url(endpoint, True)
+        self.enhance("realtime")
+
+#if feature("ui-debug")
+    def debug_inspector(self, endpoint: str = "") -> None:
+        """Opt into the browser inspector and an optional debug WebSocket."""
+        self.debug_url = web_safe_url(endpoint, True)
+        self.enhance("debug-inspector")
+#endif
+
+    def state(self, key: str, value: str) -> None:
+        """Publish a safe initial state value for the optional browser state runtime."""
+        if key == "":
+            return
+        i = 0
+        while i < len(self.state_keys):
+            if self.state_keys[i] == key:
+                if self.state_values[i] != value:
+                    self.state_values[i] = value
+                    self.state_revision += 1
+                return
+            i += 1
+        self.state_keys.append(key)
+        self.state_values.append(value)
+        self.state_revision += 1
+
+    def enhance(self, name: str) -> None:
+        """Opt into a named runtime capability; server mode never emits scripts."""
+        if name != "" and name not in self.enhancements:
+            self.enhancements.append(name)
+
+    def render_css(self) -> str:
+        return "\n".join(self.css_rules) + ("\n" if len(self.css_rules) > 0 else "")
+
+    def render_html(self, css_href: str = "", js_href: str = "") -> str:
+        css_href = web_safe_url(css_href)
+        js_href = web_safe_url(js_href)
+        scripts = ""
+        if self.mode == WEB_MODE_ENHANCED and len(self.enhancements) > 0:
+            scripts = "<meta name=\"tigr-enhance\" content=\"" + web_escape_attr(
+                ",".join(self.enhancements)) + "\">"
+            if self.realtime_url != "":
+                scripts = scripts + "<meta name=\"tigr-realtime\" content=\"" + web_escape_attr(self.realtime_url) + "\">"
+#if feature("ui-debug")
+            if self.debug_url != "":
+                scripts = scripts + "<meta name=\"tigr-debug-endpoint\" content=\"" + web_escape_attr(self.debug_url) + "\">"
+#endif
+        i = 0
+        while i < len(self.state_keys):
+            scripts = scripts + "<meta name=\"tigr-state\" data-key=\"" + web_escape_attr(self.state_keys[i]) + "\" data-value=\"" + web_escape_attr(self.state_values[i]) + "\" data-revision=\"" + str(self.state_revision) + "\">"
+            i += 1
+        head = "<!doctype html><html lang=\"" + web_escape_attr(self.language) + "\" dir=\"" + self.direction + "\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>"
+        head = head + web_escape_text(self.title) + "</title>"
+        if len(self.head_links) > 0:
+            head = head + "".join(self.head_links)
+        if css_href == "":
+            nonce = ""
+            if self.csp_nonce != "":
+                nonce = " nonce=\"" + web_escape_attr(self.csp_nonce) + "\""
+            head = head + "<style" + nonce + ">" + self.render_css() + "</style>"
+        else:
+            head = head + "<link rel=\"stylesheet\" href=\"" + web_escape_attr(css_href) + "\">"
+        if js_href != "":
+            head = head + "<script defer src=\"" + web_escape_attr(js_href) + "\"></script>"
+        head = head + scripts + "</head><body>"
+        return head + "".join(self.body) + "</body></html>"

@@ -1,0 +1,99 @@
+# WebStyling: style rules, motion, responsive layout and theme tokens.
+
+from daomaiui.web.server_markup import _web_css_value, _web_scoped_selector, WebStyle
+from daomaiui.web.server_assets import WebAssets
+
+
+class WebStyling(WebAssets):
+    def style(self, selector: str, style: WebStyle) -> None:
+        """Add one CSS rule; the selector is emitted as supplied by the kit."""
+        self.css_rules.append(_web_scoped_selector(selector, self.scope_selector) + "{" + style.css() + "}")
+
+    def keyframes(self, name: str, from_css: str, to_css: str) -> None:
+        """Add CSS keyframes and a no-motion fallback for reduced-motion users."""
+        safe_name = _web_css_value(name).replace(" ", "").replace("/", "")
+        if safe_name == "":
+            return
+        self.css_rules.append("@keyframes " + safe_name + "{from{" + _web_css_value(from_css)
+            + "}to{" + _web_css_value(to_css) + "}}")
+        self.css_rules.append("@media (prefers-reduced-motion: reduce){." + safe_name
+            + "{animation:none!important;transition:none!important}}")
+
+    def motion(self, selector: str, animation: str = "", transition: str = "") -> None:
+        """Attach CSS motion declaratively; it remains usable without JavaScript."""
+        parts: list[str] = []
+        if animation != "":
+            parts.append("animation:" + _web_css_value(animation))
+        if transition != "":
+            parts.append("transition:" + _web_css_value(transition))
+        if len(parts) > 0 and selector != "":
+            self.css_rules.append(_web_scoped_selector(selector, self.scope_selector) + "{" + ";".join(parts) + "}")
+
+    def responsive(self, selector: str, min_width_px: int, style: WebStyle) -> None:
+        """Add a bounded min-width media rule for responsive Web styling."""
+        if min_width_px < 0:
+            min_width_px = 0
+        self.css_rules.append("@media (min-width:" + str(min_width_px) + "px){"
+            + _web_scoped_selector(selector, self.scope_selector) + "{" + style.css() + "}}")
+
+    def layout(self, selector: str, display: str = "flex", direction: str = "row",
+               gap_px: int = 0, columns: str = "") -> None:
+        """Declare a shared flex/grid layout using safe CSS tokens."""
+        mode = "grid" if display == "grid" else "flex"
+        parts: list[str] = ["display:" + mode]
+        if mode == "flex":
+            parts.append("flex-direction:" + _web_css_value(direction))
+        if gap_px > 0:
+            parts.append("gap:" + str(gap_px) + "px")
+        if mode == "grid" and columns != "":
+            parts.append("grid-template-columns:" + _web_css_value(columns))
+        if selector != "":
+            self.css_rules.append(_web_scoped_selector(selector, self.scope_selector) + "{" + ";".join(parts) + "}")
+
+    def container_query(self, selector: str, name: str, min_width_px: int, style: WebStyle) -> None:
+        """Emit a bounded container-query rule with an explicit container root."""
+        if min_width_px < 0:
+            min_width_px = 0
+        safe_name = _web_css_value(name).replace(" ", "")
+        if safe_name == "":
+            safe_name = "tigr-container"
+        scoped = _web_scoped_selector(selector, self.scope_selector)
+        self.css_rules.append(scoped + "{container-name:" + safe_name + ";container-type:inline-size}")
+        self.css_rules.append("@container " + safe_name + " (min-width:" + str(min_width_px)
+            + "px){" + scoped + "{" + style.css() + "}}")
+
+    def focus_style(self, selector: str, color: str = "#4f6bff", width_px: int = 2) -> None:
+        """Add a visible keyboard focus ring without requiring JavaScript."""
+        if width_px < 1:
+            width_px = 1
+        self.css_rules.append(_web_scoped_selector(selector, self.scope_selector) + ":focus-visible{outline:"
+            + str(width_px) + "px solid " + _web_css_value(color) + ";outline-offset:2px}")
+
+    def theme_token(self, name: str, value: str) -> None:
+        """Add a bounded root CSS custom property for shared theme values."""
+        key = name if name.find("--") == 0 else "--" + name
+        self.css_rules.append(":root{" + _web_css_value(key) + ":" + _web_css_value(value) + "}")
+
+    def dark_theme_token(self, name: str, value: str) -> None:
+        """Add a prefers-color-scheme dark override without JavaScript."""
+        key = name if name.find("--") == 0 else "--" + name
+        self.css_rules.append("@media (prefers-color-scheme:dark){:root{" + _web_css_value(key)
+            + ":" + _web_css_value(value) + "}}")
+
+    def high_contrast_token(self, name: str, value: str) -> None:
+        """Add a prefers-contrast high override without JavaScript."""
+        key = name if name.find("--") == 0 else "--" + name
+        self.css_rules.append("@media (prefers-contrast:more){:root{" + _web_css_value(key)
+            + ":" + _web_css_value(value) + "}}")
+
+    def density_token(self, name: str, value: str) -> None:
+        """Add a shared density token under the `--density-*` namespace."""
+        self.theme_token("density-" + name, value)
+
+    def font_token(self, name: str, value: str) -> None:
+        """Add a shared typography token under the `--font-*` namespace."""
+        self.theme_token("font-" + name, value)
+
+    def set_csrf_token(self, token: str) -> None:
+        """Set an application-issued CSRF token for subsequent forms."""
+        self.csrf_token = token
