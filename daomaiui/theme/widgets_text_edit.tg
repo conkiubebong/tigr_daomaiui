@@ -1,0 +1,111 @@
+# Styled single-line text field (dsh_text_edit and dsh_text_edit_ex).
+
+from daomaiui.core.context import Ui, DUI_SENSE_HOVER, DUI_SENSE_DRAG, DUI_SENSE_FOCUS
+from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height
+from daomaiui.theme.style_sheet import dss_state, dss_widget, dss_box_begin, dss_box_end, dss_content_x, dss_content_w
+from daomaiui.theme.style_sheet import dss_fit_h, dss_size_or, dss_color_or, dss_font_or
+from daomaiui.text.labels import dui_text_advance
+from daomaiui.core.types import DUI_CURSOR_TEXT
+from daomaiui.theme.style_sheet import DSS_COLOR, DSS_BG, DSS_WIDTH
+from daomaiui.theme.widgets_overlays import _dsh_part_color
+
+
+def dsh_text_edit(ui: Ui, label: str, text: str, cls: str = "") -> str:
+    """`ui.text_edit` (same editing, keys and results). Type `text-edit`
+    (`:hover :focus :disabled`; `width`, padding, font, `color`), parts
+    `text-edit::selection` (`background`), `text-edit::caret`
+    (`background`), `text-edit::placeholder` (`color`, with a hint)."""
+    return dsh_text_edit_ex(ui, label, text, "", 0, cls)
+
+
+def dsh_text_edit_ex(ui: Ui, label: str, text: str, hint: str, lead_pt: int, cls: str = "") -> str:
+    """`ui.text_edit_ex` (a hint, room for a leading icon). Type
+    `text-edit`, as `dsh_text_edit`."""
+    wid = ui.make_id(label)
+    if not dss_widget(ui, "text-edit", cls, label, wid, dss_state(ui, wid, False)):
+        return ui.text_edit_ex(label, text, hint, lead_pt)
+    f = dss_font_or(ui, ui.font)
+    ink = dss_color_or(ui.style.col_text)
+    shown = dui_label_text(label)
+    lw = dui_text_width(shown, ui.font)
+    lh = dui_text_height(ui.font)
+    th = dui_text_height(f)
+    gap = ui.px(ui.style.spacing_pt)
+    fw = dss_size_or(ui, DSS_WIDTH, ui._take_w(ui.px(ui.style.edit_w_pt)))
+    h = dss_fit_h(ui, th, ui._row_height())
+    w = fw
+    if lw > 0:
+        w = fw + gap + lw
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    dss_box_begin(ui, x, y, fw, h)
+    ui.interact(wid, x, y, fw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "text_field")
+    ui.inspect_str(wid, "value", text)
+    if ui.last.hovered:
+        ui.out.set_cursor(DUI_CURSOR_TEXT)
+    focused = ui.last.focused
+    cw = ui.px(1)                    # caret width
+    if cw < 1:
+        cw = 1
+    ey = ui.px(2)
+    lead = ui.px(lead_pt)
+    tx = dss_content_x() + lead
+    inner_w = dss_content_w() - lead
+    if inner_w < 1:
+        inner_w = 1
+    ty = y + (h - th) // 2
+    value = text
+    scroll = 0
+    sel_x = 0
+    sel_w = 0
+    caret_x = 0
+    caret_on = False
+    submitted = False
+    if focused:
+        saved = ui.font
+        ui.font = f                  # the editor measures with ui.font
+        value = ui._edit_run(wid, text, tx, inner_w)
+        ui.font = saved
+        submitted = ui.edit.submitted
+        scroll = ui.edit.scroll_px
+        sa = ui.edit.sel_start()
+        sb = ui.edit.sel_end()
+        sc = ui.edit.cursor
+        pre_a = value[0:sa]
+        pre_b = value[0:sb]
+        pre_c = value[0:sc]
+        adv_a = dui_text_advance(pre_a, f)
+        adv_b = dui_text_advance(pre_b, f)
+        adv_c = dui_text_advance(pre_c, f)
+        sel_x = tx - scroll + adv_a
+        sel_w = adv_b - adv_a
+        caret_x = tx - scroll + adv_c - cw
+        ui.out.set_ime(caret_x, ty - ey, cw, th + 2 * ey)
+        blink = ui.style.caret_blink_ms
+        caret_on = True
+        if blink > 0:
+            el = ui.time_ms - ui.edit_t0
+            caret_on = (el // blink) % 2 == 0
+            wait = blink - el % blink
+            ui.out.request_repaint(wait)
+    ui.push_clip(tx - cw, y, inner_w + 2 * cw, h)
+    if sel_w > 0:
+        scol = _dsh_part_color("text-edit::selection", cls, DSS_BG, ui.style.col_select)
+        ui.draw.rect(sel_x, ty - ey, sel_w, th + 2 * ey, scol, 0)
+    vw = dui_text_width(value, f)
+    if vw > 0:
+        ui.paint_text(tx - scroll, ty, value, f, ink)
+    elif hint != "":
+        hcol = _dsh_part_color("text-edit::placeholder", cls, DSS_COLOR, ui.style.col_text_dim)
+        ui.paint_text(tx, ty, hint, f, hcol)
+    if caret_on:
+        ccol = _dsh_part_color("text-edit::caret", cls, DSS_BG, ink)
+        ui.draw.rect(caret_x, ty - ey, cw, th + 2 * ey, ccol, 0)
+    ui.pop_clip()
+    dss_box_end(ui)
+    if lw > 0:
+        ui.paint_text(x + fw + gap, y + (h - lh) // 2, shown, ui.font, ink)
+    ui.last.set_changed(value != text)
+    ui.last.set_submitted(submitted)
+    return value

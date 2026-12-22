@@ -1,0 +1,326 @@
+# Styled stock controls: label, buttons, check box, radio, collapsing header, selectable, slider, progress, separator.
+
+from daomaiui.core.context import Ui, DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_DRAG, DUI_SENSE_FOCUS, DUI_DIR_VERTICAL, DUI_MEM_OPEN, _DUI_LAY_STRIDE
+from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height
+from daomaiui.core.types import DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
+from daomaiui.render.paint import DUI_CAP_ROUND
+from daomaiui.theme.style_sheet import DSS_HEIGHT, dss_state, dss_widget, dss_box_begin, dss_box_end, dss_content_x, dss_content_y, dss_content_w, dss_content_h
+from daomaiui.theme.style_sheet import dss_fit_w, dss_fit_h, dss_size_or, dss_color_or, dss_font_or, dss_text_in, dss_content_text
+from daomaiui.kit.check import dk_check_sheet
+from daomaiui.kit.slider import dk_slider_parts
+from daomaiui.kit.progress import dk_bar_sheet
+
+
+def dsh_label(ui: Ui, text: str, cls: str = ""):
+    """`ui.label` (one line; a text with "\\n" stays stock). Type `label`."""
+    if text.find("\n") < 0 and dss_widget(ui, "label", cls, text, 0, 0):
+        f = dss_font_or(ui, ui.font)
+        tw = dui_text_width(text, f)
+        th = dui_text_height(f)
+        w = dss_fit_w(ui, tw, tw)
+        h = dss_fit_h(ui, th, th)
+        ui.allocate(w, h)
+        x = ui.ax
+        y = ui.ay
+        dss_box_begin(ui, x, y, w, h)
+        dss_content_text(ui, text, f, dss_color_or(ui.style.col_text), 0)
+        dss_box_end(ui)
+        ui.last.reset(0, x, y, w, h)
+        return
+    ui.label(text)
+
+
+# --------------------------------------------------------------- buttons ---
+
+def _dsh_button(ui: Ui, type_name: str, label: str, cls: str, pad_x: int, pad_y: int, min_h: int, link: bool) -> bool:
+    """A styled push button of the current style `type_name` (already made
+    current by the caller): the stock size as the minimum, the label
+    centred, a link's underline while hovered."""
+    wid = ui.make_id(label)
+    text = dui_label_text(label)
+    f = dss_font_or(ui, ui.font)
+    tw = dui_text_width(text, f)
+    th = dui_text_height(f)
+    dh = th + 2 * pad_y
+    if dh < min_h:
+        dh = min_h
+    w = dss_fit_w(ui, tw, tw + 2 * pad_x)
+    h = dss_fit_h(ui, th, dh)
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    dss_box_begin(ui, x, y, w, h)
+    ui.interact(wid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "button")
+    ink = ui.style.col_text
+    if link:
+        ink = ui.style.col_accent
+    ink = dss_color_or(ink)
+    align = 1
+    if link:
+        align = 0
+    lw = dss_content_text(ui, text, f, ink, align)
+    if link and ui.last.hovered:
+        uy = (dss_content_y() + (dss_content_h() + th) // 2) * 256
+        ui.paint_line(dss_content_x() * 256, uy, (dss_content_x() + lw) * 256, uy, 256, DUI_CAP_ROUND, ink)
+    dss_box_end(ui)
+    return ui.last.clicked
+
+
+def dsh_button(ui: Ui, label: str, cls: str = "") -> bool:
+    """`ui.button`. Type `button` (the kit's buttons share it)."""
+    wid = ui.make_id(label)
+    if dss_widget(ui, "button", cls, label, wid, dss_state(ui, wid, False)):
+        mh = 0
+        if ui.style.kit_look:
+            mh = ui.px(ui.style.control_h_pt)
+        return _dsh_button(ui, "button", label, cls, ui.px(ui.style.pad_x_pt), ui.px(ui.style.pad_y_pt), mh, False)
+    return ui.button(label)
+
+
+def dsh_small_button(ui: Ui, label: str, cls: str = "") -> bool:
+    """`ui.small_button`. Type `small-button`."""
+    wid = ui.make_id(label)
+    if dss_widget(ui, "small-button", cls, label, wid, dss_state(ui, wid, False)):
+        return _dsh_button(ui, "small-button", label, cls, ui.px(ui.style.pad_x_pt) // 2, ui.px(ui.style.pad_y_pt) // 3, 0, False)
+    return ui.small_button(label)
+
+
+def dsh_text_button(ui: Ui, label: str, cls: str = "") -> bool:
+    """`ui.text_button` (a link). Type `text-button`."""
+    wid = ui.make_id(label)
+    if dss_widget(ui, "text-button", cls, label, wid, dss_state(ui, wid, False)):
+        return _dsh_button(ui, "text-button", label, cls, 0, ui.px(ui.style.pad_y_pt) // 3, 0, True)
+    return ui.text_button(label)
+
+
+# --------------------------------------------------------------- toggles ---
+
+def dsh_checkbox(ui: Ui, label: str, checked: bool, cls: str = "") -> bool:
+    """`ui.checkbox`. Type `checkbox`, part `checkbox::indicator`
+    (`:checked`)."""
+    wid = ui.make_id(label)
+    if dss_widget(ui, "checkbox", cls, label, wid, dss_state(ui, wid, checked)):
+        v = 0
+        if checked:
+            v = 2
+        nv = 2
+        if checked:
+            nv = 0
+        return dk_check_sheet(ui, wid, label, "checkbox", cls, v, nv, False) != 0
+    return ui.checkbox(label, checked)
+
+
+def dsh_radio(ui: Ui, label: str, current: int, value: int, cls: str = "") -> int:
+    """`ui.radio`. Type `radio`, part `radio::indicator` (`:checked`)."""
+    wid = ui.make_id(label)
+    sel = current == value
+    if dss_widget(ui, "radio", cls, label, wid, dss_state(ui, wid, sel)):
+        v = 0
+        if sel:
+            v = 1
+        r = dk_check_sheet(ui, wid, label, "radio", cls, v, 1, True)
+        result = current
+        if ui.last.clicked:
+            result = value
+        ui.last.set_changed(result != current)
+        if result != current:
+            ui.out.request_repaint(0)    # the radios before this one show the old value
+        return result
+    return ui.radio(label, current, value)
+
+
+def dsh_collapsing(ui: Ui, label: str, cls: str = "") -> bool:
+    """`ui.collapsing` (same open state, kept under the same id). Type
+    `collapsing`, `:checked` and `:on` while open; `color` is the text and
+    the chevron."""
+    wid = ui.make_id(label)
+    is_open = ui.mem_get(wid, DUI_MEM_OPEN, 0) != 0
+    if not dss_widget(ui, "collapsing", cls, label, wid, dss_state(ui, wid, is_open)):
+        return ui.collapsing(label)
+    text = dui_label_text(label)
+    f = dss_font_or(ui, ui.font)
+    tw = dui_text_width(text, f)
+    th = dui_text_height(f)
+    cw = th + tw                     # the chevron takes a square of the text height
+    w = dss_fit_w(ui, cw, cw + 2 * ui.px(ui.style.pad_x_pt))
+    h = dss_fit_h(ui, th, ui._row_height())
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    dss_box_begin(ui, x, y, w, h)
+    ui.interact(wid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "collapsing")
+    ui.inspect_bool(wid, "expanded", is_open)
+    ui.last.set_changed(ui.last.clicked)
+    if ui.last.clicked:
+        is_open = not is_open
+        if is_open:
+            ui.mem_set(wid, DUI_MEM_OPEN, 1)
+        else:
+            ui.mem_set(wid, DUI_MEM_OPEN, 0)
+        ui.out.request_repaint(0)
+    ink = dss_color_or(ui.style.col_text)
+    cx = dss_content_x()
+    cy = dss_content_y()
+    ch = dss_content_h()
+    a = (th * 256) // 4
+    mx = cx * 256 + th * 128
+    my = cy * 256 + ch * 128
+    xs: list[int] = []
+    ys: list[int] = []
+    if is_open:
+        xs = [mx - a, mx, mx + a]
+        ys = [my - a // 2, my + a // 2, my - a // 2]
+    else:
+        xs = [mx - a // 2, mx + a // 2, mx - a // 2]
+        ys = [my - a, my, my + a]
+    ui.paint_polyline(xs, ys, 384, False, ink)
+    dss_text_in(ui, cx + th, cy, dss_content_w() - th, ch, text, f, ink, 0)
+    dss_box_end(ui)
+    return is_open
+
+
+def dsh_selectable(ui: Ui, label: str, selected: bool, cls: str = "") -> bool:
+    """`ui.selectable` (as wide as the layout; rows touch). Type
+    `selectable`, `:checked` while selected."""
+    return _dsh_selectable(ui, "selectable", label, selected, cls)
+
+
+def _dsh_selectable(ui: Ui, type_name: str, label: str, selected: bool, cls: str) -> bool:
+    """`dsh_selectable` with the type `type_name` (ONO-0477: `combo::item`)."""
+    wid = ui.make_id(label)
+    if not dss_widget(ui, type_name, cls, label, wid, dss_state(ui, wid, selected)):
+        return ui.selectable(label, selected)
+    text = dui_label_text(label)
+    f = dss_font_or(ui, ui.font)
+    tw = dui_text_width(text, f)
+    th = dui_text_height(f)
+    dh = ui._row_height()
+    if ui.style.kit_look:
+        dh = ui.px(ui.style.menu_row_h_pt)
+    w = dss_fit_w(ui, tw, tw + 2 * ui.px(ui.style.pad_x_pt))
+    aw = ui.available_width()
+    if aw > w:
+        w = aw
+    h = dss_fit_h(ui, th, dh)
+    ui.allocate(w, h)
+    b = len(ui.layouts) - _DUI_LAY_STRIDE
+    if ui.layouts[b] == DUI_DIR_VERTICAL:
+        ui.layouts[b + 4] = ui.layouts[b + 4] - ui.px(ui.style.spacing_pt)
+    x = ui.ax
+    y = ui.ay
+    dss_box_begin(ui, x, y, w, h)
+    ui.interact(wid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK, "selectable")
+    ui.inspect_bool(wid, "selected", selected)
+    dss_content_text(ui, text, f, dss_color_or(ui.style.col_text), 0)
+    dss_box_end(ui)
+    return ui.last.clicked
+
+
+# ----------------------------------------------------------------- range ---
+
+def dsh_slider(ui: Ui, label: str, value: int, lo: int, hi: int, cls: str = "") -> int:
+    """`ui.slider` (same keys and dragging; the label to the right). Type
+    `slider`, parts `slider::groove`, `slider::fill`, `slider::handle`."""
+    wid = ui.make_id(label)
+    if not dss_widget(ui, "slider", cls, label, wid, dss_state(ui, wid, False)):
+        return ui.slider(label, value, lo, hi)
+    text = dui_label_text(label)
+    f = dss_font_or(ui, ui.font)
+    ink = dss_color_or(ui.style.col_text)
+    tw = dui_text_width(text, f)
+    th = dui_text_height(f)
+    gap = ui.px(ui.style.spacing_pt)
+    cw = ui._take_w(ui.px(ui.style.slider_w_pt))
+    h = dss_fit_h(ui, 0, ui._row_height())
+    w = cw
+    if tw > 0:
+        w = cw + gap + tw
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    st = dss_state(ui, wid, False)
+    dss_box_begin(ui, x, y, cw, h)
+    ui.interact(wid, x, y, cw, h, DUI_SENSE_HOVER | DUI_SENSE_DRAG | DUI_SENSE_FOCUS, "slider")
+    ui.inspect_int(wid, "value", value)
+    ui.inspect_int(wid, "min", lo)
+    ui.inspect_int(wid, "max", hi)
+    d = ui.px(ui.style.slider_knob_pt)
+    span = cw - d
+    rng = hi - lo
+    v = value
+    if ui.last.pressed and rng > 0 and span > 0:
+        rel = ui.pointer_x - x - d // 2
+        if rel < 0:
+            rel = 0
+        if rel > span:
+            rel = span
+        v = lo + (rel * rng + span // 2) // span
+    if ui.last.focused:
+        page = rng // 10
+        if page < 1:
+            page = 1
+        v = v - ui.key_count(DUI_KEY_LEFT) - ui.key_count(DUI_KEY_DOWN)
+        v = v + ui.key_count(DUI_KEY_RIGHT) + ui.key_count(DUI_KEY_UP)
+        v = v - page * ui.key_count(DUI_KEY_PAGE_DOWN)
+        v = v + page * ui.key_count(DUI_KEY_PAGE_UP)
+        if ui.key_count(DUI_KEY_HOME) > 0:
+            v = lo
+        if ui.key_count(DUI_KEY_END) > 0:
+            v = hi
+    if v > hi:
+        v = hi
+    if v < lo:
+        v = lo
+    kx = x
+    if rng > 0 and span > 0:
+        kx = x + ((v - lo) * span + rng // 2) // rng
+    kc = (kx + d // 2) * 256
+    dk_slider_parts(ui, cls, label, wid, "slider::groove", "slider::fill", "slider::handle", x, y, cw, h, kc, d, st)
+    dss_box_end(ui)
+    if tw > 0:
+        ui.paint_text(x + cw + gap, y + (h - th) // 2, text, f, ink)
+    ui.last.reset(wid, x, y, cw, h)
+    ui.last.set_changed(v != value)
+    return v
+
+
+def dsh_progress(ui: Ui, value: int, total: int, cls: str = ""):
+    """`ui.progress` (no text when styled). Type `progress`, part
+    `progress::chunk`."""
+    if not dss_widget(ui, "progress", cls, "", 0, 0):
+        ui.progress(value, total)
+        return
+    pm = 0
+    if total > 0:
+        pm = (value * 1000) // total
+    if pm < 0:
+        pm = 0
+    if pm > 1000:
+        pm = 1000
+    w = ui._take_w(ui.px(ui.style.slider_w_pt))
+    rh = ui._row_height()
+    bh = dss_size_or(ui, DSS_HEIGHT, ui.px(ui.style.progress_h_pt))
+    ui.allocate(w, rh)
+    x = ui.ax
+    y = ui.ay + (rh - bh) // 2
+    dk_bar_sheet(ui, cls, "", 0, "progress::chunk", x, y, w, bh, pm, 0)
+    ui.last.reset(0, ui.ax, ui.ay, w, rh)
+
+
+def dsh_separator(ui: Ui, cls: str = ""):
+    """`ui.separator`. Type `separator`: its `height` (a row: `width`) and
+    box; the default is the stock 1 px rule."""
+    if not dss_widget(ui, "separator", cls, "", 0, 0):
+        ui.separator()
+        return
+    b = len(ui.layouts) - _DUI_LAY_STRIDE
+    t = ui.px(ui.style.border_pt)
+    if t < 1:
+        t = 1
+    if ui.layouts[b] == DUI_DIR_VERTICAL:
+        ui.allocate(ui.available_width(), dss_size_or(ui, DSS_HEIGHT, t))
+    else:
+        ui.allocate(dss_size_or(ui, DSS_HEIGHT, t), ui._row_height())
+    dss_box_begin(ui, ui.ax, ui.ay, ui.aw, ui.ah)
+    dss_box_end(ui)
+    ui.last.reset(0, ui.ax, ui.ay, ui.aw, ui.ah)

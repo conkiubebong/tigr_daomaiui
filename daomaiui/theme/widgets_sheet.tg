@@ -1,0 +1,155 @@
+# The style sheet for the stock widgets (dui_sheet, dui_all_sheets) and its rules.
+
+from daomaiui.kit.sheet import dk_sheet_vars
+from daomaiui.kit.sheet import dk_sheet
+from daomaiui.widgets.sheet import dcl_sheet
+from daomaiui.inputs.sheet import din_sheet
+from daomaiui.views.sheet import dvw_sheet
+from daomaiui.containers.sheet import dct_sheet
+from daomaiui.dialogs.sheet import ddl_sheet
+
+
+_DSH_RULES = """
+label { color: var(--ink); }
+button, small-button {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 7px;
+  padding: 6px 14px; box-shadow: 0 1px 2px var(--shadow);
+  transition: background 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out, transform 150ms ease-out;
+}
+small-button { padding: 3px 9px; border-radius: 6px; font-size: 12px; }
+button:hover, small-button:hover     { background: var(--hover); border-color: var(--border-strong); box-shadow: 0 3px 8px var(--shadow); }
+button:pressed, small-button:pressed { background: var(--press); box-shadow: none; transform: scale(0.98); }
+button:focus, small-button:focus, text-button:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+button.primary         { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+button.primary:hover   { background: var(--accent-strong); border-color: var(--accent-strong); }
+button.danger          { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-soft); }
+button.danger:hover    { background: var(--danger); color: #ffffff; border-color: var(--danger); }
+button:disabled, small-button:disabled {
+  background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--disabled-bg); box-shadow: none; transform: none;
+}
+text-button          { color: var(--accent); border-radius: 4px; transition: color 140ms ease-out; }
+text-button:hover    { color: var(--accent-strong); }
+text-button:pressed  { color: var(--ink); }
+text-button:disabled { color: var(--disabled-ink); }
+
+checkbox, radio { color: var(--ink); padding: 2px; border-radius: 6px; }
+checkbox:focus, radio:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+checkbox::indicator {
+  width: 18px; background: var(--surface); border: 1.5px solid var(--border-strong); border-radius: 5px;
+  color: var(--on-accent); transition: background 140ms ease-out, border-color 140ms ease-out;
+}
+radio::indicator {
+  width: 18px; background: var(--surface); border: 1.5px solid var(--border-strong); border-radius: 50%;
+  color: var(--on-accent); transition: background 140ms ease-out, border-color 140ms ease-out;
+}
+checkbox::indicator:hover, radio::indicator:hover { border-color: var(--accent); }
+checkbox::indicator:checked, radio::indicator:checked { background: var(--accent); border-color: var(--accent); }
+checkbox:disabled, radio:disabled { color: var(--disabled-ink); }
+checkbox::indicator:disabled, radio::indicator:disabled { background: var(--disabled-bg); border-color: var(--border); color: var(--disabled-ink); }
+
+slider { color: var(--ink); }
+slider:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+slider::groove { height: 4px; background: var(--track); border-radius: 2px; }
+slider::fill   { height: 4px; background: var(--accent); border-radius: 2px; }
+slider::handle {
+  width: 18px; height: 18px; background: #ffffff; border: 2px solid var(--accent); border-radius: 50%;
+  box-shadow: 0 1px 3px var(--shadow-2); transition: transform 140ms ease-out, background 140ms ease-out;
+}
+slider::handle:hover   { transform: scale(1.12); }
+slider::handle:pressed { transform: scale(1.18); background: var(--accent-soft); }
+slider::groove:disabled { background: var(--disabled-bg); }
+slider::fill:disabled   { background: var(--disabled-ink); }
+slider::handle:disabled { border-color: var(--disabled-ink); box-shadow: none; transform: none; }
+progress { height: 8px; background: var(--track); border-radius: 4px; }
+progress::chunk { background: linear-gradient(90deg, var(--accent), var(--accent-strong)); border-radius: 4px; }
+separator { height: 1px; background: var(--border); }
+
+selectable { color: var(--ink); border-radius: 6px; padding: 4px 10px; transition: background 120ms ease-out; }
+selectable:hover   { background: var(--hover); }
+selectable:pressed { background: var(--press); }
+selectable:checked { background: var(--accent-soft); color: var(--accent); }
+collapsing { color: var(--ink); font-weight: bold; border-radius: 6px; padding: 4px 8px; transition: background 140ms ease-out; }
+collapsing:hover { background: var(--hover); }
+collapsing:on    { color: var(--accent); }
+collapsing:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+
+/* ONO-0477: tooltip, text field, combo box, popups, scroll areas */
+tooltip { background: var(--surface-2); color: var(--ink); border: 1px solid var(--border); border-radius: 6px;
+          padding: 4px 9px; font-size: 12px; box-shadow: 0 4px 12px var(--shadow-2); }
+text-edit {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; padding: 0 10px;
+  transition: border-color 140ms ease-out, background 140ms ease-out;
+}
+text-edit:hover    { border-color: var(--border-strong); }
+text-edit:focus    { border-color: var(--accent); outline: 2px solid var(--focus); outline-offset: 1px; }
+text-edit:disabled { background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--disabled-bg); }
+text-edit::selection   { background: var(--accent-soft); }
+text-edit::caret       { background: var(--accent); }
+text-edit::placeholder { color: var(--muted); }
+combo {
+  background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 7px; padding: 0 10px;
+  transition: border-color 140ms ease-out, background 140ms ease-out;
+}
+combo:hover    { border-color: var(--border-strong); }
+combo:pressed  { background: var(--press); }
+combo:on       { border-color: var(--accent); }
+combo:focus    { outline: 2px solid var(--focus); outline-offset: 1px; }
+combo:disabled { background: var(--disabled-bg); color: var(--disabled-ink); border-color: var(--disabled-bg); }
+combo::arrow   { color: var(--muted); }
+popup, combo::popup {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px;
+  box-shadow: 0 10px 28px var(--shadow-2), 0 2px 6px var(--shadow);
+}
+combo::popup { padding: 4px; }
+combo::item         { color: var(--ink); border-radius: 6px; padding: 4px 10px; transition: background 100ms ease-out; }
+combo::item:hover   { background: var(--hover); }
+combo::item:checked { background: var(--accent-soft); color: var(--accent); }
+scroll-area::scroll-bar { background: transparent; padding: 2px; }
+scroll-area::scroll-bar::handle { background: var(--border-strong); border-radius: 4px; transition: background 140ms ease-out; }
+scroll-area::scroll-bar::handle:hover   { background: var(--muted); }
+scroll-area::scroll-bar::handle:pressed { background: var(--accent); }
+"""
+
+# --- ONO-0476: the window background and the sheet-only switch ---
+# `app-window` is the surface behind everything (`ui.style.col_window`, which
+# `Ui.begin_frame` paints): its `background` and `color` are read by
+# `dss_style_from_sheet`. `toggle` / `toggle::knob` is `dss_toggle`.
+_DSH_RULES_2 = """
+app-window { background: var(--page); color: var(--ink); }
+toggle { width: 42px; height: 24px; border-radius: 12px; padding: 3px; background: var(--track);
+         color: var(--ink); transition: background 160ms ease-out; }
+toggle:hover         { background: var(--border-strong); }
+toggle:checked       { background: var(--accent); }
+toggle:checked:hover { background: var(--accent-strong); }
+toggle:focus         { outline: 2px solid var(--focus); outline-offset: 2px; }
+toggle:disabled      { background: var(--disabled-bg); color: var(--disabled-ink); }
+toggle::knob         { background: #ffffff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.30); }
+toggle::knob:disabled { background: var(--surface); box-shadow: none; }
+"""
+# --- end ONO-0476 ---
+
+
+def dui_sheet(dark: bool = False) -> str:
+    """A complete style sheet for the stock widgets of this module, light or
+    `dark` (the palette of `dk_sheet_vars`); also `app-window` (the window
+    background) and `toggle` (`dss_toggle`)."""
+    return dk_sheet_vars(dark) + _DSH_RULES + _DSH_RULES_2
+
+
+# --- ONO-0476: every shipped sheet at once ---
+def dui_all_sheets(dark: bool = False) -> str:
+    """Every style sheet the toolkit ships, light or `dark`, in the order
+    they are meant to be loaded: the core group (`dk_sheet`, `dcl_sheet`,
+    `dui_sheet`), then `din_sheet`, `dvw_sheet`, `dct_sheet`, `ddl_sheet`,
+    and last the core palette (`dk_sheet_vars`) again, so that the variables
+    an application reads (`dss_var`, `dss_style_from_sheet`) or uses in a
+    sheet of its own loaded afterwards are the palette of DESIGN.md 3.13.
+
+        dss_clear()
+        dss_load(dui_all_sheets(dark))
+        dss_load(my_sheet)                # optional
+        dss_style_from_sheet(ui)          # ui.style follows the sheet"""
+    s = dk_sheet(dark) + dcl_sheet(dark) + dui_sheet(dark)
+    s = s + din_sheet(dark) + dvw_sheet(dark) + dct_sheet(dark) + ddl_sheet(dark)
+    return s + dk_sheet_vars(dark)
+# --- end ONO-0476 ---
