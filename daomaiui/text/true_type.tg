@@ -4,7 +4,8 @@
 #
 # Tables read: table directory, head, maxp, hhea, hmtx, cmap (formats 4 and
 # 12), loca, glyf (simple and composite glyphs), kern (version 0, format 0).
-# Not read: CFF/CFF2 (.otf), font collections (.ttc), GSUB/GPOS/GDEF, hinting
+# A font collection (.ttc) is read as its first face.
+# Not read: CFF/CFF2 (.otf), GSUB/GPOS/GDEF, hinting
 # programs (fpgm/prep/cvt and glyph instructions are skipped), OS/2, name,
 # colour tables. See TEXT_NOTES.md.
 #

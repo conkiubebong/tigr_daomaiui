@@ -1,0 +1,70 @@
+# Font collections: the first face of a .ttc is read like a plain .ttf. The collection is built in
+# memory from the bundled Lucide font (a 16-byte 'ttcf' header, then the font with every table
+# offset moved by 16), so the test needs no system font.
+#
+#   daomai run --path . tests/test_ttc.tg
+
+from daomaiui.text.true_type_load import dui_ttf_load, dui_ttf_load_file
+from daomaiui.text.true_type_lookup import dui_ttf_glyph_index, dui_ttf_advance
+from daomaiui.text.true_type_constants import TTF_OK, TTF_ERR_COLLECTION, TTF_ERR_TRUNCATED
+
+
+def put32(d: list[int], at: int, v: int):
+    d[at] = (v >> 24) & 255
+    d[at + 1] = (v >> 16) & 255
+    d[at + 2] = (v >> 8) & 255
+    d[at + 3] = v & 255
+
+
+def get32(d: list[int], at: int) -> int:
+    return d[at] * 16777216 + d[at + 1] * 65536 + d[at + 2] * 256 + d[at + 3]
+
+
+def collection_of(font: list[int], faces: int) -> list[int]:
+    head: int = 12 + 4 * faces
+    out: list[int] = []
+    i: int = 0
+    while i < head:
+        out.append(0)
+        i += 1
+    put32(out, 0, 0x74746366)       # 'ttcf'
+    put32(out, 4, 0x00010000)
+    put32(out, 8, faces)
+    k: int = 0
+    while k < faces:
+        put32(out, 12 + 4 * k, head)
+        k += 1
+    for b in font:
+        out.append(b)
+    tables: int = out[head + 4] * 256 + out[head + 5]
+    t: int = 0
+    while t < tables:
+        rec: int = head + 12 + 16 * t
+        put32(out, rec + 8, get32(out, rec + 8) + head)
+        t += 1
+    return out
+
+
+def main():
+    plain = dui_ttf_load_file("daomaiui/resources/lucide.ttf")
+    assert plain.err == TTF_OK, "plain font loads"
+    raw: list[int] = []
+    for b in plain.data:
+        raw.append(b)
+    col = dui_ttf_load(collection_of(raw, 1))
+    assert col.err == TTF_OK, "a one-face collection loads (err " + str(col.err) + ")"
+    cp: int = 0xE0AA
+    g1: int = dui_ttf_glyph_index(plain, cp)
+    g2: int = dui_ttf_glyph_index(col, cp)
+    assert g1 > 0 and g1 == g2, "same glyph through the collection (" + str(g1) + " vs " + str(g2) + ")"
+    assert dui_ttf_advance(plain, g1) == dui_ttf_advance(col, g2), "same advance"
+    col3 = dui_ttf_load(collection_of(raw, 3))
+    assert col3.err == TTF_OK, "the first of three faces is used"
+    empty = dui_ttf_load(collection_of(raw, 0))
+    assert empty.err == TTF_ERR_COLLECTION, "a collection without faces is refused"
+    short: list[int] = [0x74, 0x74, 0x63, 0x66, 0, 1, 0, 0, 0, 0, 0, 1]
+    assert dui_ttf_load(short).err == TTF_ERR_COLLECTION, "a cut header is refused"
+    print("test_ttc OK")
+
+
+main()

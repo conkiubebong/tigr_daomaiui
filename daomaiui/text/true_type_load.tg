@@ -109,22 +109,31 @@ def _dui_ttf_parse(f: TtfFont):
         f.err = TTF_ERR_TRUNCATED
         return
     ver = _dui_ttf_u32(f, 0)
+    base = 0
+    if ver == _TTF_VER_TTCF:
+        # a collection (.ttc): use its first face. Table offsets are file offsets, so only
+        # the table directory moves.
+        if f.n < 16 or _dui_ttf_u32(f, 8) < 1:
+            f.err = TTF_ERR_COLLECTION
+            return
+        base = _dui_ttf_u32(f, 12)
+        if base + 12 > f.n:
+            f.err = TTF_ERR_TRUNCATED
+            return
+        ver = _dui_ttf_u32(f, base)
     if ver == _TTF_VER_OTTO:
         f.err = TTF_ERR_CFF
-        return
-    if ver == _TTF_VER_TTCF:
-        f.err = TTF_ERR_COLLECTION
         return
     if ver != _TTF_VER_1 and ver != _TTF_VER_TRUE:
         f.err = TTF_ERR_NOT_TRUETYPE
         return
-    tables = _dui_ttf_u16(f, 4)
-    if 12 + 16 * tables > f.n:
+    tables = _dui_ttf_u16(f, base + 4)
+    if base + 12 + 16 * tables > f.n:
         f.err = TTF_ERR_TRUNCATED
         return
     i = 0
     while i < tables:
-        rec = 12 + 16 * i
+        rec = base + 12 + 16 * i
         tag = _dui_ttf_u32(f, rec)
         off = _dui_ttf_u32(f, rec + 8)
         ln = _dui_ttf_u32(f, rec + 12)
@@ -242,7 +251,7 @@ def dui_ttf_error_text(err: int) -> str:
     if err == TTF_ERR_CFF:
         return "OpenType/CFF outlines are not supported"
     if err == TTF_ERR_COLLECTION:
-        return "font collections (.ttc) are not supported"
+        return "the font collection (.ttc) has no face"
     if err == TTF_ERR_MISSING_TABLE:
         return "a required table is missing"
     if err == TTF_ERR_BAD_TABLE:

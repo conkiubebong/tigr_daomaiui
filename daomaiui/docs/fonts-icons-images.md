@@ -25,6 +25,10 @@ skipped (the call returns `0`). See the
 separate font module that registers its bytes with
 `dui_font_family_add_bytes`.
 
+## Font collections (.ttc)
+
+A .ttc file (Microsoft YaHei, SimSun, ...) loads through dui_fonts_load_file like a .ttf: its first face is used. Faces with PostScript (CFF) outlines are still refused. Such fonts are large (YaHei is about 20 MB and takes about 160 MB of memory once loaded), so load one only when the text needs it and put it behind a Latin face in a family (dui_font_family, dui_font_family_add) as the fallback.
+
 ## Fractional TrueType sizes
 
 Use sizes in units of 1/64 physical pixel when a label follows a proportional
