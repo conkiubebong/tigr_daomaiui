@@ -33,7 +33,7 @@ class UiState:
     _wheel_samples: list[int]
     text_in: str             # text committed this frame (for text fields)
     key_activate: bool       # Enter / Space went down this frame
-    focus_visible: bool      # the last input was a key: focus rings of buttons and boxes show only then
+    focus_visible: bool      # set by Tab or an arrow key, cleared by the pointer: focus rings show only then
     key_cancel: bool         # Escape went down this frame
     modifiers: int           # DUI_MOD_* bits at the end of the batch
     press_started: bool      # the primary button went down this frame ...

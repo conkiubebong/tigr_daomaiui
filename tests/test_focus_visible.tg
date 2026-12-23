@@ -2,7 +2,7 @@
 # (like CSS :focus-visible); a mouse click that gives focus draws no ring.
 # Run: daomai run --path . tests/test_focus_visible.tg
 
-from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_KEY_TAB
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_KEY_TAB, DUI_KEY_LEFT
 from daomaiui.core.context import Ui
 
 
@@ -44,7 +44,19 @@ def main():
     frame(ui, inp)
     check_b("click: focus_visible stays off", ui.focus_visible, False)
     check_i("click: no ring commands", ui.draw.count(), base)
-    # a key press turns the ring on for the widget that has focus
+    # a letter key after the click shows nothing; an arrow key does
+    inp.key(67, True)
+    inp.key(67, False)
+    frame(ui, inp)
+    frame(ui, inp)
+    check_b("letter key: ring stays hidden", ui.focus_visible, False)
+    inp.key(DUI_KEY_LEFT, True)
+    inp.key(DUI_KEY_LEFT, False)
+    frame(ui, inp)
+    frame(ui, inp)
+    check_b("arrow: focus_visible on", ui.focus_visible, True)
+    ui.focus_visible = False
+    # Tab turns the ring on for the widget that has focus
     inp.key(DUI_KEY_TAB, True)
     inp.key(DUI_KEY_TAB, False)
     frame(ui, inp)

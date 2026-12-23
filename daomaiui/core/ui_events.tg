@@ -1,6 +1,6 @@
 # UiEvents: turning input events into presses, releases, drags and focus moves.
 
-from daomaiui.core.types import UiInput, DUI_EV_STRIDE, DUI_EV_POINTER_MOVE, DUI_EV_POINTER_DOWN, DUI_EV_POINTER_UP, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_TEXT, DUI_EV_IME_COMMIT, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE, DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE
+from daomaiui.core.types import UiInput, DUI_EV_STRIDE, DUI_EV_POINTER_MOVE, DUI_EV_POINTER_DOWN, DUI_EV_POINTER_UP, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_TEXT, DUI_EV_IME_COMMIT, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_BTN_MIDDLE, DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE, DUI_KEY_LEFT, DUI_KEY_DOWN
 from daomaiui.text.labels import DUI_ID_BLOCKED
 from daomaiui.core.ui_constants import DUI_SENSE_CLICK, DUI_SENSE_FOCUS, DUI_SENSE_DRAG, DUI_SENSE_DRAG_THROUGH, DUI_SCROLL_PAN_X, DUI_SCROLL_PAN_Y, _DUI_HIT_STRIDE, DUI_LAYER_CONTENT, DUI_LAYER_WINDOW, DUI_LAYER_MODAL
 from daomaiui.core.ui_modals import UiModals
@@ -32,7 +32,9 @@ class UiEvents(UiModals):
                 self.wheel_x += a
                 self.wheel_y += b
             elif kind == DUI_EV_KEY_DOWN:
-                self.focus_visible = True
+                # only the navigation keys (Tab, arrows) show the ring: a shortcut after a click does not
+                if a == DUI_KEY_TAB or (a >= DUI_KEY_LEFT and a <= DUI_KEY_DOWN):
+                    self.focus_visible = True
                 # --- ONO-0446: Tab goes to a focused widget that asked for it ---
                 tab_keeper = self.tab_keep_id != 0 and self.focus_id == self.tab_keep_id
                 tab_kept = a == DUI_KEY_TAB and tab_keeper and (b & DUI_MOD_CTRL) == 0
