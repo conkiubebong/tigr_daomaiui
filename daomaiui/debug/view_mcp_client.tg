@@ -1,0 +1,165 @@
+"""Test client of the view MCP endpoint (needs `tigr_net`, `tigr_json`).
+
+Against a running app:
+
+    client = DuiViewMcpClient(8790, token)
+    reply = client.call("view.click", '{"id":"save"}')
+    assert reply.ok, reply.raw
+
+When the server lives in the same thread, drive both:
+
+    client.send("view.inspect")
+    while not client.poll():
+        server.poll()
+    reply = client.reply
+"""
+
+from tigr_net import dial, now_ms, Conn
+from tigr_json import parse_object, parse_array, JsonObject
+from daomaiui.debug.snapshot import dui_debug_json_str
+from daomaiui.debug.view_mcp import view_mcp_error
+
+
+_MAX_REPLY = 8388608
+_TIMEOUT_MS = 40000
+
+
+class DuiViewMcpReply:
+    raw: str                  # the whole envelope
+    ok: bool
+    code: str                 # error code, "" on success
+    result: str               # the result object, "{}" on failure
+
+    def __init__(self, raw: str):
+        self.raw = raw
+        self.ok = False
+        self.code = "UNAVAILABLE"
+        self.result = "{}"
+        envelope = parse_object(raw, _MAX_REPLY, 100)
+        if envelope.error_code != 0:
+            return
+        self.ok = envelope.boolean("ok", False)
+        if self.ok:
+            self.code = ""
+            self.result = envelope.raw("result", "{}")
+        else:
+            error = parse_object(envelope.raw("error", "{}"))
+            self.code = error.text("code", "UNAVAILABLE")
+
+    def node(self, ident: str) -> str:
+        """The JSON of the node with this id in an inspect or wait_for result,
+        or ""."""
+        result = parse_object(self.result, _MAX_REPLY, 100)
+        if result.has("root"):
+            return _find_node(result.raw("root", "{}"), ident)
+        if result.has("node"):
+            return _find_node(result.raw("node", "{}"), ident)
+        return ""
+
+    def field(self, ident: str, key: str) -> str:
+        """A string field of a node, "" when the node or field is missing."""
+        found = self.node(ident)
+        if found == "":
+            return ""
+        return parse_object(found, _MAX_REPLY, 100).text(key, "")
+
+
+def _find_node(source: str, ident: str) -> str:
+    node = parse_object(source, _MAX_REPLY, 100)
+    if node.error_code != 0:
+        return ""
+    if node.text("id", "") == ident:
+        return source
+    children = parse_array(node.raw("children", "[]"), _MAX_REPLY, 100)
+    i = 0
+    while i < children.size():
+        found = _find_node(children.raw(i, "{}"), ident)
+        if found != "":
+            return found
+        i += 1
+    return ""
+
+
+class DuiViewMcpClient:
+    port: int
+    token: str
+    conn: Conn
+    data: list[u8]
+    busy: bool
+    deadline: int
+    reply: DuiViewMcpReply
+
+    def __init__(self, port: int, token: str):
+        self.port = port
+        self.token = token
+        self.conn = Conn(-1, -1)
+        self.data = []
+        self.busy = False
+        self.deadline = 0
+        self.reply = DuiViewMcpReply("")
+
+    def _finish(self, raw: str) -> None:
+        self.reply = DuiViewMcpReply(raw)
+        self.busy = False
+        self.conn.close()
+
+    def _lost(self, tool: str, message: str) -> None:
+        self._finish(view_mcp_error(tool, "", "UNAVAILABLE", message))
+
+    def send(self, tool: str, arguments: str = "{}") -> None:
+        empty: list[u8] = []
+        self.data = empty
+        self.busy = True
+        self.deadline = now_ms() + _TIMEOUT_MS
+        self.conn = dial("127.0.0.1:" + str(self.port), 2000)
+        if self.conn.err != 0:
+            self._lost(tool, "no app is listening on 127.0.0.1:" + str(self.port))
+            return
+        body = '{"tool":' + dui_debug_json_str(tool) + ',"arguments":' + arguments + "}"
+        size = len(body.encode_utf8z()) - 1
+        wire = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:" + str(self.port) + "\r\nAuthorization: Bearer " + self.token
+        wire += "\r\nContent-Type: application/json\r\nContent-Length: " + str(size) + "\r\n\r\n" + body
+        self.conn.set_deadline(5000)
+        if self.conn.write_text(wire) < 0:
+            self._lost(tool, "could not send the request")
+
+    def poll(self, wait_ms: int = 5) -> bool:
+        """True once `reply` holds the answer."""
+        if not self.busy:
+            return True
+        if now_ms() > self.deadline:
+            self._lost("", "the app did not answer in time")
+            return True
+        if self.conn.wait_readable(wait_ms) != 1:
+            return False
+        buf: list[u8] = []
+        i = 0
+        while i < 4096:
+            buf.append(u8(0))
+            i += 1
+        got = self.conn.try_read(buf, 0, 4096)
+        if got > 0:
+            i = 0
+            while i < got:
+                self.data.append(buf[i])
+                i += 1
+            if len(self.data) <= _MAX_REPLY:
+                return False
+        if got < 0:
+            return False
+        raw: list[u8] = self.data[0:len(self.data)]
+        raw.append(u8(0))
+        text = raw.decode_utf8()
+        split = text.find("\r\n\r\n", 0)
+        if split < 0:
+            self._lost("", "incomplete reply")
+            return True
+        self._finish(text[split + 4:len(text)])
+        return True
+
+    def call(self, tool: str, arguments: str = "{}") -> DuiViewMcpReply:
+        """Send and wait: for an app in another process or thread."""
+        self.send(tool, arguments)
+        while not self.poll(20):
+            pass
+        return self.reply

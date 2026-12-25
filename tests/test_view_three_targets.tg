@@ -1,0 +1,631 @@
+"""One view MCP scenario against native, Web and WASM builds of
+examples/portable_app (and the WASM client of a serve_app gateway), replies
+compared; one screenshot per target. Also drives the Web page and the WASM
+canvas with real browser input. Run from the repository root:
+
+    daomai run --path . --path ..\\tigr_net --path ..\\tigr_json --path ..\\tigr_sha256 --path ..\\tigr_base64 --path ..\\tigr_process --path ..\\tigr_checksums tests\\test_view_three_targets.tg [OUTPUT_DIR]
+
+Needs Windows, Edge, the sibling modules above and a desktop session (the
+native window opens briefly). Only processes started here are stopped."""
+
+import fs
+import mem
+import sys
+import time
+from tigr_net import dial, listen, Conn
+from tigr_json import parse_object, parse_array
+from base64 import b64_decode
+from checksums.crc32 import crc32
+from checksums.adler32 import adler32
+from proc_command import ProcCommand
+from proc_windows import proc_run, proc_spawn, proc_find_program, proc_full_path, proc_getenv, proc_temp_dir, ProcChild, CreateProcessW, CreatePipe, SetHandleInformation, PeekNamedPipe, ReadFile, WriteFile, CloseHandle, TerminateProcess
+from daomaiui.debug.snapshot import dui_debug_json_str
+from daomaiui.debug.view_mcp_client import DuiViewMcpClient
+from daomaiui.remote.ws import WsSocket, ws_frame, ws_bytes, WS_TEXT
+
+
+@extern("C", dll="kernel32.dll")
+def CreateDirectoryW(path: list[u16], security: int) -> i32:
+    pass
+
+
+TOKEN = "test-token-3t"
+MODULES = ["tigr_net", "tigr_json", "tigr_sha256", "tigr_base64"]
+EDGE = ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"]
+_BIG = 33554432
+
+SCENARIO: list[str] = [
+    'view.wait_for|{"id":"filter","timeout_ms":3000}',
+    'view.inspect|{}',
+    'view.type|{"id":"filter","text":"pi"}',
+    'view.wait_for|{"id":"filter","value":"pi","timeout_ms":3000}',
+    'view.inspect|{}',
+    'view.type|{"id":"filter","text":""}',
+    'view.wait_for|{"id":"open-1","timeout_ms":3000}',
+    'view.click|{"id":"only-online"}',
+    'view.wait_for|{"id":"only-online","checked":true,"timeout_ms":3000}',
+    'view.wait_for|{"id":"card-2","absent":true,"timeout_ms":3000}',
+    'view.click|{"id":"open-0"}',
+    'view.wait_for|{"id":"screen","timeout_ms":3000}',
+    'view.click|{"id":"open-1"}',                                     # behind the dialog
+    'view.pointer|{"id":"screen","phase":"down","x":10,"y":20}',
+    'view.wait_for|{"id":"status","label":"down 10,20","timeout_ms":3000}',
+    'view.click|{"id":"screen","x":5,"y":6}',
+    'view.wait_for|{"id":"status","label":"click 5,6","timeout_ms":3000}',
+    'view.key|{"id":"screen","key":"Enter"}',
+    'view.wait_for|{"id":"status","label":"key Enter","timeout_ms":3000}',
+    'view.inspect|{}',
+    'view.key|{"key":"Escape"}',
+    'view.wait_for|{"id":"screen","absent":true,"timeout_ms":3000}',
+    'view.click|{"id":"nope"}',
+    'view.inspect|{}',
+]
+
+
+# ------------------------------------------------------------------ processes
+
+def _mkdir(path: str) -> None:
+    CreateDirectoryW(path.encode_utf16z(), 0)
+
+
+def _start(children: list[ProcChild], program: str, args: list[str]) -> ProcChild:
+    child = proc_spawn(ProcCommand(program).add_args(args))
+    assert child.result().started, program + ": " + child.result().error
+    children.append(child)
+    return child
+
+
+def _stop(child: ProcChild) -> None:
+    if child.running:
+        child.kill()
+        child.wait()
+
+
+def _free_port() -> int:
+    listener = listen("127.0.0.1:0", 1)
+    assert listener.err == 0, "no free port"
+    address = listener.addr()
+    listener.close()
+    return address.port
+
+
+def _wait_port(port: int) -> None:
+    end = time.monotonic() + 20.0
+    while True:
+        conn = dial("127.0.0.1:" + str(port), 1000)
+        if conn.err == 0:
+            conn.close()
+            return
+        assert time.monotonic() < end, "nothing listens on " + str(port)
+        time.sleep(0.1)
+
+
+class Stdio:
+    """A child with piped stdin and stdout (tigr_process gives a child its
+    input up front, an MCP stdio server needs it line by line)."""
+
+    process: int
+    to_child: int
+    from_child: int
+    pending: list[u8]
+
+    def __init__(self, program: str, args: list[str]):
+        sa: int = mem.alloc(24)
+        mem.write_u32(sa, 24)
+        mem.write_u32(sa + 16, 1)
+        in_r: list[int] = [0]
+        in_w: list[int] = [0]
+        out_r: list[int] = [0]
+        out_w: list[int] = [0]
+        assert CreatePipe(in_r, in_w, sa, u32(65536)) != i32(0), "pipe"
+        assert CreatePipe(out_r, out_w, sa, u32(1048576)) != i32(0), "pipe"
+        mem.free(sa)
+        SetHandleInformation(in_w[0], u32(1), u32(0))
+        SetHandleInformation(out_r[0], u32(1), u32(0))
+        startup: list[int] = [104, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        startup[7] = 256 << 32
+        startup[10] = in_r[0]
+        startup[11] = out_w[0]
+        startup[12] = out_w[0]
+        info: list[int] = [0, 0, 0]
+        line = '"' + program + '" ' + " ".join(args)
+        ok = CreateProcessW(program.encode_utf16z(), line.encode_utf16z(), 0, 0, i32(1), u32(0x08000000), 0, 0, startup, info)
+        assert ok != i32(0), "cannot start " + program
+        CloseHandle(in_r[0])
+        CloseHandle(out_w[0])
+        CloseHandle(info[1])
+        self.process = info[0]
+        self.to_child = in_w[0]
+        self.from_child = out_r[0]
+        self.pending = []
+
+    def write_line(self, text: str) -> None:
+        data: list[u8] = ws_bytes(text + "\n")
+        written: list[u32] = [u32(0)]
+        assert WriteFile(self.to_child, data, u32(len(data)), written, 0) != i32(0), "the child closed its input"
+
+    def read_line(self) -> str:
+        end = time.monotonic() + 40.0
+        avail: int = mem.alloc(8)
+        chunk: list[u8] = [u8(0)] * 65536
+        got: list[u32] = [u32(0)]
+        scanned = 0
+        while True:
+            while scanned < len(self.pending):
+                if self.pending[scanned] == u8(10):
+                    raw: list[u8] = self.pending[0:scanned]
+                    raw.append(u8(0))
+                    self.pending = self.pending[scanned + 1:len(self.pending)]
+                    mem.free(avail)
+                    return raw.decode_utf8().strip()
+                scanned += 1
+            mem.write_u32(avail, 0)
+            assert PeekNamedPipe(self.from_child, 0, u32(0), 0, avail, 0) != i32(0), "the child ended"
+            if mem.read_u32(avail) > 0:
+                assert ReadFile(self.from_child, chunk, u32(65536), got, 0) != u32(0), "read failed"
+                for i in range(int(got[0])):
+                    self.pending.append(chunk[i])
+            else:
+                assert time.monotonic() < end, "no reply from the child in 40 s"
+                time.sleep(0.005)
+
+    def stop(self) -> None:
+        if self.process != 0:
+            TerminateProcess(self.process, u32(1))
+            CloseHandle(self.process)
+            CloseHandle(self.to_child)
+            CloseHandle(self.from_child)
+            self.process = 0
+
+
+# ------------------------------------------------------------------- MCP
+
+class Mcp:
+    """native and web use the loopback endpoint; WASM goes through
+    `daomaiui-view-mcp PORT TOKEN --wasm`, which the page connects to."""
+
+    port: int
+    stdio: Stdio
+    piped: bool
+    next_id: int
+
+    def __init__(self, port: int):
+        self.port = port
+        self.piped = False
+        self.next_id = 0
+
+    def pipe(self, program: str) -> None:
+        self.stdio = Stdio(program, [str(self.port), TOKEN, "--wasm"])
+        self.piped = True
+        time.sleep(0.3)          # it listens before reading stdin
+
+    def call(self, tool: str, arguments: str) -> str:
+        """The reply envelope."""
+        if not self.piped:
+            return DuiViewMcpClient(self.port, TOKEN).call(tool, arguments).raw
+        self.next_id += 1
+        self.stdio.write_line('{"jsonrpc":"2.0","id":' + str(self.next_id) + ',"method":"tools/call","params":{"name":"' + tool + '","arguments":' + arguments + "}}")
+        reply = parse_object(self.stdio.read_line(), _BIG, 100)
+        result = parse_object(reply.raw("result", "{}"), _BIG, 100)
+        content = parse_array(result.raw("content", "[]"), _BIG, 100)
+        return parse_object(content.raw(0, "{}"), _BIG, 100).text("text", "")
+
+
+def _canonical(value: str) -> str:
+    """Sorted keys, without the geometry and the target name."""
+    if value.startswith("{"):
+        members = parse_object(value, _BIG, 100)
+        assert members.error_code == 0, "bad JSON: " + value[0:200]
+        keys: list[str] = []
+        for key in members.values:
+            if key != "bounds" and key != "target":
+                at = 0
+                while at < len(keys) and keys[at] < key:
+                    at += 1
+                keys.insert(at, key)
+        parts: list[str] = []
+        for name in keys:
+            parts.append(name + ":" + _canonical(members.values[name]))
+        return "{" + ",".join(parts) + "}"
+    if value.startswith("["):
+        items = parse_array(value, _BIG, 100)
+        assert items.error_code == 0, "bad JSON: " + value[0:200]
+        out: list[str] = []
+        for i in range(items.size()):
+            out.append(_canonical(items.raw(i, "")))
+        return "[" + ",".join(out) + "]"
+    return value
+
+
+def _member(source: str, path: str) -> str:
+    """The raw JSON token at a dotted path, or ""."""
+    value = source
+    for key in path.split("."):
+        value = parse_object(value, _BIG, 100).raw(key, "")
+        if value == "":
+            return ""
+    return value
+
+
+def _scenario(mcp: Mcp, target: str) -> list[str]:
+    replies: list[str] = []
+    codes: list[str] = []
+    for step in SCENARIO:
+        split = step.find("|", 0)
+        raw = mcp.call(step[0:split], step[split + 1:len(step)])
+        envelope = parse_object(raw, _BIG, 100)
+        assert envelope.text("target", "") == target, target + " " + step + " -> " + raw
+        if not envelope.boolean("ok", False):
+            codes.append(parse_object(envelope.raw("error", "{}")).text("code", ""))
+        replies.append(_canonical(raw))
+    assert ",".join(codes) == "NOT_ACTIONABLE,NOT_FOUND", target + " errors: " + ",".join(codes)
+    return replies
+
+
+# ---------------------------------------------------------------- browser
+
+def _http_get(port: int, path: str) -> str:
+    conn = dial("127.0.0.1:" + str(port), 3000)
+    assert conn.err == 0, "DevTools is not listening"
+    conn.set_deadline(10000)
+    conn.write_text("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(port) + "\r\nConnection: close\r\n\r\n")
+    data: list[u8] = []
+    buf: list[u8] = [u8(0)] * 4096
+    while True:
+        assert conn.wait_readable(10000) == 1, "DevTools did not answer"
+        got = conn.try_read(buf, 0, 4096)
+        if got <= 0:
+            break
+        for i in range(got):
+            data.append(buf[i])
+        z: list[u8] = data[0:len(data)]
+        z.append(u8(0))
+        text = z.decode_utf8()
+        split = text.find("\r\n\r\n", 0)
+        if split >= 0:
+            length = -1
+            for line in text[0:split].split("\r\n"):
+                if line.lower().startswith("content-length:"):
+                    length = int(line[15:len(line)].strip())
+            if length >= 0 and len(data) >= split + 4 + length:
+                break
+    conn.close()
+    data.append(u8(0))
+    text = data.decode_utf8()
+    return text[text.find("\r\n\r\n", 0) + 4:len(text)]
+
+
+class Browser:
+    """Headless Edge over the DevTools protocol."""
+
+    child: ProcChild
+    socket: WsSocket
+    next_id: int
+    errors: list[str]
+
+    def __init__(self, children: list[ProcChild], url: str):
+        edge = ""
+        for candidate in EDGE:
+            if fs.exists(candidate):
+                edge = candidate
+        assert edge != "", "Microsoft Edge was not found"
+        profile = proc_temp_dir() + "\\dui-3t-" + str(_free_port()) + "-" + str(int(time.monotonic() * 1000.0))
+        self.child = _start(children, edge, ["--headless=new", "--remote-debugging-port=0", "--no-first-run", "--user-data-dir=" + profile, "--window-size=900,720", "--force-device-scale-factor=1", "about:blank"])
+        marker = profile + "\\DevToolsActivePort"
+        end = time.monotonic() + 30.0
+        lines: list[str] = []
+        while len(lines) < 2:
+            assert time.monotonic() < end, "the browser did not start"
+            self.child.pump(0)
+            time.sleep(0.1)
+            if fs.exists(marker):
+                lines = fs.read_text(marker).split("\n")
+        port = int(lines[0].strip())
+        address = ""
+        while address == "":
+            assert time.monotonic() < end, "the browser has no page"
+            targets = parse_array(_http_get(port, "/json/list"), _BIG, 100)
+            for i in range(targets.size()):
+                entry = parse_object(targets.raw(i, "{}"))
+                if entry.text("type", "") == "page":
+                    address = entry.text("webSocketDebuggerUrl", "")
+        path = address[address.find(str(port), 0) + len(str(port)):len(address)]
+        conn = dial("127.0.0.1:" + str(port), 3000)
+        assert conn.err == 0, "no DevTools socket"
+        conn.set_deadline(20000)
+        conn.write_text("GET " + path + " HTTP/1.1\r\nHost: 127.0.0.1:" + str(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ZGFvbWFpdWktdGhyZWUtdA==\r\n\r\n")
+        self.socket = WsSocket(conn, False, _BIG)
+        while self.socket.take_http_head(16384) == "":
+            assert conn.wait_readable(10000) == 1 and not self.socket.dead, "no WebSocket upgrade"
+            self.socket.fill()
+        self.next_id = 0
+        self.errors = []
+        self.command("Runtime.enable", "{}")
+        self.command("Emulation.setDeviceMetricsOverride", '{"width":900,"height":720,"deviceScaleFactor":1,"mobile":false}')
+        self.command("Page.navigate", '{"url":' + dui_debug_json_str(url) + "}")
+
+    def command(self, method: str, params: str) -> str:
+        """The `result` object of one DevTools call."""
+        self.next_id += 1
+        message = '{"id":' + str(self.next_id) + ',"method":"' + method + '","params":' + params + "}"
+        frame: list[u8] = ws_frame(WS_TEXT, ws_bytes(message), 0x1f2e3d4c)
+        self.socket.conn.set_deadline(10000)
+        assert self.socket.conn.write(frame, 0, len(frame)) == len(frame), "DevTools send failed"
+        end = time.monotonic() + 40.0
+        while True:
+            assert time.monotonic() < end and not self.socket.dead, "DevTools gave no answer to " + method
+            if self.socket.next_message() != WS_TEXT:
+                self.child.pump(0)
+                self.socket.conn.wait_readable(20)
+                self.socket.fill()
+                continue
+            raw: list[u8] = self.socket.message
+            raw.append(u8(0))
+            reply = parse_object(raw.decode_utf8(), _BIG, 100)
+            if reply.text("method", "") == "Runtime.exceptionThrown":
+                self.errors.append(reply.raw("params", "")[0:500])
+            if reply.integer("id", -1) == self.next_id:
+                assert not reply.has("error"), method + ": " + reply.raw("error", "")
+                return reply.raw("result", "{}")
+
+    def run(self, script: str) -> str:
+        """The value of a script as a raw JSON token."""
+        return _member(self.command("Runtime.evaluate", '{"expression":' + dui_debug_json_str(script) + ',"returnByValue":true}'), "result.value")
+
+    def until(self, script: str) -> None:
+        end = time.monotonic() + 20.0
+        while self.run(script) != "true":
+            assert time.monotonic() < end, "never true in the page: " + script + " " + " ".join(self.errors)
+            time.sleep(0.1)
+
+    def screenshot(self, path: str) -> None:
+        token = _member(self.command("Page.captureScreenshot", '{"format":"png"}'), "data")
+        data = b64_decode(token[1:len(token) - 1])
+        fs.write_bytes(path, data)
+
+    def click(self, x: int, y: int) -> None:
+        for kind in ["mouseMoved", "mousePressed", "mouseReleased"]:
+            self.command("Input.dispatchMouseEvent", '{"type":"' + kind + '","x":' + str(x) + ',"y":' + str(y) + ',"button":"left","clickCount":1}')
+            time.sleep(0.1)
+
+
+# ------------------------------------------------------- native screenshot
+
+def _be32(out: list[int], value: int) -> None:
+    for shift in [24, 16, 8, 0]:
+        out.append((value >> shift) & 255)
+
+
+def _chunk(out: list[int], tag: str, data: list[int]) -> None:
+    body: list[int] = []
+    for c in tag:
+        body.append(ord(c))
+    for value in data:
+        body.append(value)
+    _be32(out, len(data))
+    for value in body:
+        out.append(value)
+    _be32(out, crc32(body))
+
+
+def _write_png(path: str, width: int, height: int, rgb: list[int]) -> None:
+    rows: list[int] = []
+    for y in range(height):
+        rows.append(0)
+        for i in range(y * width * 3, (y + 1) * width * 3):
+            rows.append(rgb[i])
+    stream: list[int] = [0x78, 0x01]          # zlib with stored blocks
+    at = 0
+    while at < len(rows):
+        take = min(65535, len(rows) - at)
+        stream.append(1 if at + take == len(rows) else 0)
+        stream.append(take & 255)
+        stream.append(take >> 8)
+        stream.append((take ^ 65535) & 255)
+        stream.append((take ^ 65535) >> 8)
+        for i in range(at, at + take):
+            stream.append(rows[i])
+        at += take
+    _be32(stream, adler32(rows))
+    header: list[int] = []
+    _be32(header, width)
+    _be32(header, height)
+    for value in [8, 2, 0, 0, 0]:
+        header.append(value)
+    png: list[int] = [137, 80, 78, 71, 13, 10, 26, 10]
+    _chunk(png, "IHDR", header)
+    _chunk(png, "IDAT", stream)
+    _chunk(png, "IEND", [])
+    fs.write_bytes(path, png)
+
+
+def _crop(mcp: Mcp, x: int, y: int, w: int, h: int) -> str:
+    return mcp.call("view.screenshot", '{"x":' + str(x) + ',"y":' + str(y) + ',"w":' + str(w) + ',"h":' + str(h) + "}")
+
+
+def _extent(mcp: Mcp, horizontal: bool) -> int:
+    low = 1
+    high = 8192
+    while low < high:
+        mid = (low + high + 1) // 2
+        reply = _crop(mcp, mid - 1, 0, 1, 1) if horizontal else _crop(mcp, 0, mid - 1, 1, 1)
+        if parse_object(reply, _BIG, 100).boolean("ok", False):
+            low = mid
+        else:
+            high = mid - 1
+    return low
+
+
+def _native_screenshot(mcp: Mcp, path: str) -> None:
+    width = _extent(mcp, True)
+    height = _extent(mcp, False)
+    rgb: list[int] = [0] * (width * height * 3)
+    for y in range(0, height, 200):
+        for x in range(0, width, 200):
+            w = min(200, width - x)
+            h = min(200, height - y)
+            reply = _crop(mcp, x, y, w, h)
+            token = _member(reply, "result.data")
+            assert token != "", "screenshot: " + reply[0:200]
+            words: list[str] = []
+            for word in token[1:len(token) - 1].replace("\\n", " ").split(" "):
+                if word != "":
+                    words.append(word)
+            assert words[0] == "P3" and len(words) == 4 + w * h * 3, "not the expected PPM"
+            for row in range(h):
+                at = ((y + row) * width + x) * 3
+                for i in range(w * 3):
+                    rgb[at + i] = int(words[4 + row * w * 3 + i])
+    _write_png(path, width, height, rgb)
+
+
+# ------------------------------------------------------------------- run
+
+def _build(daomai: str, root: str, source: str, output: str, wasm: bool) -> None:
+    command = ProcCommand(daomai).add_args(["build", root + "\\" + source, "-o", output, "--path", root])
+    for name in MODULES:
+        command.add_args(["--path", proc_full_path(root + "\\..\\" + name)])
+    command.arg("--wasm" if wasm else "--release")
+    result = proc_run(command.current_dir(root))
+    assert result.success(), "build failed: " + source + "\n" + result.out_text() + result.err_text()
+    print("built " + source)
+
+
+def _check(children: list[ProcChild], servers: list[Stdio], root: str, out: str) -> None:
+    daomai = proc_full_path(proc_find_program("daomai", proc_getenv("PATH"), False).path)
+    site = out + "\\site"
+    _mkdir(proc_full_path(out + "\\.."))
+    _mkdir(out)
+    _mkdir(site)
+    _build(daomai, root, "tests\\view_targets\\native_mcp.tg", out + "\\native_mcp.exe", False)
+    _build(daomai, root, "tests\\view_targets\\web_mcp.tg", out + "\\web_mcp.exe", False)
+    _build(daomai, root, "tests\\view_targets\\gateway.tg", out + "\\gateway.exe", False)
+    _build(daomai, root, "tests\\view_targets\\static_server.tg", out + "\\static_server.exe", False)
+    _build(daomai, root, "daomaiui\\debug\\mcp\\view_main.tg", out + "\\view-mcp.exe", False)
+    _build(daomai, root, "tests\\view_targets\\wasm_mcp.tg", site + "\\app.wasm", True)
+    _build(daomai, root, "tests\\view_targets\\wasm_remote_mcp.tg", site + "\\remote.wasm", True)
+    for name in ["index.html", "dui_wasm.js"]:
+        fs.write_bytes(site + "\\" + name, fs.read_bytes(root + "\\daomaiui\\web\\wasm_host\\" + name))
+    fonts = proc_getenv("WINDIR") + "\\Fonts\\"
+    fs.write_bytes(site + "\\font.ttf", fs.read_bytes(fonts + "segoeui.ttf"))
+    fs.write_bytes(site + "\\font-bold.ttf", fs.read_bytes(fonts + "seguisb.ttf"))
+
+    static_port = _free_port()
+    _start(children, out + "\\static_server.exe", [str(static_port), site])
+    _wait_port(static_port)
+    page = "http://127.0.0.1:" + str(static_port) + "/index.html"
+    targets: list[str] = []
+    replies: list[list[str]] = []
+    shots: list[str] = []
+
+    port = _free_port()
+    native = _start(children, out + "\\native_mcp.exe", [str(port), TOKEN])
+    _wait_port(port)
+    mcp = Mcp(port)
+    time.sleep(1.0)
+    targets.append("native")
+    replies.append(_scenario(mcp, "native"))
+    time.sleep(0.5)
+    _native_screenshot(mcp, out + "\\native.png")
+    shots.append("native.png")
+    _stop(native)
+
+    http_port = _free_port()
+    port = _free_port()
+    web = _start(children, out + "\\web_mcp.exe", [str(http_port), str(port), TOKEN])
+    _wait_port(port)
+    _wait_port(http_port)
+    targets.append("web")
+    replies.append(_scenario(Mcp(port), "web"))
+    browser = Browser(children, "http://127.0.0.1:" + str(http_port) + "/")
+    # The browser has its own session: the same steps with real DOM events.
+    browser.until("!!document.getElementById('only-online')")
+    time.sleep(0.5)
+    browser.run("document.getElementById('only-online').click()")
+    browser.until("!document.getElementById('card-2')")
+    browser.run("document.getElementById('open-0').click()")
+    browser.until("!!document.getElementById('screen')")
+    time.sleep(0.5)
+    browser.run("document.getElementById('screen').focus();document.getElementById('screen').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))")
+    browser.until("document.getElementById('status').textContent==='Last input: key Enter'")
+    browser.run("document.querySelector('[data-dui-close]').click()")
+    browser.until("!document.getElementById('screen')")
+    assert len(browser.errors) == 0, "page errors: " + " ".join(browser.errors)
+    browser.screenshot(out + "\\web.png")
+    shots.append("web.png")
+    print("web page driven by DOM events: ok")
+    _stop(browser.child)
+    _stop(web)
+
+    port = _free_port()
+    mcp = Mcp(port)
+    mcp.pipe(out + "\\view-mcp.exe")
+    servers.append(mcp.stdio)
+    browser = Browser(children, page + "?wasm=app.wasm&mcp=" + str(port) + "#mcp_token=" + TOKEN)
+    targets.append("wasm")
+    replies.append(_scenario(mcp, "wasm"))
+    time.sleep(0.5)
+    browser.screenshot(out + "\\wasm.png")
+    shots.append("wasm.png")
+    # IME preedit over the empty search field: the placeholder must go.
+    box = _member(mcp.call("view.inspect", '{"id":"filter"}'), "result.root.bounds")
+    bounds = parse_object(box)
+    assert bounds.has("x"), "no bounds of the filter"
+    browser.click(bounds.integer("x", 0) + 20, bounds.integer("y", 0) + bounds.integer("h", 0) // 2)
+    time.sleep(0.3)
+    browser.command("Input.imeSetComposition", '{"text":"tiế","selectionStart":3,"selectionEnd":3}')
+    time.sleep(0.7)
+    browser.screenshot(out + "\\wasm-ime.png")
+    shots.append("wasm-ime.png")
+    browser.command("Input.insertText", '{"text":"tiế"}')
+    reply = mcp.call("view.wait_for", '{"id":"filter","value":"tiế","timeout_ms":3000}')
+    assert parse_object(reply, _BIG, 100).boolean("ok", False), "IME commit: " + reply
+    print("wasm IME composition and commit: ok")
+    assert len(browser.errors) == 0, "page errors: " + " ".join(browser.errors)
+    _stop(browser.child)
+    mcp.stdio.stop()
+
+    gateway_port = _free_port()
+    port = _free_port()
+    _start(children, out + "\\gateway.exe", [str(gateway_port), TOKEN])
+    _wait_port(gateway_port)
+    mcp = Mcp(port)
+    mcp.pipe(out + "\\view-mcp.exe")
+    servers.append(mcp.stdio)
+    browser = Browser(children, page + "?wasm=remote.wasm&remote=ws://127.0.0.1:" + str(gateway_port) + "&mcp=" + str(port) + "#token=" + TOKEN + "&mcp_token=" + TOKEN)
+    targets.append("wasm-remote")
+    replies.append(_scenario(mcp, "wasm"))
+    time.sleep(0.5)
+    browser.screenshot(out + "\\wasm-remote.png")
+    shots.append("wasm-remote.png")
+    assert len(browser.errors) == 0, "page errors: " + " ".join(browser.errors)
+
+    for t in range(len(targets)):
+        different = 0
+        for i in range(len(SCENARIO)):
+            if replies[t][i] != replies[0][i]:
+                different += 1
+                if different <= 3:
+                    print(targets[t] + " step " + str(i) + " " + SCENARIO[i] + "\n  native " + replies[0][i][0:600] + "\n  got    " + replies[t][i][0:600])
+        print(targets[t] + " " + str(len(SCENARIO) - different) + "/" + str(len(SCENARIO)) + " replies equal to native")
+        assert different == 0, targets[t] + " differs from native"
+    for shot in shots:
+        print("screenshot " + out + "\\" + shot)
+    print("ALL THREE TARGET CHECKS PASSED")
+
+
+def _main() -> None:
+    root = proc_full_path(".")
+    out = proc_full_path(sys.argv[1] if len(sys.argv) > 1 else "work\\view-three-targets")
+    children: list[ProcChild] = []
+    servers: list[Stdio] = []
+    try:
+        _check(children, servers, root, out)
+    finally:
+        for server in servers:
+            server.stop()
+        for child in children:
+            _stop(child)
+
+
+_main()

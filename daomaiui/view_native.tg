@@ -1,0 +1,650 @@
+# Immediate-mode renderer of the portable view tree.
+# Pure Tigr, no platform calls: the WASM build reuses this module. The window
+# loop is in run_native.tg.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE, DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN, DUI_MOD_CTRL, DUI_MOD_ALT
+from daomaiui.core.ui_constants import DUI_SENSE_CLICK_DRAG, DUI_SENSE_FOCUS, DUI_DIR_VERTICAL, _DUI_LAY_STRIDE, DUI_MEM_OPEN,DUI_MEM_SCROLL_X, DUI_MEM_SCROLL_Y
+from daomaiui.render.images import UiImages
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.text.labels import dui_text_width, dui_text_height
+from daomaiui.text.layout import DUI_ALIGN_LEFT
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.widgets.link import dcl_link
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+
+_VIEW_GRID_MIN_CELL_PT = 160
+_VIEW_CARD_PAD_PT = 12
+_VIEW_DIALOG_W_PT = 360
+
+
+class ViewNativeStore:
+    """Pictures by stream id / image src, and last frame's node rectangles."""
+
+    images: UiImages
+    frame_keys: list[str]
+    frame_ids: list[int]
+    rect_keys: list[str]
+    rects: list[int]
+
+    def __init__(self):
+        self.images = UiImages()
+        self.frame_keys = []
+        self.frame_ids = []
+        self.rect_keys = []
+        self.rects = []
+
+    def find(self, key: str) -> int:
+        i = 0
+        while i < len(self.frame_keys):
+            if self.frame_keys[i] == key:
+                return self.frame_ids[i]
+            i += 1
+        return 0
+
+    def put(self, key: str, w: int, h: int, pixels: list[int]) -> None:
+        image = self.find(key)
+        if image != 0:
+            self.images.update(image, w, h, pixels)
+            return
+        image = self.images.register(w, h, pixels)
+        self.frame_keys.append(key)
+        self.frame_ids.append(image)
+
+    def clear_rects(self) -> None:
+        keys: list[str] = []
+        self.rect_keys = keys
+        rects: list[int] = []
+        self.rects = rects
+
+    def add_rect(self, key: str, x: int, y: int, w: int, h: int) -> None:
+        self.rect_keys.append(key)
+        self.rects.append(x)
+        self.rects.append(y)
+        self.rects.append(w)
+        self.rects.append(h)
+
+
+_VIEW_NATIVE = ViewNativeStore()
+
+
+def view_native_images() -> UiImages:
+    """The image registry the draw list refers to: pass it to the rasterizer."""
+    return _VIEW_NATIVE.images
+
+
+def view_native_set_frame(stream_id: str, width: int, height: int, rgba: list[u8]) -> bool:
+    """Show an RGBA frame (R, G, B, A bytes, rows packed) on the video node
+    with this stream id, or on the image node with this src."""
+    if width <= 0 or height <= 0 or len(rgba) < width * height * 4:
+        return False
+    pixels: list[int] = []
+    i = 0
+    n = width * height * 4
+    while i < n:
+        v = rgba.read_u32_le(i)
+        pixels.append((v & 0xFF00FF00) | ((v & 0xFF) << 16) | ((v >> 16) & 0xFF))
+        i += 4
+    _VIEW_NATIVE.put(stream_id, width, height, pixels)
+    return True
+
+
+def view_native_rect(node_id: str) -> list[int]:
+    """[x, y, w, h] in surface pixels of the node with this node_id as drawn by
+    the last `view_frame_native`; empty when it was not drawn. For tests."""
+    result: list[int] = []
+    i = 0
+    while i < len(_VIEW_NATIVE.rect_keys):
+        if _VIEW_NATIVE.rect_keys[i] == node_id:
+            result = _VIEW_NATIVE.rects[i * 4:i * 4 + 4]
+        i += 1
+    return result
+
+
+def _view_hex_digit(c: str) -> int:
+    if c >= "0" and c <= "9":
+        return ord(c) - ord("0")
+    if c >= "a" and c <= "f":
+        return ord(c) - ord("a") + 10
+    if c >= "A" and c <= "F":
+        return ord(c) - ord("A") + 10
+    return -1
+
+
+def _view_color(value: str, fallback: int) -> int:
+    """Parse the portable hex colour subset for the native renderer."""
+    if len(value) == 4 and value[0] == "#":
+        r = _view_hex_digit(value[1])
+        g = _view_hex_digit(value[2])
+        b = _view_hex_digit(value[3])
+        if r >= 0 and g >= 0 and b >= 0:
+            return 0xFF000000 | (r * 17 << 16) | (g * 17 << 8) | (b * 17)
+    if len(value) == 7 and value[0] == "#":
+        r0 = _view_hex_digit(value[1]); r1 = _view_hex_digit(value[2])
+        g0 = _view_hex_digit(value[3]); g1 = _view_hex_digit(value[4])
+        b0 = _view_hex_digit(value[5]); b1 = _view_hex_digit(value[6])
+        if r0 >= 0 and r1 >= 0 and g0 >= 0 and g1 >= 0 and b0 >= 0 and b1 >= 0:
+            return 0xFF000000 | ((r0 * 16 + r1) << 16) | ((g0 * 16 + g1) << 8) | (b0 * 16 + b1)
+    if len(value) == 9 and value[0] == "#":
+        a0 = _view_hex_digit(value[1]); a1 = _view_hex_digit(value[2])
+        r0 = _view_hex_digit(value[3]); r1 = _view_hex_digit(value[4])
+        g0 = _view_hex_digit(value[5]); g1 = _view_hex_digit(value[6])
+        b0 = _view_hex_digit(value[7]); b1 = _view_hex_digit(value[8])
+        if a0 >= 0 and a1 >= 0 and r0 >= 0 and r1 >= 0 and g0 >= 0 and g1 >= 0 and b0 >= 0 and b1 >= 0:
+            return ((a0 * 16 + a1) << 24) | ((r0 * 16 + r1) << 16) | ((g0 * 16 + g1) << 8) | (b0 * 16 + b1)
+    return fallback
+
+
+def _view_style_begin(ui: Ui, node: DuiViewNode) -> list[int]:
+    """Apply portable tokens to the immediate-mode style and return a restore stack."""
+    old: list[int] = [ui.style.col_text, ui.style.col_widget, ui.style.radius_pt,
+        ui.style.border_pt, ui.style.pad_x_pt, ui.style.pad_y_pt, ui.style.font_pt, ui.font]
+    if node.style.color != "":
+        ui.style.col_text = _view_color(node.style.color, ui.style.col_text)
+    if node.style.background != "":
+        ui.style.col_widget = _view_color(node.style.background, ui.style.col_widget)
+    if node.style.radius_px > 0:
+        ui.style.radius_pt = node.style.radius_px
+    if node.style.border_px > 0:
+        ui.style.border_pt = node.style.border_px
+    if node.style.padding_px > 0:
+        ui.style.pad_x_pt = node.style.padding_px
+        ui.style.pad_y_pt = node.style.padding_px
+    if node.style.font_size_px > 0:
+        ui.style.font_pt = node.style.font_size_px
+        size = node.style.font_size_px
+        ui.font = ui.font_of(size, node.style.font_weight >= 600)
+    return old
+
+
+def _view_style_end(ui: Ui, old: list[int]) -> None:
+    ui.style.col_text = old[0]
+    ui.style.col_widget = old[1]
+    ui.style.radius_pt = old[2]
+    ui.style.border_pt = old[3]
+    ui.style.pad_x_pt = old[4]
+    ui.style.pad_y_pt = old[5]
+    ui.style.font_pt = old[6]
+    ui.font = old[7]
+
+
+def _view_action(node: DuiViewNode) -> str:
+    if node.on != "":
+        return node.on
+    return node.name
+
+
+def _view_emit(events: list[DuiEvent], node: DuiViewNode, action: str, value: str, x: int, y: int, phase: int) -> None:
+    if action != "":
+        events.append(DuiEvent(action, value, x, y, phase, node.node_id))
+
+
+def _view_fit_width(ui: Ui, default_pt: int) -> None:
+    """Shrink the next field to the room left (narrow grid cells, dialogs)."""
+    if ui.available_width() < ui.px(default_pt):
+        ui.set_next_width_fill()
+
+
+def _view_text_box(ui: Ui, x: int, y: int, w: int, h: int, text: str, color: int) -> None:
+    tw = dui_text_width(text, ui.font)
+    th = dui_text_height(ui.font)
+    if tw > 0:
+        ui.push_clip(x, y, w, h)
+        ui.draw.text(x + (w - tw) // 2, y + (h - th) // 2, tw, th, color, text, ui.font)
+        ui.pop_clip()
+
+
+def _view_key_name(key: int, mods: int) -> str:
+    """Browser `KeyboardEvent.key` names; printable keys arrive as text."""
+    if key == DUI_KEY_ENTER:
+        return "Enter"
+    if key == DUI_KEY_BACKSPACE:
+        return "Backspace"
+    if key == DUI_KEY_DELETE:
+        return "Delete"
+    if key == DUI_KEY_ESCAPE:
+        return "Escape"
+    if key == DUI_KEY_TAB:
+        return "Tab"
+    if key == DUI_KEY_LEFT:
+        return "ArrowLeft"
+    if key == DUI_KEY_RIGHT:
+        return "ArrowRight"
+    if key == DUI_KEY_UP:
+        return "ArrowUp"
+    if key == DUI_KEY_DOWN:
+        return "ArrowDown"
+    if key == DUI_KEY_HOME:
+        return "Home"
+    if key == DUI_KEY_END:
+        return "End"
+    if key == DUI_KEY_PAGE_UP:
+        return "PageUp"
+    if key == DUI_KEY_PAGE_DOWN:
+        return "PageDown"
+    if (mods & (DUI_MOD_CTRL | DUI_MOD_ALT)) != 0 and key >= 48 and key <= 90:
+        prefix = "Alt+"
+        if (mods & DUI_MOD_CTRL) != 0:
+            prefix = "Ctrl+"
+        return prefix + chr(key).lower()
+    return ""
+
+
+def _view_source(value: int, shown: int, source: int) -> int:
+    """A surface offset inside a picture `shown` wide, in source pixels."""
+    if shown <= 0:
+        return 0
+    v = value
+    if v > shown - 1:
+        v = shown - 1
+    if v < 0:
+        v = 0
+    if source <= 0:
+        return v
+    return v * source // shown
+
+
+def _view_surface(node: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> bool:
+    """An image or video node: picture or placeholder, pointer and key input."""
+    src_w = node.width
+    src_h = node.height
+    avail = ui.available_width()
+    w = avail
+    if src_w > 0:
+        w = ui.px(src_w)
+    if w > avail:
+        w = avail
+    h = w * 9 // 16
+    if src_w > 0 and src_h > 0:
+        h = w * src_h // src_w
+        # A portrait phone screen must still fit the window.
+        max_h = ui.screen_h * 7 // 10
+        if h > max_h and max_h > 0:
+            h = max_h
+            w = h * src_w // src_h
+    if w < 1:
+        w = 1
+    if h < 1:
+        h = 1
+    wid = ui.make_id("##surface")
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    action = node.on
+    if action == "" and node.kind == VIEW_IMAGE:
+        action = node.name
+    kind = "video" if node.kind == VIEW_VIDEO else "image"
+    sense = 0
+    if action != "":
+        sense = DUI_SENSE_CLICK_DRAG | DUI_SENSE_FOCUS
+    ui.interact(wid, x, y, w, h, sense, kind)
+
+    r = ui.px(ui.style.radius_tile_pt) * 256
+    image = _VIEW_NATIVE.find(node.src)
+    if image != 0:
+        ui.paint_image(image, x * 256, y * 256, w * 256, h * 256, r, 0xFFFFFFFF, 1)
+        if node.kind == VIEW_VIDEO:
+            ui.out.request_repaint(33)
+    else:
+        ui.paint_rrect(x * 256, y * 256, w * 256, h * 256, r, ui.style.col_tile)
+        ui.paint_stroke(x * 256, y * 256, w * 256, h * 256, r, 256, DUI_STROKE_INSIDE, ui.style.col_line)
+        title = node.label
+        if title == "":
+            title = node.src
+        note = "Image not loaded"
+        if node.kind == VIEW_VIDEO:
+            title = "VIDEO " + node.src
+            note = "No decoder - placeholder"
+        line = dui_text_height(ui.font) + ui.px(4)
+        _view_text_box(ui, x, y + h // 2 - line, w, line, title, ui.style.col_text)
+        _view_text_box(ui, x, y + h // 2, w, line, note, ui.style.col_text_dim)
+    ui.focus_ring()
+    if action == "":
+        return False
+
+    px = ui.pointer_x
+    py = ui.pointer_y
+    clicked = False
+    if ui.last.press_began:
+        ui.mem_set(wid, DUI_MEM_SCROLL_X, ui.press_x)
+        ui.mem_set(wid, DUI_MEM_SCROLL_Y, ui.press_y)
+        _view_emit(events, node, action, node.src, _view_source(ui.press_x - x, w, src_w), _view_source(ui.press_y - y, h, src_h), PHASE_DOWN)
+    if ui.last.pressed:
+        last_x = ui.mem_get(wid, DUI_MEM_SCROLL_X, px)
+        last_y = ui.mem_get(wid, DUI_MEM_SCROLL_Y, py)
+        if px != last_x or py != last_y:
+            ui.mem_set(wid, DUI_MEM_SCROLL_X, px)
+            ui.mem_set(wid, DUI_MEM_SCROLL_Y, py)
+            _view_emit(events, node, action, node.src, _view_source(px - x, w, src_w), _view_source(py - y, h, src_h), PHASE_MOVE)
+    if ui.last.released:
+        ux = px
+        uy = py
+        if ui.last.drag_released:
+            ux = ui.press_x + ui.last.drag_total_x
+            uy = ui.press_y + ui.last.drag_total_y
+        sx = _view_source(ux - x, w, src_w)
+        sy = _view_source(uy - y, h, src_h)
+        _view_emit(events, node, action, node.src, sx, sy, PHASE_UP)
+        if ui.last.clicked:
+            _view_emit(events, node, action, node.src, sx, sy, PHASE_CLICK)
+            clicked = True
+    if ui.last.focused:
+        ui.take_cancel()
+        i = 0
+        while i + 2 < len(ui.key_ev):
+            name = ""
+            if ui.key_ev[i] == 1:
+                key = ui.key_ev[i + 1]
+                mods = ui.key_ev[i + 2]
+                name = _view_key_name(key, mods)
+            else:
+                at = ui.key_ev[i + 1]
+                name = ui.key_strs[at]
+            if name != "":
+                _view_emit(events, node, action, name, 0, 0, PHASE_KEY)
+            i += 3
+    return clicked
+
+
+def _view_child(node: DuiViewNode, index: int, ui: Ui, events: list[DuiEvent], form: str, slot_w: int) -> bool:
+    """Render a child inside its own id scope, so equal labels do not clash."""
+    key = node.node_id
+    if key == "":
+        key = node.name
+    if key == "":
+        key = "#" + str(index)
+    ui.push_id_str(key)
+    clicked = _view_node(node, ui, events, form, slot_w)
+    ui.pop_id()
+    return clicked
+
+
+def _view_column(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str, gap: int) -> bool:
+    """The children top to bottom, `gap` points apart (-1: the style's)."""
+    clicked = False
+    i = 0
+    for child in node.children:
+        if gap >= 0 and i > 0:
+            ui.add_space_px(ui.px(gap) - ui.px(ui.style.spacing_pt))
+        if _view_child(child, i, ui, events, form, 0):
+            clicked = True
+        i += 1
+    return clicked
+
+
+def _view_row(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str) -> bool:
+    cards = 0
+    for child in node.children:
+        if child.kind == VIEW_GROUP and child.width <= 0:
+            cards += 1
+    # Cards share the width of the row; a row of plain widgets wraps instead.
+    if cards > 0:
+        ui.begin_row()
+    else:
+        ui.begin_row_wrapped()
+    clicked = False
+    i = 0
+    for child in node.children:
+        if i > 0:
+            ui.add_space_px(ui.px(node.gap) - ui.px(ui.style.spacing_pt))
+        slot = 0
+        if child.kind == VIEW_GROUP and child.width <= 0:
+            slot = (ui.available_width() - ui.px(node.gap) * (cards - 1)) // cards
+            cards -= 1
+        if _view_child(child, i, ui, events, form, slot):
+            clicked = True
+        i += 1
+    ui.end_row()
+    return clicked
+
+
+def _view_grid(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str) -> bool:
+    gap = ui.px(node.gap)
+    avail = ui.available_width()
+    cols = max(1, node.columns)
+    min_cell = ui.px(_VIEW_GRID_MIN_CELL_PT)
+    while cols > 1 and (avail - (cols - 1) * gap) // cols < min_cell:
+        cols -= 1
+    cell = (avail - (cols - 1) * gap) // cols
+    # The cursor of the layout (as `grid_begin` reads it).
+    b = len(ui.layouts) - _DUI_LAY_STRIDE
+    x0 = ui.layouts[b + 3]
+    y0 = ui.layouts[b + 4]
+    clicked = False
+    y = y0
+    row_h = 0
+    i = 0
+    for child in node.children:
+        col = i % cols
+        if col == 0 and i > 0:
+            y += row_h + gap
+            row_h = 0
+        x = x0 + col * (cell + gap)
+        ui.push_layout_at(DUI_DIR_VERTICAL, x, y, x + cell)
+        if _view_child(child, i, ui, events, form, cell):
+            clicked = True
+        ui.pop_layout_measure()
+        if ui.ah > row_h:
+            row_h = ui.ah
+        i += 1
+    ui.allocate(avail, y + row_h - y0)
+    return clicked
+
+
+def _view_group(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str, slot_w: int) -> bool:
+    """A card: panel fill, hairline border, padded column."""
+    w = slot_w
+    if node.width > 0:
+        w = ui.px(node.width)
+    pad_pt = _VIEW_CARD_PAD_PT
+    if node.style.padding_px > 0:
+        pad_pt = node.style.padding_px
+    ui.begin_group("##card", w, ui.px(pad_pt))
+    x = ui.cont_x * 256
+    y = ui.cont_y * 256
+    cw = ui.cont_w * 256
+    ch = ui.cont_h * 256
+    r = ui.px(ui.style.radius_card_pt) * 256
+    if node.style.radius_px > 0:
+        r = ui.px(node.style.radius_px) * 256
+    fill = _view_color(node.style.background, ui.style.col_panel)
+    ui.paint_rrect(x, y, cw, ch, r, fill)
+    ui.paint_stroke(x, y, cw, ch, r, 256, DUI_STROKE_INSIDE, ui.style.col_line)
+    clicked = _view_column(node, ui, events, form, -1)
+    ui.end_group()
+    return clicked
+
+
+def _view_dialog(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str) -> bool:
+    key = node.node_id
+    if key == "":
+        key = node.on
+    if key == "":
+        key = node.label
+    name = "##dui_dialog_" + key
+    if not node.is_open:
+        return False
+    mid = ui._modal_id(name)
+    was_open = ui.frame_no > 0 and ui.mem_get(mid, DUI_MEM_OPEN, 0) == ui.frame_no
+    # Escape has already removed a modal that was open last frame.
+    if was_open and node.on != "" and not ui.modal_is_open(name):
+        _view_emit(events, node, node.on, "", 0, 0, PHASE_CLICK)
+        return True
+    width = _VIEW_DIALOG_W_PT
+    if node.width > 0:
+        width = node.width
+    ui.open_modal(name)
+    if not ui.begin_modal(name, width, dismiss_on_scrim=node.on != ""):
+        _view_emit(events, node, node.on, "", 0, 0, PHASE_CLICK)
+        return True
+    ui.mem_set(mid, DUI_MEM_OPEN, ui.frame_no + 1)
+    clicked = False
+    old_font = ui.font
+    size = ui.style.font_heading_pt
+    ui.font = ui.font_of(size, True)
+    ui.label(node.label)
+    ui.font = old_font
+    if _view_column(node, ui, events, form, -1):
+        clicked = True
+    if node.on != "":
+        if ui.button("Close##dui_dialog_close"):
+            _view_emit(events, node, node.on, "", 0, 0, PHASE_CLICK)
+            clicked = True
+    ui.end_modal()
+    return clicked
+
+
+def _view_tabs(node: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> bool:
+    clicked = False
+    ui.begin_row_wrapped()
+    i = 0
+    n = len(node.options)
+    while i < n:
+        fill = ui.style.col_widget
+        hover = ui.style.col_widget_hover
+        ink = ui.style.col_accent
+        if i == node.selected:
+            ui.style.col_widget = ink
+            ui.style.col_widget_hover = ui.style.col_accent_strong
+            ui.style.col_accent = ui.style.col_on_accent
+        ui.push_id_int(i)
+        option = node.options[i]
+        if ui.button(option):
+            node.selected = i
+            clicked = True
+            action = _view_action(node)
+            _view_emit(events, node, action, option, i, 0, PHASE_CLICK)
+        ui.pop_id()
+        ui.style.col_widget = fill
+        ui.style.col_widget_hover = hover
+        ui.style.col_accent = ink
+        i += 1
+    ui.end_row()
+    return clicked
+
+
+def _view_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str, slot_w: int) -> bool:
+    old_style = _view_style_begin(ui, node)
+    clicked = False
+    kind = node.kind
+    action = _view_action(node)
+    if kind == VIEW_PAGE:
+        if node.label != "":
+            old_font = ui.font
+            if node.style.font_size_px <= 0:
+                size = ui.style.font_heading_pt
+                ui.font = ui.font_of(size, True)
+            ui.label(node.label)
+            ui.font = old_font
+        clicked = _view_column(node, ui, events, form, -1)
+    elif kind == VIEW_TEXT:
+        ui.label(node.label)
+    elif kind == VIEW_LINK:
+        clicked = dcl_link(ui, node.label, False)
+        if clicked:
+            _view_emit(events, node, action, node.href, 0, 0, PHASE_CLICK)
+    elif kind == VIEW_INPUT or kind == VIEW_TEXTAREA:
+        before = node.value
+        _view_fit_width(ui, ui.style.edit_w_pt)
+        node.value = ui.text_edit_ex("##" + node.name, before, node.label, 0)
+        submitted = ui.last.submitted
+        if node.value != before:
+            _view_emit(events, node, action, node.value, 0, 0, PHASE_CLICK)
+        if submitted and form != "":
+            _view_emit(events, node, form, node.value, 0, 0, PHASE_CLICK)
+    elif kind == VIEW_BUTTON:
+        clicked = ui.button(node.label)
+        if clicked:
+            target = node.on
+            if target == "" and node.submit:
+                target = form
+            if target == "":
+                target = node.name
+            _view_emit(events, node, target, node.value, 0, 0, PHASE_CLICK)
+    elif kind == VIEW_CHECKBOX:
+        old = node.checked
+        node.checked = ui.checkbox(node.label, old)
+        clicked = old != node.checked
+        if clicked:
+            state = "true" if node.checked else "false"
+            flag = 1 if node.checked else 0
+            _view_emit(events, node, action, state, flag, 0, PHASE_CLICK)
+    elif kind == VIEW_SELECT:
+        old_index = node.selected
+        _view_fit_width(ui, ui.style.slider_w_pt)
+        node.selected = ui.combo("##" + node.name, old_index, node.options)
+        index = node.selected
+        if index != old_index and index >= 0 and index < len(node.options):
+            option = node.options[index]
+            _view_emit(events, node, action, option, index, 0, PHASE_CLICK)
+    elif kind == VIEW_TABS:
+        clicked = _view_tabs(node, ui, events)
+    elif kind == VIEW_SLIDER:
+        old_value = node.number_value
+        _view_fit_width(ui, ui.style.slider_w_pt)
+        current = ui.slider("##" + node.name, old_value, node.minimum, node.maximum)
+        node.number_value = current
+        node.value = str(current)
+        clicked = old_value != current
+        if clicked:
+            _view_emit(events, node, action, node.value, current, 0, PHASE_CLICK)
+    elif kind == VIEW_PROGRESS:
+        _view_fit_width(ui, ui.style.slider_w_pt)
+        ui.progress(node.number_value, node.total)
+    elif kind == VIEW_ROW:
+        clicked = _view_row(node, ui, events, form)
+    elif kind == VIEW_COLUMN:
+        ui.begin_column()
+        clicked = _view_column(node, ui, events, form, node.gap)
+        ui.end_column()
+    elif kind == VIEW_FORM:
+        target = node.on
+        if target == "":
+            target = node.action
+        ui.begin_column()
+        clicked = _view_column(node, ui, events, target, -1)
+        ui.end_column()
+    elif kind == VIEW_GRID:
+        clicked = _view_grid(node, ui, events, form)
+    elif kind == VIEW_GROUP:
+        clicked = _view_group(node, ui, events, form, slot_w)
+    elif kind == VIEW_DIALOG:
+        clicked = _view_dialog(node, ui, events, form)
+    elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
+        clicked = _view_surface(node, ui, events)
+    if node.node_id != "":
+        # An open combo list and a dialog leave their rectangle only in `last`.
+        if kind != VIEW_DIALOG and kind != VIEW_SELECT:
+            _VIEW_NATIVE.add_rect(node.node_id, ui.ax, ui.ay, ui.aw, ui.ah)
+        elif kind == VIEW_SELECT or node.is_open:
+            _VIEW_NATIVE.add_rect(node.node_id, ui.last.x, ui.last.y, ui.last.w, ui.last.h)
+    _view_style_end(ui, old_style)
+    return clicked
+
+
+def view_render_native(node: DuiViewNode, ui: Ui) -> bool:
+    """Render a tree between `begin_frame` and `end_frame`, writing edited
+    values back into its nodes. True when something was activated."""
+    events: list[DuiEvent] = []
+    _VIEW_NATIVE.clear_rects()
+    return _view_node(node, ui, events, "", 0)
+
+
+def view_frame_native(app: DuiApp, ui: Ui) -> None:
+    """One frame of an application, between `begin_frame` and `end_frame`:
+    render `app.view()` and hand what the user did to `app.update`. A style
+    without the kit look is replaced by the light ViewPhone theme."""
+    if not ui.style.kit_look:
+        ui.style = dui_viewphone_light()
+        ui.draw.rect(0, 0, ui.screen_w, ui.screen_h, ui.style.col_window, 0)
+        ui.out.request_repaint(0)
+    events: list[DuiEvent] = []
+    _VIEW_NATIVE.clear_rects()
+    root = app.view()
+    ui.begin_scroll("##dui_view_page", 0, 0)
+    _view_node(root, ui, events, "", 0)
+    ui.end_scroll()
+    for event in events:
+        app.update(event)
+    if len(events) > 0:
+        ui.out.request_repaint(0)

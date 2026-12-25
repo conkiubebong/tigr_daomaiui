@@ -1,0 +1,8 @@
+# native_mcp.exe MCP_PORT TOKEN
+import sys
+from daomaiui.run_native import run_native
+from daomaiui.debug.view_mcp_host import dui_view_mcp
+from examples.portable_app.app import PortableApp
+
+
+run_native(PortableApp(), "Portable app (MCP)", 900, 720, dui_view_mcp(int(sys.argv[1]), sys.argv[2]))

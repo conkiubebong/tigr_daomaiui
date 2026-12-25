@@ -106,6 +106,7 @@ class UiState:
     # Text editing: state of the focused text field (edit.owner = its id).
     edit: UiTextEdit
     edit_t0: int             # time of the last caret move (blink phase)
+    ime_composing: bool      # the host shows a preedit: hide the field's hint
 
     # Drag bookkeeping of the widget that owns the press (one at a time).
     drag_ref_x: int
@@ -426,6 +427,7 @@ class UiState:
         self.key_strs = []
         self.edit = UiTextEdit()
         self.edit_t0 = 0
+        self.ime_composing = False
         self.drag_ref_x = 0
         self.drag_ref_y = 0
         self.drag_grab = 0

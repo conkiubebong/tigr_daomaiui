@@ -1,0 +1,107 @@
+"""MCP stdio server of the view tools (docs/mcp.md).
+
+    daomaiui-view-mcp PORT TOKEN          # native, web and remote runners
+    daomaiui-view-mcp PORT TOKEN --wasm   # a WASM page connects to this process
+
+Needs `tigr_net` and `tigr_json` (`--wasm` also `tigr_sha256`, `tigr_base64`).
+Windows."""
+
+import sys
+from tigr_net import parse_port
+from tigr_json import parse_object
+from mcp_stdin import prepare_input, read_byte
+from daomaiui.debug.snapshot import dui_debug_json_str
+from daomaiui.debug.view_mcp import VIEW_MCP_TOOLS, view_mcp_error
+from daomaiui.debug.view_mcp_client import DuiViewMcpClient
+from daomaiui.web.bridge import WebMcpBridge
+
+
+_FRAME_LIMIT = 65536
+
+
+def _result(ident: str, body: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"result":' + body + "}"
+
+
+def _error(ident: str, code: int, message: str) -> str:
+    return '{"jsonrpc":"2.0","id":' + ident + ',"error":{"code":' + str(code) + ',"message":' + dui_debug_json_str(message) + "}}"
+
+
+def _content(ident: str, envelope: str) -> str:
+    failed = not parse_object(envelope, 8388608, 100).boolean("ok", False)
+    body = '{"content":[{"type":"text","text":' + dui_debug_json_str(envelope) + "}]"
+    if failed:
+        body += ',"isError":true'
+    return _result(ident, body + "}")
+
+
+def _handle(line: str, client: DuiViewMcpClient, bridge: WebMcpBridge, wasm: bool) -> str:
+    request = parse_object(line, _FRAME_LIMIT * 4, 16)
+    if request.error_code != 0:
+        return _error("null", -32700, "parse error")
+    if not request.has("id"):
+        return ""
+    ident = request.raw("id", "null")
+    method = request.text("method", "")
+    if method == "initialize":
+        params = parse_object(request.raw("params", "{}"))
+        version = params.text("protocolVersion", "2025-06-18")
+        return _result(ident, '{"protocolVersion":' + dui_debug_json_str(version) + ',"capabilities":{"tools":{}},"serverInfo":{"name":"daomaiui-view","version":"1"}}')
+    if method == "ping":
+        return _result(ident, "{}")
+    if method == "tools/list":
+        return _result(ident, VIEW_MCP_TOOLS)
+    if method != "tools/call":
+        return _error(ident, -32601, "method not found")
+    params = parse_object(request.raw("params", "{}"), _FRAME_LIMIT * 4, 14)
+    name = params.text("name", "")
+    arguments = params.raw("arguments", "{}")
+    if not wasm:
+        return _content(ident, client.call(name, arguments).raw)
+    command = '{"id":' + ident + ',"tool":' + dui_debug_json_str(name) + ',"arguments":' + arguments + "}"
+    envelope = bridge.request(command)
+    if envelope == "":
+        envelope = view_mcp_error(name, "wasm", "UNAVAILABLE", "no page is connected")
+    return _content(ident, envelope)
+
+
+def _serve() -> None:
+    if len(sys.argv) < 3 or sys.argv[2] == "":
+        raise ValueError("usage: daomaiui-view-mcp PORT TOKEN [--wasm]")
+    port = parse_port(sys.argv[1])
+    if port < 1:
+        raise ValueError("expected a port from 1 to 65535")
+    token = sys.argv[2]
+    wasm = len(sys.argv) > 3 and sys.argv[3] == "--wasm"
+    client = DuiViewMcpClient(port, token)
+    # Without --wasm the bridge is never used; port 0 keeps it off a real port.
+    bridge = WebMcpBridge(port if wasm else 0, token, "")
+    prepare_input()
+    frame: list[u8] = []
+    overflow = False
+    while True:
+        byte = read_byte()
+        if byte < 0:
+            bridge.close()
+            return
+        if byte == 10:
+            reply = ""
+            if overflow:
+                reply = _error("null", -32700, "frame too long")
+            else:
+                frame.append(u8(0))
+                try:
+                    reply = _handle(frame.decode_utf8().strip(), client, bridge, wasm)
+                except ValueError:
+                    reply = _error("null", -32700, "invalid UTF-8")
+            if reply != "":
+                print(reply)
+            frame = []
+            overflow = False
+        elif len(frame) < _FRAME_LIMIT:
+            frame.append(u8(byte))
+        else:
+            overflow = True
+
+
+_serve()

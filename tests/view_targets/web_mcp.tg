@@ -1,0 +1,8 @@
+# web_mcp.exe HTTP_PORT MCP_PORT TOKEN
+import sys
+from daomaiui.run_web import run_web
+from daomaiui.debug.view_mcp_host import dui_view_mcp
+from examples.portable_app.app import PortableApp
+
+
+run_web(PortableApp(), int(sys.argv[1]), "", "127.0.0.1", dui_view_mcp(int(sys.argv[2]), sys.argv[3]))

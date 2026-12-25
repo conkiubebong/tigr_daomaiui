@@ -30,7 +30,9 @@ Install with `daomai install tigr_daomaiui`. Imports: `daomaiui` and its subpack
 | Large-list fallback and virtualization hook | `virtual_list`, `virtual-list` enhancement | `daomaiui/web/server.tg`, `daomaiui/web/enhance.tg` |
 | Shared client state synchronization | `WebDocument.state`, `state` enhancement, `window.__daomaiuiState` | `daomaiui/web/server.tg`, `daomaiui/web/enhance.tg` |
 | Add an explicit progressive-enhancement runtime | `web_enhancement_js` | `daomaiui/web/enhance.tg` |
-| Build one semantic view tree for native and server Web rendering | `DuiViewNode`, `view_render_native`, `view_render_web`, checkbox/textarea/select/tabs/slider/progress constructors | `daomaiui/view.tg` |
+| Write one app for native, Web and WASM (`view()` / `update(event)`) | `DuiApp`, `DuiViewNode`, `DuiEvent`, `view_*` constructors, `run_native`, `run_web`, `run_wasm` | `daomaiui/view.tg`, `daomaiui/run_native.tg`, `daomaiui/run_web.tg`, `daomaiui/run_wasm.tg` |
+| Run that app in a gateway, rendered by native or browser clients | `serve_app`, `DuiRemoteServer`, `run_remote_native`, `run_wasm_remote` | `daomaiui/remote/server.tg`, `daomaiui/remote/client_native.tg`, `daomaiui/run_wasm_remote.tg` (`tigr_net` except the WASM client) |
+| Test that app over MCP (opt-in, loopback, token) | `dui_view_mcp`, `dui_view_mcp_wasm`, `view.*` tools | `daomaiui/debug/view_mcp_host.tg` (`tigr_net`, `tigr_json`), `daomaiui/debug/view_mcp_wasm.tg` (`tigr_json`) |
 
 The core sample and fixture are headless on Windows x64 and Linux x64. The
 Win32 window backend uses Windows system APIs; the optional Linux X11 backend
@@ -146,9 +148,16 @@ display is available.
 - `daomaiui/core/ui_windows.tg`
 - `daomaiui/debug/mcp/main.tg`
 - `daomaiui/debug/mcp/mcp_stdin.tg`
+- `daomaiui/debug/mcp/view_main.tg`
 - `daomaiui/debug/mcp/web_bridge.tg`
 - `daomaiui/debug/server.tg`
 - `daomaiui/debug/snapshot.tg`
+- `daomaiui/debug/view_mcp.tg`
+- `daomaiui/debug/view_mcp_bounds.tg`
+- `daomaiui/debug/view_mcp_client.tg`
+- `daomaiui/debug/view_mcp_host.tg`
+- `daomaiui/debug/view_mcp_server.tg`
+- `daomaiui/debug/view_mcp_wasm.tg`
 - `daomaiui/dialogs/_shared/begin.tg`
 - `daomaiui/dialogs/_shared/begin_chrome.tg`
 - `daomaiui/dialogs/_shared/btn_id.tg`
@@ -319,6 +328,13 @@ display is available.
 - `daomaiui/platform/win32_system.tg`
 - `daomaiui/platform/win32_threads.tg`
 - `daomaiui/platform/win32_window.tg`
+- `daomaiui/remote/__init__.tg`
+- `daomaiui/remote/client.tg`
+- `daomaiui/remote/client_native.tg`
+- `daomaiui/remote/mirror.tg`
+- `daomaiui/remote/protocol.tg`
+- `daomaiui/remote/server.tg`
+- `daomaiui/remote/ws.tg`
 - `daomaiui/render/animation.tg`
 - `daomaiui/render/damage.tg`
 - `daomaiui/render/effects.tg`
@@ -359,6 +375,10 @@ display is available.
 - `daomaiui/render/raster_framebuffer.tg`
 - `daomaiui/render/raster_ppm.tg`
 - `daomaiui/render/raster_render.tg`
+- `daomaiui/run_native.tg`
+- `daomaiui/run_wasm.tg`
+- `daomaiui/run_wasm_remote.tg`
+- `daomaiui/run_web.tg`
 - `daomaiui/text/edit_buffer.tg`
 - `daomaiui/text/font_bitmap.tg`
 - `daomaiui/text/font_registry.tg`
@@ -413,6 +433,11 @@ display is available.
 - `daomaiui/theme/widgets_sheet.tg`
 - `daomaiui/theme/widgets_text_edit.tg`
 - `daomaiui/view.tg`
+- `daomaiui/view_codec.tg`
+- `daomaiui/view_hook.tg`
+- `daomaiui/view_model.tg`
+- `daomaiui/view_native.tg`
+- `daomaiui/view_web.tg`
 - `daomaiui/views/_shared/abs.tg`
 - `daomaiui/views/_shared/anchor_row.tg`
 - `daomaiui/views/_shared/bg_col.tg`
@@ -519,6 +544,8 @@ display is available.
 - `daomaiui/web/server_settings.tg`
 - `daomaiui/web/server_styling.tg`
 - `daomaiui/web/state.tg`
+- `daomaiui/web/view_enhance.tg`
+- `daomaiui/web/wasm_host/remote_client.tg`
 - `daomaiui/widgets/_shared/abs.tg`
 - `daomaiui/widgets/_shared/arrow_glyph.tg`
 - `daomaiui/widgets/_shared/bb_affirmative.tg`
@@ -1915,6 +1942,27 @@ fonts are **not** bundled; ship them as a separate installable font module (e.g.
 `tigr_fonts_noto_cjk`) that registers its face into a family at runtime via
 `dui_font_family_add_bytes` — the fallback chain behaves identically whether a
 face lives in the core kit or an add-on.
+
+## Portable view API
+
+Docs: [web](docs/web.md), [remote](docs/remote.md), [mcp](docs/mcp.md). `view_model`, `view_native`, `view_web`, `view_codec`, `view_hook` and the WASM runners need no other package; `import daomaiui.view` exports them (not the runners).
+
+- `daomaiui/view_model.tg` — `DuiApp.view()`, `DuiApp.update(event)`, `DuiApp.new_session()`, `DuiApp.close()`, `DuiEvent(action, value, x, y, phase, node)`
+- `daomaiui/view_native.tg` — `view_frame_native(app, ui)`, `view_render_native(node, ui)`, `view_native_set_frame(stream_id, width, height, rgba)`, `view_native_rect(node_id)`, `view_native_images()`
+- `daomaiui/view_web.tg` — `view_render_web(node, doc)`
+- `daomaiui/view_codec.tg` — `view_encode_tree`, `view_decode_tree`, `view_encode_event`, `view_decode_event`
+- `daomaiui/view_hook.tg` — `DuiViewHost`: the no-op base of runner companions
+- `daomaiui/run_native.tg` — `run_native(app, title, width, height, mcp)`
+- `daomaiui/run_web.tg` — `run_web(app, port, video_url, host, mcp)`, `WebViewSessions`
+- `daomaiui/run_wasm.tg` — `run_wasm(app, host)`; page: `daomaiui/web/wasm_host/`
+- `daomaiui/run_wasm_remote.tg` — `run_wasm_remote(host)`; prebuilt entry `daomaiui/web/wasm_host/remote_client.tg`
+- `daomaiui/remote/server.tg` — `serve_app(app, address, token, mcp)`, `DuiRemoteServer`
+- `daomaiui/remote/client.tg` — `DuiRemoteClient`; transport-free half in `remote/mirror.tg`
+- `daomaiui/remote/client_native.tg` — `run_remote_native(url, token, title, width, height, video, mcp)`
+- `daomaiui/debug/view_mcp.tg` — `DuiViewInspector(app, target)`
+- `daomaiui/debug/view_mcp_host.tg` — `dui_view_mcp(port, token)`
+- `daomaiui/debug/view_mcp_wasm.tg` — `dui_view_mcp_wasm()`
+
 
 ## Dependencies
 

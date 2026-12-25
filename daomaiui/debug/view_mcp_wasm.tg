@@ -1,0 +1,58 @@
+"""Opt a WASM build into the view MCP tools (docs/mcp.md). Needs `tigr_json`.
+
+    from daomaiui.debug.view_mcp_wasm import dui_view_mcp_wasm
+    run_wasm(app, dui_view_mcp_wasm())
+
+This only makes the module able to answer. A page connects when it is also
+given a port and a token (`duiWasm.start({mcp: {port, token}})`), and only to
+`ws://127.0.0.1`, where `daomaiui-view-mcp PORT TOKEN --wasm` listens."""
+
+import mem
+from daomaiui.view_model import DuiApp
+from daomaiui.view_hook import DuiViewHost
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
+
+
+@extern("C", dll="tigr", name="dui_mcp_reply")
+def _host_mcp_reply(text: str) -> None:
+    pass
+
+
+_DUI_VIEW_MCP = DuiViewInspector(DuiApp(), "wasm")
+
+
+@callback("C")
+def dui_wasm_mcp(ptr: i32, length: i32, elapsed_ms: i32) -> None:
+    """One request {"tool": ..., "arguments": {...}}. The reply goes to
+    `dui_mcp_reply`; "" means view.wait_for is still waiting."""
+    n = int(length)
+    at = int(ptr)
+    raw: list[u8] = bytearray(n)
+    i = 0
+    while i < n:
+        raw[i] = u8(mem.read_u8(at + i))
+        i += 1
+    body = raw.decode_utf8(n)
+    try:
+        dui_view_mcp_bounds(_DUI_VIEW_MCP)
+    except ValueError:
+        _DUI_VIEW_MCP.clear_bounds()
+    _host_mcp_reply(_DUI_VIEW_MCP.request(body, int(elapsed_ms)))
+
+
+class DuiViewMcpWasmHost(DuiViewHost):
+    def attach(self, app: DuiApp, target: str) -> None:
+        _DUI_VIEW_MCP.app = app
+        _DUI_VIEW_MCP.target = target
+        _DUI_VIEW_MCP.max_reply = 30000      # the bridge carries 64 KiB
+        keep: list[int] = [callback_address(dui_wasm_mcp)]
+        assert len(keep) == 1
+
+    def after_frame(self, framebuffer: UiFramebuffer) -> None:
+        _DUI_VIEW_MCP.set_frame(framebuffer)
+
+
+def dui_view_mcp_wasm() -> DuiViewMcpWasmHost:
+    return DuiViewMcpWasmHost()

@@ -1,0 +1,71 @@
+"""Opt a native, Web or remote runner into the view MCP server (docs/mcp.md).
+Needs `tigr_net` and `tigr_json`; apps that do not import this need neither.
+
+    from daomaiui.debug.view_mcp_host import dui_view_mcp
+    run_native(app, "Title", 900, 720, dui_view_mcp(8790, token))
+
+The endpoint listens on 127.0.0.1 only and does not start without a token."""
+
+from daomaiui.view_model import DuiApp
+from daomaiui.view_hook import DuiViewHost
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
+from daomaiui.debug.view_mcp_server import DuiViewMcpServer
+
+
+class DuiViewMcpHost(DuiViewHost):
+    """On "native" the tools see the window's app. On "web" and "remote" they
+    see their own `app.new_session()`."""
+    mcp_port: int
+    token: str
+    server: DuiViewMcpServer
+    session: DuiApp
+    owns_session: bool
+
+    def __init__(self, port: int, token: str):
+        self.mcp_port = port
+        self.token = token
+        self.session = DuiApp()
+        self.owns_session = False
+        self.server = DuiViewMcpServer(DuiViewInspector(self.session, "native"), 0, "")
+
+    def attach(self, app: DuiApp, target: str) -> None:
+        self.owns_session = target == "web" or target == "remote"
+        self.session = app.new_session() if self.owns_session else app
+        self.server = DuiViewMcpServer(DuiViewInspector(self.session, target), self.mcp_port, self.token)
+        if not self.server.ok:
+            print("view mcp: not started (needs a token and a free port)")
+
+    def after_frame(self, framebuffer: UiFramebuffer) -> None:
+        if not self.server.accept():
+            return
+        try:
+            dui_view_mcp_bounds(self.server.inspector)
+        except ValueError:
+            self.server.inspector.clear_bounds()     # view() failed; the tool call reports it
+        self.server.inspector.set_frame(framebuffer)
+
+    def wait_ms(self, default: int) -> int:
+        """Short enough to keep the server answering."""
+        if self.server.ok and (default < 0 or default > 20):
+            return 20
+        return default
+
+    def poll(self) -> None:
+        self.server.poll()
+
+    def take_changed(self) -> bool:
+        changed = self.server.inspector.changed
+        self.server.inspector.changed = False
+        return changed
+
+    def close(self) -> None:
+        self.server.close()
+        if self.owns_session:
+            self.session.close()
+            self.owns_session = False
+
+
+def dui_view_mcp(port: int, token: str) -> DuiViewMcpHost:
+    return DuiViewMcpHost(port, token)

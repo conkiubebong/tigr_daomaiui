@@ -1,0 +1,16 @@
+# Web runner of the portable app (server rendered).
+#
+#   daomai run --path . --path ..\tigr_net examples\portable_app\main_web.tg [port] [video ws url]
+
+import sys
+from daomaiui.run_web import run_web
+from examples.portable_app.app import PortableApp
+
+
+port = 8080
+video_url = ""
+if len(sys.argv) > 1:
+    port = int(sys.argv[1])
+if len(sys.argv) > 2:
+    video_url = sys.argv[2]
+run_web(PortableApp(), port, video_url)

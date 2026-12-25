@@ -674,13 +674,22 @@ def dui_viewphone_style(p: ViewphonePalette) -> UiStyle:
     return s
 
 
+# The two palettes are built once and kept. DaoMai 0.2.46 WASM corrupts its
+# heap when a `ViewphonePalette` is released (a class of more than 128 fields),
+# so these two functions must not drop one.
+_VP_LIGHT: list[ViewphonePalette] = []
+_VP_DARK: list[ViewphonePalette] = []
+
+
 def dui_viewphone_light() -> UiStyle:
     """[ONO-0403] The light ViewPhone look as a complete `UiStyle`."""
-    p = dui_viewphone_palette_light()
-    return dui_viewphone_style(p)
+    if len(_VP_LIGHT) == 0:
+        _VP_LIGHT.append(dui_viewphone_palette_light())
+    return dui_viewphone_style(_VP_LIGHT[0])
 
 
 def dui_viewphone_dark() -> UiStyle:
     """[ONO-0403] The dark ViewPhone look as a complete `UiStyle`."""
-    p = dui_viewphone_palette_dark()
-    return dui_viewphone_style(p)
+    if len(_VP_DARK) == 0:
+        _VP_DARK.append(dui_viewphone_palette_dark())
+    return dui_viewphone_style(_VP_DARK[0])

@@ -1,0 +1,273 @@
+# The view MCP tools: every tool, every error code, the loopback endpoint, and
+# the events being the same ones the native renderer produces.
+# Run: daomai run --path . --path modules\tigr_net --path modules\tigr_json tests\test_view_mcp.tg
+
+from tigr_net import dial
+from tigr_json import parse_object
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY
+from daomaiui.render.raster import UiFramebuffer, dui_render_images
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_text, view_link, view_form, view_input, view_button, view_checkbox, view_select, view_tabs, view_slider, view_dialog, view_video, view_add, view_set_id, view_on
+from daomaiui.view_native import view_frame_native, view_native_rect, view_native_images
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.view_mcp_server import DuiViewMcpServer
+from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
+from daomaiui.debug.view_mcp_client import DuiViewMcpClient, DuiViewMcpReply
+
+
+class Probe(DuiApp):
+    log: list[str]
+    name: str
+    agree: bool
+    role: int
+    tab: int
+    volume: int
+    dialog: bool
+    broken: bool
+
+    def __init__(self):
+        self.log = []
+        self.name = ""
+        self.agree = False
+        self.role = 0
+        self.tab = 0
+        self.volume = 10
+        self.dialog = False
+        self.broken = False
+
+    def view(self) -> DuiViewNode:
+        page = view_page("Probe")
+        view_add(page, view_set_id(view_on(view_button("Open", False), "open"), "open"))
+        view_add(page, view_set_id(view_on(view_link("Help", "/help"), "help"), "help"))
+        form = view_form("save")
+        view_add(form, view_set_id(view_input("name", self.name), "name"))
+        view_add(form, view_set_id(view_button("Save"), "save"))
+        view_add(page, form)
+        view_add(page, view_set_id(view_checkbox("agree", "Đồng ý", self.agree), "agree"))
+        view_add(page, view_set_id(view_select("role", ["Admin", "Viewer"], self.role), "role"))
+        view_add(page, view_set_id(view_on(view_tabs(["One", "Two"], self.tab), "tab"), "tabs"))
+        view_add(page, view_set_id(view_slider("volume", self.volume, 0, 100), "volume"))
+        view_add(page, view_set_id(view_video("cam", 200, 100, "cam"), "video"))
+        view_add(page, view_text("one"))
+        view_add(page, view_text("two"))
+        dialog = view_set_id(view_dialog("Title", self.dialog, "close"), "dialog")
+        view_add(dialog, view_text("Body"))
+        view_add(page, dialog)
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        self.log.append(event.action + "|" + event.value + "|" + str(event.x) + "|" + str(event.y) + "|" + str(event.phase))
+        if event.action == "open":
+            self.dialog = True
+        elif event.action == "close":
+            self.dialog = False
+        elif event.action == "name":
+            self.name = event.value
+        elif event.action == "agree":
+            self.agree = event.value == "true"
+        elif event.action == "role":
+            self.role = event.x
+        elif event.action == "tab":
+            self.tab = event.x
+        elif event.action == "volume":
+            self.volume = event.x
+        elif event.action == "help" and self.broken:
+            raise ValueError("boom")
+
+
+def take(app: Probe) -> list[str]:
+    got = app.log
+    empty: list[str] = []
+    app.log = empty
+    return got
+
+
+def run(mcp: DuiViewInspector, tool: str, args: str) -> DuiViewMcpReply:
+    return DuiViewMcpReply(mcp.call(tool, args))
+
+
+def expect(mcp: DuiViewInspector, tool: str, args: str, code: str) -> None:
+    reply = run(mcp, tool, args)
+    assert reply.code == code, tool + " " + args + " -> " + reply.raw
+
+
+app = Probe()
+mcp = DuiViewInspector(app, "native")
+
+# ------------------------------------------------------------------- inspect ---
+tree = run(mcp, "view.inspect", "{}")
+assert tree.ok, tree.raw
+assert tree.raw.startswith('{"schema":"daomai-view-mcp/1","ok":true,"tool":"view.inspect","target":"native","result":{"root":{"id":"page"'), tree.raw
+assert tree.raw == run(mcp, "view.inspect", "{}").raw, "inspect is not deterministic"
+assert tree.field("agree", "label") == "Đồng ý" and tree.field("agree", "value") == "false"
+assert tree.field("page/form", "role") == "form" and tree.field("page/text.1", "label") == "two", "derived ids"
+assert tree.field("role", "value") == "Admin"
+assert tree.node("page/dialog") == "" and '"open":false' in tree.node("dialog"), "closed dialog"
+assert '"truncated":true' in run(mcp, "view.inspect", '{"max_nodes":3}').raw
+assert run(mcp, "view.inspect", '{"id":"name"}').field("name", "role") == "textbox"
+print("inspect ok")
+
+# ------------------------------------------------------------------- actions ---
+assert run(mcp, "view.click", '{"id":"help"}').ok and take(app) == ["help|/help|0|0|0"]
+assert run(mcp, "view.click", '{"id":"agree"}').ok and take(app) == ["agree|true|1|0|0"] and app.agree
+assert run(mcp, "view.click", '{"id":"save"}').ok and take(app) == ["save||0|0|0"]
+assert run(mcp, "view.type", '{"id":"name","text":"Ada","submit":true}').ok
+assert take(app) == ["name|Ada|0|0|0", "save|Ada|0|0|0"] and app.name == "Ada"
+assert run(mcp, "view.key", '{"id":"name","key":"Enter"}').ok and take(app) == ["save|Ada|0|0|0"]
+assert run(mcp, "view.type", '{"id":"volume","text":"55"}').ok and take(app) == ["volume|55|55|0|0"]
+assert run(mcp, "view.select", '{"id":"role","option":"Viewer"}').ok and take(app) == ["role|Viewer|1|0|0"]
+assert run(mcp, "view.select", '{"id":"role","index":1}').ok and len(take(app)) == 0, "unchanged choice"
+assert run(mcp, "view.select", '{"id":"tabs","index":1}').ok and take(app) == ["tab|Two|1|0|0"]
+assert run(mcp, "view.click", '{"id":"video","x":10,"y":15}').ok
+assert take(app) == ["cam|cam|10|15|1", "cam|cam|10|15|3", "cam|cam|10|15|0"]
+assert run(mcp, "view.pointer", '{"id":"video","phase":"move","x":60,"y":70}').ok and take(app) == ["cam|cam|60|70|2"]
+assert run(mcp, "view.key", '{"id":"video","key":"q"}').ok and take(app) == ["cam|q|0|0|4"]
+print("actions ok")
+
+# -------------------------------------------------------------------- errors ---
+expect(mcp, "view.nothing", "{}", "UNKNOWN_TOOL")
+expect(mcp, "view.click", "[]", "BAD_REQUEST")
+expect(mcp, "view.click", '{"id":"help","extra":1}', "BAD_REQUEST")
+expect(mcp, "view.click", '{"id":7}', "BAD_REQUEST")
+expect(mcp, "view.click", '{"id":"nope"}', "NOT_FOUND")
+expect(mcp, "view.click", '{"id":"name"}', "NOT_ACTIONABLE")
+expect(mcp, "view.type", '{"id":"volume","text":"101"}', "INVALID_VALUE")
+expect(mcp, "view.pointer", '{"id":"video","phase":"down","x":200,"y":0}', "INVALID_VALUE")
+expect(mcp, "view.select", '{"id":"role","option":"Root"}', "INVALID_VALUE")
+expect(mcp, "view.key", '{"id":"video","key":"Hyper"}', "INVALID_VALUE")
+expect(mcp, "view.wait_for", '{"id":"nope","timeout_ms":0}', "TIMEOUT")
+expect(mcp, "view.screenshot", "{}", "UNAVAILABLE")
+expect(DuiViewInspector(app, "web"), "view.screenshot", "{}", "UNSUPPORTED")
+assert len(take(app)) == 0, "a refused call reached update"
+app.broken = True
+expect(mcp, "view.click", '{"id":"help"}', "APP_ERROR")
+app.broken = False
+take(app)
+
+# A modal blocks the page behind it, and Escape closes it.
+assert run(mcp, "view.click", '{"id":"open"}').ok and app.dialog
+expect(mcp, "view.click", '{"id":"help"}', "NOT_ACTIONABLE")
+assert run(mcp, "view.key", '{"key":"Escape"}').ok and not app.dialog
+assert take(app) == ["open||0|0|0", "close||0|0|0"]
+assert mcp.call("view.wait_for", '{"id":"dialog","label":"Missing"}', 0) == "", "wait is pending"
+assert run(mcp, "view.wait_for", '{"label":"tw"}').field("page/text.1", "label") == "two"
+assert run(mcp, "view.wait_for", '{"label":"zzz","absent":true}').ok
+print("errors ok")
+
+# ------------------------------------------- the same events as the renderer ---
+ui = Ui()
+ui.style = dui_viewphone_light()
+inp = UiInput()
+inp.screen_w = 800
+inp.screen_h = 1400
+
+
+def frame() -> None:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += 1000
+
+
+def press(node_id: str) -> None:
+    r = view_native_rect(node_id)
+    inp.pointer_move(r[0] + 8, r[1] + r[3] // 2)
+    frame()
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    frame()
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    frame()
+    frame()
+
+
+app = Probe()
+mcp = DuiViewInspector(app, "native")
+frame()
+frame()
+for node_id in ["help", "agree", "save", "open"]:
+    press(node_id)
+    by_pointer = take(app)
+    app.agree = False
+    app.dialog = False
+    frame()
+    assert run(mcp, "view.click", '{"id":"' + node_id + '"}').ok
+    assert take(app) == by_pointer, "differs from the renderer: " + node_id
+    app.agree = False
+    app.dialog = False
+    frame()
+    frame()
+
+# Bounds and pixels of the native target.
+dui_view_mcp_bounds(mcp)
+assert '"bounds":{"x":' in run(mcp, "view.inspect", "{}").node("help")
+fb = UiFramebuffer()
+fb.resize(inp.screen_w, inp.screen_h)
+dui_render_images(fb, ui.draw, view_native_images())
+mcp.set_frame(fb)
+shot = run(mcp, "view.screenshot", '{"w":4,"h":4}')
+assert shot.ok and '"format":"ppm-p3"' in shot.result, shot.raw
+expect(mcp, "view.screenshot", '{"w":4000,"h":4000}', "INVALID_VALUE")
+print("native parity ok")
+
+# -------------------------------------------------------------- the endpoint ---
+assert not DuiViewMcpServer(mcp, 0, "").ok, "started without a token"
+server = DuiViewMcpServer(mcp, 0, "s3cret")
+assert server.ok
+
+
+def ask(client: DuiViewMcpClient, tool: str, args: str) -> DuiViewMcpReply:
+    client.send(tool, args)
+    while not client.poll():
+        server.poll()
+    return client.reply
+
+
+client = DuiViewMcpClient(server.port, "s3cret")
+assert ask(client, "view.inspect", "{}").field("help", "label") == "Help"
+take(app)
+assert ask(client, "view.type", '{"id":"name","text":"Đào"}').ok and take(app) == ["name|Đào|0|0|0"]
+assert ask(client, "view.click", '{"id":"nope"}').code == "NOT_FOUND"
+assert ask(DuiViewMcpClient(server.port, "wrong"), "view.inspect", "{}").code == "UNAUTHORIZED"
+
+# wait_for stays open until another client changes the app.
+client.send("view.wait_for", '{"id":"agree","checked":true}')
+turns = 0
+while turns < 20:
+    assert not client.poll(), "answered before the condition held"
+    server.poll()
+    turns += 1
+app.agree = True
+while not client.poll():
+    server.poll()
+assert client.reply.ok, client.reply.raw
+
+
+def raw_status(headers: str) -> str:
+    conn = dial("127.0.0.1:" + str(server.port), 2000)
+    assert conn.err == 0
+    conn.write_text("POST /mcp HTTP/1.1\r\n" + headers + "Content-Length: 2\r\n\r\n{}")
+    buf: list[u8] = [u8(0)] * 4096
+    turns = 0
+    while turns < 1000:
+        server.poll()
+        turns += 1
+        if conn.wait_readable(5) == 1:
+            got = conn.try_read(buf, 0, 4095)
+            conn.close()
+            buf[got] = u8(0)
+            return buf.decode_utf8()[0:12]
+    conn.close()
+    return ""
+
+
+host = "Host: 127.0.0.1:" + str(server.port) + "\r\n"
+auth = "Authorization: Bearer s3cret\r\n"
+assert raw_status("Host: evil.example\r\n" + auth) == "HTTP/1.1 403"
+assert raw_status(host + auth + "Origin: http://evil.example\r\n") == "HTTP/1.1 403"
+assert raw_status(host) == "HTTP/1.1 401"
+server.close()
+assert ask(client, "view.inspect", "{}").code == "UNAVAILABLE"
+print("endpoint ok")
+print("ALL VIEW MCP CHECKS PASSED")

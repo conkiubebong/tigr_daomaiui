@@ -1,0 +1,2 @@
+# Remote DuiApp: server.tg (gateway), client.tg (headless client), client_native.tg
+# (window). Protocol: docs/remote.md. Needs tigr_net on the module path.

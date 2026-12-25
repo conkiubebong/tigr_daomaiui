@@ -1,0 +1,85 @@
+# One application for native, Web and WASM. No runner code and no platform
+# imports here: main_native.tg (and its Web / WASM siblings) start it.
+
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_text, view_input, view_button, view_checkbox, view_row, view_column, view_group, view_grid, view_dialog, view_video, view_add, view_set_id, view_on, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+
+
+class PortableApp(DuiApp):
+    devices: list[str]
+    online: list[bool]
+    filter: str
+    only_online: bool
+    selected: int            # device shown in the dialog, -1 = closed
+    last_input: str
+
+    def __init__(self):
+        self.devices = ["Pixel 7", "Galaxy S23", "Redmi 12", "Oppo A78"]
+        self.online = [True, True, False, True]
+        self.filter = ""
+        self.only_online = False
+        self.selected = -1
+        self.last_input = "none"
+
+    def new_session(self) -> DuiApp:
+        """Filter, selection and open dialog belong to one user."""
+        return PortableApp()
+
+    def view(self) -> DuiViewNode:
+        page = view_page("Devices")
+        tools = view_row(8)
+        search = view_input("filter", self.filter)
+        search.label = "Search devices"
+        view_add(tools, view_set_id(search, "filter"))
+        only = view_checkbox("only_online", "Online only", self.only_online)
+        view_add(tools, view_set_id(only, "only-online"))
+        view_add(page, tools)
+
+        grid = view_grid(4, 12)
+        i = 0
+        while i < len(self.devices):
+            name = self.devices[i]
+            shown = self.filter == "" or name.lower().find(self.filter.lower()) >= 0
+            if shown and (self.online[i] or not self.only_online):
+                card = view_set_id(view_group(), "card-" + str(i))
+                view_add(card, view_text(name))
+                view_add(card, view_text("Online" if self.online[i] else "Offline"))
+                button = view_on(view_button("Open", False), "open")
+                button.value = str(i)
+                view_add(card, view_set_id(button, "open-" + str(i)))
+                view_add(grid, card)
+            i += 1
+        view_add(page, grid)
+        view_add(page, view_set_id(view_text("Last input: " + self.last_input), "status"))
+
+        title = ""
+        if self.selected >= 0:
+            title = self.devices[self.selected]
+        dialog = view_set_id(view_dialog(title, self.selected >= 0, "close"), "device-dialog")
+        body = view_column(8)
+        video = view_video("device-screen", 320, 640, "screen")
+        view_add(body, view_set_id(video, "screen"))
+        view_add(dialog, body)
+        view_add(page, dialog)
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        if event.action == "filter":
+            self.filter = event.value
+        elif event.action == "only_online":
+            self.only_online = event.value == "true"
+        elif event.action == "open":
+            self.selected = int(event.value)
+        elif event.action == "close":
+            self.selected = -1
+        elif event.action == "screen":
+            if event.phase == PHASE_KEY:
+                self.last_input = "key " + event.value
+            else:
+                name = "click"
+                if event.phase == PHASE_DOWN:
+                    name = "down"
+                elif event.phase == PHASE_MOVE:
+                    name = "move"
+                elif event.phase == PHASE_UP:
+                    name = "up"
+                self.last_input = name + " " + str(event.x) + "," + str(event.y)

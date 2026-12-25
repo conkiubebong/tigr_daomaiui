@@ -1,0 +1,512 @@
+# Serve a portable DuiApp to browsers.
+#
+#   from daomaiui.run_web import run_web
+#   run_web(MyApp(), 8080, "ws://127.0.0.1:9000/ws/preview")
+#
+# Needs tigr_net (`--path` to it) and Windows (the session ids come from
+# RtlGenRandom). One `app.new_session()` per browser session. A ws:// video URL
+# is relayed through this server, so the browser stays on one origin and the
+# producer sees no foreign Origin; a wss:// URL is opened by the browser itself.
+# A session's app gets `close()` when it is evicted.
+
+from tigr_net import listen_numeric, Listener, Conn, Poller, READABLE, dial, now_ms, NET_E_WOULDBLOCK
+from daomaiui.web.server import WebDocument, WEB_MODE_ENHANCED
+from daomaiui.web.server_markup import web_escape_attr, web_safe_url
+from daomaiui.web.view_enhance import web_view_js
+from daomaiui.view_hook import DuiViewHost
+from daomaiui.view_web import view_render_web
+from daomaiui.view_model import DuiViewNode, DuiApp, DuiEvent, view_page, view_add, VIEW_PAGE, VIEW_DIALOG, VIEW_FORM, VIEW_VIDEO, PHASE_CLICK, PHASE_KEY
+
+WEB_VIEW_MAX_REQUEST = 65536
+WEB_VIEW_MAX_SESSIONS = 256
+WEB_VIEW_MAX_CONNECTIONS = 128
+WEB_VIEW_REQUEST_MS = 15000
+
+
+@extern("C", dll="advapi32.dll", name="SystemFunction036")
+def _dui_gen_random(buf: list[u8], length: u32) -> i32:
+    pass
+
+
+def _new_session_id() -> str:
+    raw: list[u8] = []
+    i = 0
+    while i < 24:
+        raw.append(u8(0))
+        i += 1
+    if (int(_dui_gen_random(raw, u32(24))) & 255) == 0:
+        raise OSError("no system random source")
+    digits = "0123456789abcdef"
+    out = ""
+    for b in raw:
+        out = out + digits[int(b) >> 4] + digits[int(b) & 15]
+    return out
+
+
+def _header(head: str, name: str) -> str:
+    wanted = name.lower() + ":"
+    for line in head.split("\r\n"):
+        if line.lower().startswith(wanted):
+            return line[len(wanted):len(line)].strip()
+    return ""
+
+
+def _cookie(head: str, name: str) -> str:
+    for part in _header(head, "cookie").split(";"):
+        item = part.strip()
+        if item.startswith(name + "="):
+            return item[len(name) + 1:len(item)]
+    return ""
+
+
+def _hex_value(c: int) -> int:
+    if c >= 48 and c <= 57:
+        return c - 48
+    if c >= 65 and c <= 70:
+        return c - 55
+    if c >= 97 and c <= 102:
+        return c - 87
+    return -1
+
+
+def _url_decode(value: str) -> str:
+    raw = value.encode_utf8z()
+    n = len(raw) - 1
+    out: list[u8] = []
+    i = 0
+    while i < n:
+        c = int(raw[i])
+        if c == 43:
+            c = 32
+        elif c == 37 and i + 2 < n and _hex_value(int(raw[i + 1])) >= 0 and _hex_value(int(raw[i + 2])) >= 0:
+            c = _hex_value(int(raw[i + 1])) * 16 + _hex_value(int(raw[i + 2]))
+            i += 2
+        if c != 0:
+            out.append(u8(c))
+        i += 1
+    return out.decode_utf8()
+
+
+def _form_value(body: str, name: str) -> str:
+    for pair in body.split("&"):
+        if pair.startswith(name + "="):
+            return _url_decode(pair[len(name) + 1:len(pair)])
+    return ""
+
+
+def _small_int(value: str) -> int:
+    if len(value) == 0 or len(value) > 6:
+        return 0
+    out = 0
+    i = 0
+    while i < len(value):
+        ch = value[i:i + 1]
+        if ch < "0" or ch > "9":
+            return 0
+        out = out * 10 + (ord(ch) - ord("0"))
+        i += 1
+    return out
+
+
+def _signed_int(value: str) -> int:
+    if value.startswith("-"):
+        return -_small_int(value[1:len(value)])
+    return _small_int(value)
+
+
+def _offers(node: DuiViewNode, action: str) -> bool:
+    """True when the visible tree emits `action`; other events are refused."""
+    if node.kind == VIEW_DIALOG and not node.is_open:
+        return False
+    if node.on == action:
+        return True
+    if node.on == "" and node.kind != VIEW_VIDEO and node.kind != VIEW_DIALOG:
+        if node.name == action or (node.kind == VIEW_FORM and node.action == action):
+            return True
+    for child in node.children:
+        if _offers(child, action):
+            return True
+    return False
+
+
+def _has_node(node: DuiViewNode, node_id: str) -> bool:
+    """True when the visible tree holds `node_id`; a page may claim any id."""
+    if node.kind == VIEW_DIALOG and not node.is_open:
+        return False
+    if node.node_id == node_id:
+        return True
+    for child in node.children:
+        if _has_node(child, node_id):
+            return True
+    return False
+
+
+def _reply(status: str, content_type: str, body: str, extra: str = "") -> str:
+    length = len(body.encode_utf8z()) - 1
+    return "HTTP/1.1 " + status + "\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(length) + "\r\nCache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\n" + extra + "\r\n" + body
+
+
+def _plain(status: str) -> str:
+    return _reply(status, "text/plain; charset=utf-8", status)
+
+
+class WebViewSessions:
+    """The HTTP side of run_web without sockets: requests in, responses out."""
+    app: DuiApp
+    port: int
+    host: str
+    video_url: str
+    apps: dict[str, DuiApp]
+    order: list[str]
+
+    def __init__(self, app: DuiApp, port: int, video_url: str = "", host: str = "127.0.0.1"):
+        self.app = app
+        self.port = port
+        self.host = host
+        self.video_url = video_url
+        self.apps = {}
+        self.order = []
+
+    def cookie_name(self) -> str:
+        return "dui_sid_" + str(self.port)
+
+    def host_allowed(self, head: str) -> bool:
+        """On a loopback bind only loopback names pass (stops DNS rebinding)."""
+        value = _header(head, "host").lower()
+        if value == "":
+            return False
+        if self.host != "127.0.0.1" and self.host != "localhost":
+            return True
+        suffix = ":" + str(self.port)
+        return value == "127.0.0.1" + suffix or value == "localhost" + suffix
+
+    def same_origin(self, head: str) -> bool:
+        return self.host_allowed(head) and _header(head, "origin").lower() == "http://" + _header(head, "host").lower()
+
+    def session(self, head: str) -> str:
+        """The request's session id, or "" when it has none that is live."""
+        sid = _cookie(head, self.cookie_name())
+        if sid != "" and sid in self.apps:
+            return sid
+        return ""
+
+    def _open_session(self) -> str:
+        if len(self.order) >= WEB_VIEW_MAX_SESSIONS:
+            oldest = self.order.pop(0)
+            ended = self.apps[oldest]
+            del self.apps[oldest]
+            try:
+                ended.close()
+            except Exception as error:
+                print("run_web: close failed: " + str(error))
+        sid = _new_session_id()
+        self.apps[sid] = self.app.new_session()
+        self.order.append(sid)
+        return sid
+
+    def _touch(self, sid: str) -> None:
+        """Keep recently used sessions at the end of the eviction order."""
+        i = 0
+        while i < len(self.order):
+            if self.order[i] == sid:
+                self.order.pop(i)
+                break
+            i += 1
+        self.order.append(sid)
+
+    def _render(self, root: DuiViewNode) -> WebDocument:
+        doc = WebDocument(root.label, WEB_MODE_ENHANCED)
+        if root.kind != VIEW_PAGE:
+            page = view_page("")
+            view_add(page, root)
+            root = page
+        doc.body.append("<main id=\"dui-root\" class=\"dui-page\" style=\"gap:" + str(max(0, root.gap)) + "px\">")
+        view_render_web(root, doc)
+        doc.body.append("</main>")
+        return doc
+
+    def _csp(self) -> str:
+        connect = "'self'"
+        if self.video_url.startswith("wss://"):
+            connect = connect + " " + self.video_url.replace(";", "").replace("\r", "").replace("\n", "")
+        return "Content-Security-Policy: default-src 'self'; img-src 'self' http: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src " + connect + "; object-src 'none'; base-uri 'none'; frame-ancestors 'none'\r\n"
+
+    def _page(self, head: str) -> str:
+        sid = self.session(head)
+        cookie = ""
+        if sid == "":
+            sid = self._open_session()
+            cookie = "Set-Cookie: " + self.cookie_name() + "=" + sid + "; Path=/; HttpOnly; SameSite=Strict\r\n"
+        else:
+            self._touch(sid)
+        doc = self._render(self.apps[sid].view())
+        if self.video_url.startswith("ws://"):
+            doc.head_links.append("<meta name=\"tigr-video\" content=\"/video\">")
+        elif self.video_url.startswith("wss://"):
+            doc.head_links.append("<meta name=\"tigr-video\" content=\"" + web_escape_attr(web_safe_url(self.video_url, True)) + "\">")
+        script = ""
+        if len(doc.enhancements) > 0:
+            script = "/view.js?f=" + ",".join(doc.enhancements)
+        return _reply("200 OK", "text/html; charset=utf-8", doc.render_html("", script), self._csp() + cookie)
+
+    def _event(self, head: str, body: str) -> str:
+        if not self.same_origin(head):
+            return _plain("403 Forbidden")
+        if not _header(head, "content-type").startswith("application/x-www-form-urlencoded"):
+            return _plain("415 Unsupported Media Type")
+        sid = self.session(head)
+        if sid == "":
+            return _plain("409 Conflict")
+        self._touch(sid)
+        app = self.apps[sid]
+        action = _form_value(body, "a")
+        phase = _small_int(_form_value(body, "p"))
+        if action == "" or phase < PHASE_CLICK or phase > PHASE_KEY:
+            return _plain("400 Bad Request")
+        # A stale page may send an action that is gone: skip it and re-render.
+        tree = app.view()
+        if _offers(tree, action):
+            source = _form_value(body, "n")
+            if source != "" and not _has_node(tree, source):
+                source = ""
+            app.update(DuiEvent(action, _form_value(body, "v"), _signed_int(_form_value(body, "x")), _signed_int(_form_value(body, "y")), phase, source))
+        doc = self._render(app.view())
+        return _reply("200 OK", "text/html; charset=utf-8", "".join(doc.body), "X-Dui-Js: " + ",".join(doc.enhancements) + "\r\n")
+
+    def respond(self, head: str, body: str = "") -> str:
+        """Answer one request given its header block and body."""
+        first = head.split("\r\n")[0].split(" ")
+        if len(first) != 3:
+            return _plain("400 Bad Request")
+        if not self.host_allowed(head):
+            return _plain("403 Forbidden")
+        method = first[0]
+        path = first[1]
+        if method == "GET" and path == "/":
+            return self._page(head)
+        if method == "GET" and path == "/favicon.ico":
+            return _reply("204 No Content", "image/x-icon", "")
+        if method == "GET" and path.startswith("/view.js?f="):
+            code = web_view_js(path[len("/view.js?f="):len(path)].split(","))
+            return _reply("200 OK", "text/javascript; charset=utf-8", code)
+        if method == "POST" and path == "/event":
+            return self._event(head, body)
+        return _plain("404 Not Found")
+
+    def video_upstream(self) -> str:
+        """"host:port" of a relayed ws:// producer, or ""."""
+        if not self.video_url.startswith("ws://"):
+            return ""
+        rest = self.video_url[5:len(self.video_url)]
+        slash = rest.find("/")
+        return rest if slash < 0 else rest[0:slash]
+
+    def video_request(self, head: str) -> str:
+        """The upgrade request to send to the producer for a browser's GET /video, or ""."""
+        upstream = self.video_upstream()
+        if upstream == "" or not self.same_origin(head) or self.session(head) == "":
+            return ""
+        key = _header(head, "sec-websocket-key")
+        if key == "" or _header(head, "upgrade").lower() != "websocket":
+            return ""
+        rest = self.video_url[5:len(self.video_url)]
+        slash = rest.find("/")
+        path = "/" if slash < 0 else rest[slash:len(rest)]
+        out = "GET " + path + " HTTP/1.1\r\nHost: " + upstream + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n"
+        cookies: list[str] = []
+        for part in _header(head, "cookie").split(";"):
+            item = part.strip()
+            if item != "" and not item.startswith("dui_sid_"):
+                cookies.append(item)
+        if len(cookies) > 0:
+            out = out + "Cookie: " + "; ".join(cookies) + "\r\n"
+        return out + "\r\n"
+
+
+class _WebSlot:
+    conn: Conn
+    data: list[u8]
+    peer: int
+    since: int
+
+    def __init__(self, conn: Conn):
+        self.conn = conn
+        self.data = []
+        self.peer = 0
+        self.since = now_ms()
+
+
+def _header_end(data: list[u8]) -> int:
+    i = 0
+    while i + 3 < len(data):
+        if int(data[i]) == 13 and int(data[i + 1]) == 10 and int(data[i + 2]) == 13 and int(data[i + 3]) == 10:
+            return i
+        i += 1
+    return -1
+
+
+def _send(conn: Conn, text: str) -> int:
+    conn.set_deadline(5000)
+    return conn.write_text(text)
+
+
+class _WebLoop:
+    """One thread, level-triggered: idle browser preconnects cannot stall it."""
+    web: WebViewSessions
+    poller: Poller
+    slots: dict[int, _WebSlot]
+    tokens: list[int]
+    next_token: int
+    mcp: DuiViewHost
+
+    def __init__(self, web: WebViewSessions):
+        self.web = web
+        self.mcp = DuiViewHost()
+        self.poller = Poller()
+        self.slots = {}
+        self.tokens = []
+        self.next_token = 2
+
+    def add(self, conn: Conn) -> int:
+        token = self.next_token
+        self.next_token += 1
+        self.slots[token] = _WebSlot(conn)
+        self.tokens.append(token)
+        self.poller.add(conn.fd, token, READABLE)
+        return token
+
+    def drop(self, token: int) -> None:
+        """Close a connection and, for a relay, its other half."""
+        if token not in self.slots:
+            return
+        slot = self.slots[token]
+        peer = slot.peer
+        self.poller.remove(slot.conn.fd)
+        slot.conn.close()
+        del self.slots[token]
+        i = 0
+        while i < len(self.tokens):
+            if self.tokens[i] == token:
+                self.tokens.pop(i)
+                break
+            i += 1
+        if peer != 0:
+            self.drop(peer)
+
+    def request(self, token: int, head: str, body: str) -> None:
+        slot = self.slots[token]
+        first = head.split("\r\n")[0]
+        if first.startswith("GET /video "):
+            upgrade = self.web.video_request(head)
+            if upgrade != "":
+                upstream = dial(self.web.video_upstream(), 3000)
+                if upstream.err == 0:
+                    if _send(upstream, upgrade) >= 0:
+                        peer = self.add(upstream)
+                        self.slots[peer].peer = token
+                        slot.peer = peer
+                        slot.data = []
+                        return
+                    upstream.close()
+            _send(slot.conn, _plain("502 Bad Gateway"))
+        else:
+            try:
+                _send(slot.conn, self.web.respond(head, body))
+            except Exception as error:
+                print("run_web: request failed: " + str(error))
+                _send(slot.conn, _plain("500 Internal Server Error"))
+        self.drop(token)
+
+    def readable(self, token: int, buf: list[u8]) -> None:
+        if token not in self.slots:
+            return
+        slot = self.slots[token]
+        got = slot.conn.try_read(buf, 0, len(buf))
+        if got == -NET_E_WOULDBLOCK:
+            return
+        if got <= 0:
+            self.drop(token)
+            return
+        if slot.peer != 0:
+            other = self.slots[slot.peer].conn
+            other.set_deadline(5000)
+            if other.write(buf, 0, got) < 0:
+                self.drop(token)
+            return
+        i = 0
+        while i < got:
+            slot.data.append(buf[i])
+            i += 1
+        if len(slot.data) > WEB_VIEW_MAX_REQUEST:
+            self.drop(token)
+            return
+        end = _header_end(slot.data)
+        if end < 0:
+            return
+        head_bytes: list[u8] = []
+        i = 0
+        while i < end:
+            head_bytes.append(slot.data[i])
+            i += 1
+        head = head_bytes.decode_utf8()
+        length = _small_int(_header(head, "content-length"))
+        if length > WEB_VIEW_MAX_REQUEST:
+            self.drop(token)
+            return
+        if len(slot.data) < end + 4 + length:
+            return
+        body_bytes: list[u8] = []
+        i = end + 4
+        while i < end + 4 + length:
+            body_bytes.append(slot.data[i])
+            i += 1
+        self.request(token, head, body_bytes.decode_utf8())
+
+    def run(self, listener: Listener) -> None:
+        buf: list[u8] = []
+        i = 0
+        while i < 65536:
+            buf.append(u8(0))
+            i += 1
+        self.poller.add(listener.fd, 1, READABLE)
+        while not listener.closed:
+            ready = self.poller.wait(self.mcp.wait_ms(1000))
+            if ready < 0:
+                raise OSError("run_web: poll failed")
+            self.mcp.poll()
+            woken: list[int] = []
+            i = 0
+            while i < ready:
+                woken.append(self.poller.token(i))
+                i += 1
+            for token in woken:
+                if token == 1:
+                    conn = listener.try_accept()
+                    if conn.err == 0:
+                        if len(self.tokens) >= WEB_VIEW_MAX_CONNECTIONS:
+                            conn.close()
+                        else:
+                            self.add(conn)
+                else:
+                    self.readable(token, buf)
+            now = now_ms()
+            stale: list[int] = []
+            for token in self.tokens:
+                if self.slots[token].peer == 0 and now - self.slots[token].since > WEB_VIEW_REQUEST_MS:
+                    stale.append(token)
+            for token in stale:
+                self.drop(token)
+
+
+def run_web(app: DuiApp, port: int, video_url: str, host: str = "127.0.0.1", mcp: DuiViewHost = DuiViewHost()) -> None:
+    """Serve `app` on http://host:port/ until the process ends. `mcp` is off by
+    default: `daomaiui.debug.view_mcp_host.dui_view_mcp(port, token)`."""
+    listener = listen_numeric(host + ":" + str(port), 64)
+    if listener.err != 0:
+        raise OSError("run_web: cannot listen on " + host + ":" + str(port))
+    print("DaoMaiUI Web on http://" + host + ":" + str(port) + "/")
+    loop = _WebLoop(WebViewSessions(app, port, video_url, host))
+    loop.mcp = mcp
+    mcp.attach(app, "web")
+    loop.run(listener)
+    mcp.close()

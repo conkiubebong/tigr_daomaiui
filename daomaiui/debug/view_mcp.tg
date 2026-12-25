@@ -1,0 +1,686 @@
+"""One MCP tool set over the portable view tree (docs/mcp.md).
+
+No sockets and no platform calls, so native, Web, remote and WASM hosts run the
+same code:
+
+    inspector = DuiViewInspector(app, "native")
+    reply = inspector.call("view.click", '{"id":"save"}')
+
+`call` returns one JSON envelope. Only `view.wait_for` can return "": the
+condition does not hold yet, call again later with a larger `elapsed_ms`."""
+
+from tigr_json import parse_object, JsonObject
+from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm_region
+from daomaiui.debug.snapshot import dui_debug_json_str
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+
+
+VIEW_MCP_SCHEMA = "daomai-view-mcp/1"
+VIEW_MCP_MAX_NODES = 1000          # most nodes one reply holds
+VIEW_MCP_DEFAULT_NODES = 256
+VIEW_MCP_MAX_REPLY = 262144        # characters of tree text in one reply
+VIEW_MCP_MAX_FIELD = 1024          # characters of one label / value / option
+VIEW_MCP_MAX_TEXT = 4096           # characters view.type accepts
+VIEW_MCP_MAX_ARGS = 65536
+VIEW_MCP_MAX_WAIT_MS = 30000
+
+_SCAN_NODES = 5000
+_SCAN_DEPTH = 32
+
+VIEW_MCP_TOOLS = '{"tools":[{"name":"view.inspect","description":"Return the view tree: node ids, roles, labels, values, state, actions.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"max_nodes":{"type":"integer","minimum":1,"maximum":1000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.click","description":"Click a button, link, checkbox, image, video or dialog by node id. x and y are source pixels on image and video.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id"],"additionalProperties":false}},{"name":"view.type","description":"Replace the text of an input or textarea, or set a slider number. submit also submits the form of an input.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string","maxLength":4096},"submit":{"type":"boolean"}},"required":["id","text"],"additionalProperties":false}},{"name":"view.key","description":"Send one key (browser KeyboardEvent.key name). id may be omitted for Escape on the open dialog.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"key":{"type":"string","maxLength":32}},"required":["key"],"additionalProperties":false}},{"name":"view.pointer","description":"Pointer input on an image or video node, in source pixels.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"phase":{"type":"string","enum":["click","down","move","up"]},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id","phase","x","y"],"additionalProperties":false}},{"name":"view.select","description":"Choose an option of a select or tabs node, by text or by index.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"option":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}},{"name":"view.wait_for","description":"Wait until a node matches (or, with absent, no node matches).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"value":{"type":"string"},"checked":{"type":"boolean"},"absent":{"type":"boolean"},"timeout_ms":{"type":"integer","minimum":0,"maximum":30000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.screenshot","description":"PPM crop of the last rendered frame (native and WASM only; at most 307200 pixels).","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
+
+
+def view_mcp_error(tool: str, target: str, code: str, message: str) -> str:
+    """The one error shape. Codes are listed in docs/mcp.md."""
+    out = '{"schema":"' + VIEW_MCP_SCHEMA + '","ok":false,"tool":' + dui_debug_json_str(tool[0:64])
+    out += ',"target":' + dui_debug_json_str(target)
+    return out + ',"error":{"code":' + dui_debug_json_str(code) + ',"message":' + dui_debug_json_str(message[0:512]) + "}}"
+
+
+def _fail(code: str, message: str) -> None:
+    raise ValueError(code + "|" + message)
+
+
+def _bool(v: bool) -> str:
+    if v:
+        return "true"
+    return "false"
+
+
+def _cut(s: str) -> str:
+    return dui_debug_json_str(s[0:VIEW_MCP_MAX_FIELD])
+
+
+class _Entry:
+    node: DuiViewNode
+    id: str
+    parent: int
+    form: str                 # event of the enclosing form, or ""
+    children: list[int]
+
+    def __init__(self, node: DuiViewNode, ident: str, parent: int, form: str):
+        self.node = node
+        self.id = ident
+        self.parent = parent
+        self.form = form
+        self.children = []
+
+
+def _kind_name(kind: int) -> str:
+    names = ["node", "page", "group", "text", "link", "form", "input", "button", "checkbox", "textarea", "select", "tabs", "slider", "progress", "row", "column", "grid", "dialog", "image", "video"]
+    if kind > 0 and kind < len(names):
+        return names[kind]
+    return "node"
+
+
+def _role(node: DuiViewNode) -> str:
+    if node.role != "":
+        return node.role
+    kind = node.kind
+    if kind == VIEW_INPUT or kind == VIEW_TEXTAREA:
+        return "textbox"
+    if kind == VIEW_SELECT:
+        return "combobox"
+    if kind == VIEW_TABS:
+        return "tablist"
+    if kind == VIEW_PROGRESS:
+        return "progressbar"
+    if kind == VIEW_IMAGE:
+        return "img"
+    return _kind_name(kind)
+
+
+def _action_of(node: DuiViewNode) -> str:
+    """The event name of a node, as the renderers derive it."""
+    if node.kind == VIEW_VIDEO or node.kind == VIEW_DIALOG:
+        return node.on
+    if node.on != "":
+        return node.on
+    return node.name
+
+
+def _button_action(entry: _Entry) -> str:
+    node = entry.node
+    if node.on != "":
+        return node.on
+    if node.submit and entry.form != "":
+        return entry.form
+    return node.name
+
+
+def _actions(entry: _Entry) -> list[str]:
+    node = entry.node
+    kind = node.kind
+    out: list[str] = []
+    action = _action_of(node)
+    if kind == VIEW_BUTTON:
+        if _button_action(entry) != "":
+            out.append("click")
+    elif kind == VIEW_LINK or kind == VIEW_CHECKBOX:
+        if action != "":
+            out.append("click")
+    elif kind == VIEW_INPUT or kind == VIEW_TEXTAREA or kind == VIEW_SLIDER:
+        submits = kind == VIEW_INPUT and entry.form != ""
+        if action != "" or submits:
+            out.append("type")
+        if submits:
+            out.append("key")
+    elif kind == VIEW_SELECT or kind == VIEW_TABS:
+        if action != "":
+            out.append("select")
+    elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
+        if action != "":
+            out.append("click")
+            out.append("key")
+            out.append("pointer")
+    elif kind == VIEW_DIALOG:
+        if node.is_open and action != "":
+            out.append("click")
+            out.append("key")
+    return out
+
+
+def _value_of(node: DuiViewNode) -> str:
+    kind = node.kind
+    if kind == VIEW_CHECKBOX:
+        return _bool(node.checked)
+    if kind == VIEW_SELECT or kind == VIEW_TABS:
+        if node.selected >= 0 and node.selected < len(node.options):
+            return node.options[node.selected]
+        return ""
+    if kind == VIEW_SLIDER or kind == VIEW_PROGRESS:
+        return str(node.number_value)
+    return node.value
+
+
+def _state_json(node: DuiViewNode) -> str:
+    kind = node.kind
+    parts: list[str] = []
+    if kind == VIEW_CHECKBOX:
+        parts.append('"checked":' + _bool(node.checked))
+    elif kind == VIEW_INPUT:
+        parts.append('"required":' + _bool(node.required))
+    elif kind == VIEW_SELECT or kind == VIEW_TABS:
+        options: list[str] = []
+        i = 0
+        while i < len(node.options) and i < 256:
+            options.append(_cut(node.options[i]))
+            i += 1
+        parts.append('"selected":' + str(node.selected))
+        parts.append('"options":[' + ",".join(options) + "]")
+    elif kind == VIEW_SLIDER:
+        parts.append('"min":' + str(node.minimum))
+        parts.append('"max":' + str(node.maximum))
+    elif kind == VIEW_PROGRESS:
+        parts.append('"total":' + str(node.total))
+    elif kind == VIEW_DIALOG:
+        parts.append('"open":' + _bool(node.is_open))
+    elif kind == VIEW_LINK:
+        parts.append('"href":' + _cut(node.href))
+    elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
+        parts.append('"src":' + _cut(node.src))
+        parts.append('"width":' + str(node.width))
+        parts.append('"height":' + str(node.height))
+    return "{" + ",".join(parts) + "}"
+
+
+class DuiViewInspector:
+    """The MCP tools of one application instance."""
+
+    app: DuiApp
+    target: str               # "native", "web", "remote" or "wasm"
+    max_reply: int
+    changed: bool             # set when an event reached app.update
+    frame: UiFramebuffer
+    has_frame: bool
+    bounds: dict[str, str]    # node id -> JSON rectangle, this target's pixels
+    _entries: list[_Entry]
+    _used: dict[str, int]
+
+    def __init__(self, app: DuiApp, target: str):
+        self.app = app
+        self.target = target
+        self.max_reply = VIEW_MCP_MAX_REPLY
+        self.changed = False
+        self.frame = UiFramebuffer()
+        self.has_frame = False
+        self.bounds = {}
+        self._entries = []
+        self._used = {}
+
+    # ------------------------------------------------- what a host provides ---
+
+    def set_frame(self, framebuffer: UiFramebuffer) -> None:
+        """The last rendered frame, for view.screenshot."""
+        self.frame = framebuffer
+        self.has_frame = True
+
+    def clear_bounds(self) -> None:
+        self.bounds = {}
+
+    def set_bounds(self, ident: str, x: int, y: int, w: int, h: int) -> None:
+        self.bounds[ident] = '{"x":' + str(x) + ',"y":' + str(y) + ',"w":' + str(w) + ',"h":' + str(h) + "}"
+
+    def node_ids(self) -> list[str]:
+        """The ids view.inspect reports now, in tree order."""
+        self._scan()
+        out: list[str] = []
+        for entry in self._entries:
+            out.append(entry.id)
+        return out
+
+    # ---------------------------------------------------------------- tree ---
+
+    def _claim(self, wanted: str) -> str:
+        ident = wanted
+        n = 2
+        while ident in self._used:
+            ident = wanted + "~" + str(n)
+            n += 1
+        self._used[ident] = 1
+        return ident
+
+    def _add(self, node: DuiViewNode, ident: str, parent: int, form: str, depth: int) -> None:
+        at = len(self._entries)
+        self._entries.append(_Entry(node, self._claim(ident), parent, form))
+        if parent >= 0:
+            self._entries[parent].children.append(at)
+        if depth >= _SCAN_DEPTH or (node.kind == VIEW_DIALOG and not node.is_open):
+            return
+        inner = form
+        if node.kind == VIEW_FORM:
+            inner = node.on
+            if inner == "":
+                inner = node.action
+        prefix = self._entries[at].id
+        seen: dict[str, int] = {}
+        for child in node.children:
+            if len(self._entries) >= _SCAN_NODES:
+                return
+            key = child.node_id
+            if key == "":
+                segment = child.name
+                if segment == "":
+                    segment = _kind_name(child.kind)
+                n = 0
+                if segment in seen:
+                    n = seen[segment]
+                seen[segment] = n + 1
+                if n > 0:
+                    segment = segment + "." + str(n)
+                key = prefix + "/" + segment
+            self._add(child, key, at, inner, depth + 1)
+
+    def _scan(self) -> None:
+        entries: list[_Entry] = []
+        self._entries = entries
+        self._used = {}
+        try:
+            root = self.app.view()
+        except Exception as error:
+            _fail("APP_ERROR", "view() failed: " + str(error))
+        ident = root.node_id
+        if ident == "":
+            ident = _kind_name(root.kind)
+        self._add(root, ident, -1, "", 1)
+
+    def _find(self, ident: str) -> int:
+        i = 0
+        while i < len(self._entries):
+            if self._entries[i].id == ident:
+                return i
+            i += 1
+        return -1
+
+    def _top_dialog(self) -> int:
+        top = -1
+        i = 0
+        while i < len(self._entries):
+            node = self._entries[i].node
+            if node.kind == VIEW_DIALOG and node.is_open:
+                top = i
+            i += 1
+        return top
+
+    def _target(self, args: JsonObject, action: str) -> int:
+        """The entry `args.id` names, checked to accept `action` now."""
+        ident = args.text("id", "")
+        at = self._find(ident)
+        if at < 0:
+            _fail("NOT_FOUND", "no node has id " + ident)
+        top = self._top_dialog()
+        if top >= 0:
+            up = at
+            while up >= 0 and up != top:
+                up = self._entries[up].parent
+            if up != top:
+                _fail("NOT_ACTIONABLE", "blocked by the open dialog " + self._entries[top].id)
+        if action not in _actions(self._entries[at]):
+            _fail("NOT_ACTIONABLE", "node " + ident + " does not take " + action)
+        return at
+
+    def _node_json(self, at: int, with_children: bool, budget: list[int]) -> str:
+        entry = self._entries[at]
+        node = entry.node
+        actions: list[str] = []
+        for name in _actions(entry):
+            actions.append('"' + name + '"')
+        head = '{"id":' + dui_debug_json_str(entry.id) + ',"kind":"' + _kind_name(node.kind) + '","role":' + _cut(_role(node))
+        head += ',"label":' + _cut(node.label) + ',"name":' + _cut(node.name) + ',"value":' + _cut(_value_of(node))
+        head += ',"state":' + _state_json(node) + ',"actions":[' + ",".join(actions) + "]"
+        if entry.id in self.bounds:
+            head += ',"bounds":' + self.bounds[entry.id]
+        if not with_children:
+            return head + "}"
+        budget[0] -= 1
+        budget[1] -= len(head) + 16
+        children: list[str] = []
+        for child in entry.children:
+            if budget[0] <= 0 or budget[1] <= 0:
+                budget[2] = 1
+                break
+            children.append(self._node_json(child, True, budget))
+        return head + ',"children":[' + ",".join(children) + "]}"
+
+    # -------------------------------------------------------------- events ---
+
+    def _emit(self, events: list[DuiEvent], at: int, action: str, value: str, x: int, y: int, phase: int) -> None:
+        if action != "":
+            events.append(DuiEvent(action, value, x, y, phase, self._entries[at].node.node_id))
+
+    def _dispatch(self, events: list[DuiEvent], ident: str) -> str:
+        phases = ["click", "down", "move", "up", "key"]
+        sent: list[str] = []
+        for event in events:
+            sent.append('{"node":' + dui_debug_json_str(ident) + ',"action":' + _cut(event.action) + ',"value":' + _cut(event.value)
+                + ',"x":' + str(event.x) + ',"y":' + str(event.y) + ',"phase":"' + phases[event.phase] + '"}')
+            try:
+                self.app.update(event)
+            except Exception as error:
+                _fail("APP_ERROR", "update() failed: " + str(error))
+            self.changed = True
+        return '{"events":[' + ",".join(sent) + "]}"
+
+    # --------------------------------------------------------------- tools ---
+
+    def _inspect(self, args: JsonObject) -> str:
+        limit = _integer(args, "max_nodes", VIEW_MCP_DEFAULT_NODES)
+        if limit < 1 or limit > VIEW_MCP_MAX_NODES:
+            _fail("BAD_REQUEST", "max_nodes must be 1 to " + str(VIEW_MCP_MAX_NODES))
+        self._scan()
+        at = 0
+        if args.has("id"):
+            at = self._find(args.text("id", ""))
+            if at < 0:
+                _fail("NOT_FOUND", "no node has id " + args.text("id", ""))
+        budget: list[int] = [limit, self.max_reply, 0]
+        tree = self._node_json(at, True, budget)
+        return '{"root":' + tree + ',"truncated":' + _bool(budget[2] != 0) + "}"
+
+    def _click(self, args: JsonObject) -> str:
+        self._scan()
+        at = self._target(args, "click")
+        entry = self._entries[at]
+        node = entry.node
+        kind = node.kind
+        surface = kind == VIEW_IMAGE or kind == VIEW_VIDEO
+        if not surface and (args.has("x") or args.has("y")):
+            _fail("BAD_REQUEST", "x and y apply to image and video nodes")
+        events: list[DuiEvent] = []
+        if surface:
+            x = _integer(args, "x", node.width // 2)
+            y = _integer(args, "y", node.height // 2)
+            _check_point(node, x, y)
+            action = _action_of(node)
+            self._emit(events, at, action, node.src, x, y, PHASE_DOWN)
+            self._emit(events, at, action, node.src, x, y, PHASE_UP)
+            self._emit(events, at, action, node.src, x, y, PHASE_CLICK)
+        elif kind == VIEW_BUTTON:
+            self._emit(events, at, _button_action(entry), node.value, 0, 0, PHASE_CLICK)
+        elif kind == VIEW_LINK:
+            self._emit(events, at, _action_of(node), node.href, 0, 0, PHASE_CLICK)
+        elif kind == VIEW_CHECKBOX:
+            flag = 0 if node.checked else 1
+            self._emit(events, at, _action_of(node), _bool(flag == 1), flag, 0, PHASE_CLICK)
+        else:
+            self._emit(events, at, node.on, "", 0, 0, PHASE_CLICK)
+        return self._dispatch(events, entry.id)
+
+    def _type(self, args: JsonObject) -> str:
+        if not args.has("text"):
+            _fail("BAD_REQUEST", "text is required")
+        text = args.text("text", "")
+        if len(text) > VIEW_MCP_MAX_TEXT:
+            _fail("TOO_LARGE", "text is longer than " + str(VIEW_MCP_MAX_TEXT))
+        self._scan()
+        at = self._target(args, "type")
+        entry = self._entries[at]
+        node = entry.node
+        submit = args.boolean("submit", False)
+        if submit and (node.kind != VIEW_INPUT or entry.form == ""):
+            _fail("NOT_ACTIONABLE", "only an input inside a form can submit")
+        events: list[DuiEvent] = []
+        if node.kind == VIEW_SLIDER:
+            number = _decimal(text)
+            if number < node.minimum or number > node.maximum:
+                _fail("INVALID_VALUE", "slider takes " + str(node.minimum) + " to " + str(node.maximum))
+            if number != node.number_value:
+                self._emit(events, at, _action_of(node), str(number), number, 0, PHASE_CLICK)
+        else:
+            if node.kind == VIEW_INPUT and ("\n" in text or "\r" in text):
+                _fail("INVALID_VALUE", "an input holds one line")
+            if text != node.value:
+                self._emit(events, at, _action_of(node), text, 0, 0, PHASE_CLICK)
+            if submit:
+                self._emit(events, at, entry.form, text, 0, 0, PHASE_CLICK)
+        return self._dispatch(events, entry.id)
+
+    def _key(self, args: JsonObject) -> str:
+        key = args.text("key", "")
+        if not _key_ok(key):
+            _fail("INVALID_VALUE", "unknown key name")
+        self._scan()
+        top = self._top_dialog()
+        events: list[DuiEvent] = []
+        at = -1
+        if args.has("id"):
+            at = self._target(args, "key")
+        elif key == "Escape" and top >= 0:
+            at = top
+            if self._entries[at].node.on == "":
+                _fail("NOT_ACTIONABLE", "the open dialog cannot be dismissed")
+        else:
+            _fail("BAD_REQUEST", "id is required except for Escape on an open dialog")
+        entry = self._entries[at]
+        node = entry.node
+        if node.kind == VIEW_IMAGE or node.kind == VIEW_VIDEO:
+            self._emit(events, at, _action_of(node), key, 0, 0, PHASE_KEY)
+        elif node.kind == VIEW_DIALOG and key == "Escape":
+            self._emit(events, at, node.on, "", 0, 0, PHASE_CLICK)
+        elif node.kind == VIEW_INPUT and key == "Enter":
+            self._emit(events, at, entry.form, node.value, 0, 0, PHASE_CLICK)
+        else:
+            _fail("NOT_ACTIONABLE", "node " + entry.id + " does not take " + key)
+        return self._dispatch(events, entry.id)
+
+    def _pointer(self, args: JsonObject) -> str:
+        names = ["click", "down", "move", "up"]
+        phase_name = args.text("phase", "")
+        if phase_name not in names:
+            _fail("BAD_REQUEST", "phase must be click, down, move or up")
+        if not args.has("x") or not args.has("y"):
+            _fail("BAD_REQUEST", "x and y are required")
+        self._scan()
+        at = self._target(args, "pointer")
+        entry = self._entries[at]
+        node = entry.node
+        x = _integer(args, "x", 0)
+        y = _integer(args, "y", 0)
+        _check_point(node, x, y)
+        action = _action_of(node)
+        events: list[DuiEvent] = []
+        if phase_name == "click":
+            self._emit(events, at, action, node.src, x, y, PHASE_DOWN)
+            self._emit(events, at, action, node.src, x, y, PHASE_UP)
+            self._emit(events, at, action, node.src, x, y, PHASE_CLICK)
+        else:
+            phase = PHASE_DOWN
+            if phase_name == "move":
+                phase = PHASE_MOVE
+            elif phase_name == "up":
+                phase = PHASE_UP
+            self._emit(events, at, action, node.src, x, y, phase)
+        return self._dispatch(events, entry.id)
+
+    def _select(self, args: JsonObject) -> str:
+        if args.has("option") == args.has("index"):
+            _fail("BAD_REQUEST", "give exactly one of option or index")
+        self._scan()
+        at = self._target(args, "select")
+        entry = self._entries[at]
+        node = entry.node
+        index = -1
+        if args.has("index"):
+            index = _integer(args, "index", -1)
+        else:
+            wanted = args.text("option", "")
+            i = 0
+            while i < len(node.options):
+                if node.options[i] == wanted:
+                    index = i
+                    break
+                i += 1
+        if index < 0 or index >= len(node.options):
+            _fail("INVALID_VALUE", "no such option")
+        events: list[DuiEvent] = []
+        # A tab reports every press; a list only a changed choice.
+        if node.kind == VIEW_TABS or index != node.selected:
+            option = node.options[index]
+            self._emit(events, at, _action_of(node), option, index, 0, PHASE_CLICK)
+        return self._dispatch(events, entry.id)
+
+    def _wait_for(self, args: JsonObject, elapsed_ms: int) -> str:
+        if not args.has("id") and not args.has("label") and not args.has("value"):
+            _fail("BAD_REQUEST", "give id, label or value")
+        timeout = _integer(args, "timeout_ms", 2000)
+        if timeout < 0 or timeout > VIEW_MCP_MAX_WAIT_MS:
+            _fail("BAD_REQUEST", "timeout_ms must be 0 to " + str(VIEW_MCP_MAX_WAIT_MS))
+        absent = args.boolean("absent", False)
+        self._scan()
+        found = -1
+        i = 0
+        while i < len(self._entries) and found < 0:
+            entry = self._entries[i]
+            node = entry.node
+            match = True
+            if args.has("id") and entry.id != args.text("id", ""):
+                match = False
+            if match and args.has("label") and args.text("label", "") not in node.label:
+                match = False
+            if match and args.has("value") and _value_of(node) != args.text("value", ""):
+                match = False
+            if match and args.has("checked") and (node.kind != VIEW_CHECKBOX or node.checked != args.boolean("checked", False)):
+                match = False
+            if match:
+                found = i
+            i += 1
+        if (found < 0) == absent:
+            if found < 0:
+                return '{"node":null}'
+            budget: list[int] = [1, self.max_reply, 0]
+            return '{"node":' + self._node_json(found, False, budget) + "}"
+        if elapsed_ms >= timeout:
+            _fail("TIMEOUT", "condition not met in " + str(timeout) + " ms")
+        return ""
+
+    def _screenshot(self, args: JsonObject) -> str:
+        if self.target != "native" and self.target != "wasm":
+            _fail("UNSUPPORTED", "the " + self.target + " target has no pixels to capture")
+        if not self.has_frame or self.frame.w <= 0 or self.frame.h <= 0:     # minimized
+            _fail("UNAVAILABLE", "no frame has been rendered")
+        x = _integer(args, "x", 0)
+        y = _integer(args, "y", 0)
+        w = _integer(args, "w", min(640, self.frame.w - x))
+        h = _integer(args, "h", min(480, self.frame.h - y))
+        try:
+            ppm = dui_fb_to_ppm_region(self.frame, x, y, w, h)
+        except ValueError as error:
+            _fail("INVALID_VALUE", str(error))
+        # A crop is bounded by its pixel count; a small transport lowers max_reply.
+        if self.max_reply < VIEW_MCP_MAX_REPLY and len(ppm) > self.max_reply:
+            _fail("TOO_LARGE", "crop does not fit this transport, ask for a smaller w and h")
+        return '{"format":"ppm-p3","x":' + str(x) + ',"y":' + str(y) + ',"w":' + str(w) + ',"h":' + str(h) + ',"data":' + dui_debug_json_str(ppm) + "}"
+
+    def _run(self, tool: str, args: JsonObject, elapsed_ms: int) -> str:
+        if tool == "view.inspect":
+            _allow(args, ["id", "max_nodes"])
+            return self._inspect(args)
+        if tool == "view.click":
+            _allow(args, ["id", "x", "y"])
+            return self._click(args)
+        if tool == "view.type":
+            _allow(args, ["id", "text", "submit"])
+            return self._type(args)
+        if tool == "view.key":
+            _allow(args, ["id", "key"])
+            return self._key(args)
+        if tool == "view.pointer":
+            _allow(args, ["id", "phase", "x", "y"])
+            return self._pointer(args)
+        if tool == "view.select":
+            _allow(args, ["id", "option", "index"])
+            return self._select(args)
+        if tool == "view.wait_for":
+            _allow(args, ["id", "label", "value", "checked", "absent", "timeout_ms"])
+            return self._wait_for(args, elapsed_ms)
+        if tool == "view.screenshot":
+            _allow(args, ["x", "y", "w", "h"])
+            return self._screenshot(args)
+        _fail("UNKNOWN_TOOL", "no such tool")
+        return ""
+
+    def call(self, tool: str, arguments: str = "{}", elapsed_ms: int = 0) -> str:
+        """Run one tool. Returns the envelope, or "" while view.wait_for waits."""
+        if len(arguments) > VIEW_MCP_MAX_ARGS:
+            return view_mcp_error(tool, self.target, "TOO_LARGE", "arguments are too long")
+        args = parse_object(arguments, VIEW_MCP_MAX_ARGS * 4, 8)
+        if args.error_code != 0:
+            return view_mcp_error(tool, self.target, "BAD_REQUEST", "arguments must be one JSON object")
+        try:
+            result = self._run(tool, args, elapsed_ms)
+        except ValueError as error:
+            text = str(error)
+            split = text.find("|")
+            if split < 0:
+                return view_mcp_error(tool, self.target, "APP_ERROR", text)
+            return view_mcp_error(tool, self.target, text[0:split], text[split + 1:len(text)])
+        if result == "":
+            return ""
+        return '{"schema":"' + VIEW_MCP_SCHEMA + '","ok":true,"tool":' + dui_debug_json_str(tool) + ',"target":' + dui_debug_json_str(self.target) + ',"result":' + result + "}"
+
+    def request(self, body: str, elapsed_ms: int = 0) -> str:
+        """`call` for the wire form {"tool": ..., "arguments": {...}}."""
+        parsed = parse_object(body, VIEW_MCP_MAX_ARGS * 4, 12)
+        if parsed.error_code != 0:
+            return view_mcp_error("", self.target, "BAD_REQUEST", "request must be one JSON object")
+        return self.call(parsed.text("tool", ""), parsed.raw("arguments", "{}"), elapsed_ms)
+
+
+def _allow(args: JsonObject, names: list[str]) -> None:
+    """Refuse unknown members and members of the wrong JSON type."""
+    strings = ["id", "text", "key", "phase", "option", "label", "value"]
+    flags = ["submit", "checked", "absent"]
+    for key in args.values:
+        if key not in names:
+            _fail("BAD_REQUEST", "unknown argument " + key[0:64])
+        token = args.values[key]
+        if key in strings:
+            if not token.startswith('"'):
+                _fail("BAD_REQUEST", key + " must be a string")
+        elif key in flags:
+            if token != "true" and token != "false":
+                _fail("BAD_REQUEST", key + " must be true or false")
+        elif _decimal(token) == -2147483648:
+            _fail("BAD_REQUEST", key + " must be an integer")
+
+
+def _decimal(token: str) -> int:
+    """A short signed decimal, or -2147483648 when the text is not one."""
+    start = 1 if token.startswith("-") else 0
+    if len(token) <= start or len(token) > 10 + start:
+        return -2147483648
+    value = 0
+    i = start
+    while i < len(token):
+        ch = token[i:i + 1]
+        if ch < "0" or ch > "9":
+            return -2147483648
+        value = value * 10 + (ord(ch) - ord("0"))
+        i += 1
+    if value > 2147483647:
+        return -2147483648
+    if start == 1:
+        return -value
+    return value
+
+
+def _integer(args: JsonObject, key: str, fallback: int) -> int:
+    if not args.has(key):
+        return fallback
+    return _decimal(args.raw(key, ""))
+
+
+def _check_point(node: DuiViewNode, x: int, y: int) -> None:
+    if x < 0 or y < 0 or (node.width > 0 and x >= node.width) or (node.height > 0 and y >= node.height):
+        _fail("INVALID_VALUE", "point is outside the " + str(node.width) + "x" + str(node.height) + " source")
+
+
+def _key_ok(key: str) -> bool:
+    if len(key) == 1:
+        return ord(key) >= 32
+    if key in ["Enter", "Escape", "Backspace", "Delete", "Tab", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"]:
+        return True
+    for prefix in ["Ctrl+", "Alt+"]:
+        if key.startswith(prefix) and len(key) == len(prefix) + 1:
+            return key[len(prefix):len(key)] in "abcdefghijklmnopqrstuvwxyz0123456789"
+    return False

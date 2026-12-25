@@ -1,0 +1,197 @@
+# The part of a remote UI client that does not depend on a transport: decoding
+# trees, sending events, keeping unacknowledged edits. Pure Tigr; client.tg puts
+# it on tigr_net, run_wasm_remote.tg on the browser's WebSocket.
+
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_text, view_add, VIEW_INPUT, VIEW_TEXTAREA, VIEW_CHECKBOX, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_VIDEO
+from daomaiui.view_codec import view_decode_tree, view_encode_event, ViewReader, ViewWriter, VIEW_MAX_EVENT_BYTES
+from daomaiui.remote.protocol import REMOTE_PROTOCOL, MSG_HELLO, MSG_WELCOME, MSG_TREE, MSG_EVENT, MSG_ACK
+
+class _Field:
+    """The local state of one editable node."""
+    key: str
+    value: str
+    number: int
+    checked: bool
+    selected: int
+    seq: int
+
+    def __init__(self, key: str, node: DuiViewNode, seq: int):
+        self.key = key
+        self.value = node.value
+        self.number = node.number_value
+        self.checked = node.checked
+        self.selected = node.selected
+        self.seq = seq
+
+    def differs(self, node: DuiViewNode) -> bool:
+        return self.value != node.value or self.number != node.number_value or self.checked != node.checked or self.selected != node.selected
+
+
+def _editable(kind: int) -> bool:
+    return kind == VIEW_INPUT or kind == VIEW_TEXTAREA or kind == VIEW_CHECKBOX or kind == VIEW_SELECT or kind == VIEW_TABS or kind == VIEW_SLIDER
+
+
+def _collect(node: DuiViewNode, keys: list[str], nodes: list[DuiViewNode]) -> None:
+    """Editable nodes with a key that survives a new tree."""
+    if _editable(node.kind):
+        base = "id:" + node.node_id
+        if node.node_id == "":
+            base = str(node.kind) + ":" + node.name + ":" + node.on
+        key = base
+        n = 1
+        while key in keys:
+            n += 1
+            key = base + "#" + str(n)
+        keys.append(key)
+        nodes.append(node)
+    for child in node.children:
+        _collect(child, keys, nodes)
+
+
+def _collect_videos(node: DuiViewNode, streams: list[str]) -> None:
+    if node.kind == VIEW_VIDEO and node.src != "" and node.src not in streams:
+        streams.append(node.src)
+    for child in node.children:
+        _collect_videos(child, streams)
+
+
+class DuiRemoteMirror(DuiApp):
+    """Subclasses assign every field below in `__init__`, override `_transmit` and `_disconnect`,
+    and hand every binary message of the server to `_message`."""
+    ready: bool                  # the server accepted the token
+    error: str                   # why the connection ended, "" while it is up
+    root: DuiViewNode
+    tree_bytes: list[u8]
+    version: int                 # trees received
+    seq: int
+    acked: int
+    base: list[_Field]           # editable state as last seen
+    pending: list[_Field]        # edits the server has not acknowledged
+
+
+    def _transmit(self, message: list[u8]) -> None:
+        """Send one binary protocol message."""
+        pass
+
+    def _disconnect(self) -> None:
+        pass
+
+    def _congested(self) -> bool:
+        return False
+
+    def _hello(self, token: str) -> None:
+        w = ViewWriter(4096)
+        w.byte(MSG_HELLO)
+        w.byte(REMOTE_PROTOCOL)
+        w.text(token)
+        self._transmit(w.data)
+
+    def _status(self, text: str) -> None:
+        page = view_page("")
+        view_add(page, view_text(text))
+        self.root = page
+
+    def _fail(self, why: str) -> None:
+        if self.error != "":
+            return
+        self.error = why
+        self.ready = False
+        self._disconnect()
+        self._status("Disconnected: " + why)
+
+    def view(self) -> DuiViewNode:
+        return self.root
+
+    def update(self, event: DuiEvent) -> None:
+        if not self.ready:
+            return
+        if self._congested():
+            self._fail("the server stopped reading")
+            return
+        self.seq += 1
+        w = ViewWriter(VIEW_MAX_EVENT_BYTES + 16)
+        w.byte(MSG_EVENT)
+        w.uint(self.seq)
+        try:
+            for b in view_encode_event(event):
+                w.data.append(b)
+        except ValueError:
+            return                    # an oversized value is not sent
+        self._transmit(w.data)
+    def after_frame(self) -> None:
+        """Remember what the renderer changed in the tree this frame."""
+        keys: list[str] = []
+        nodes: list[DuiViewNode] = []
+        _collect(self.root, keys, nodes)
+        if len(keys) != len(self.base):
+            return
+        i = 0
+        while i < len(nodes):
+            if self.base[i].differs(nodes[i]):
+                field = _Field(keys[i], nodes[i], self.seq)
+                self.base[i] = field
+                kept: list[_Field] = []
+                for old in self.pending:
+                    if old.key != field.key:
+                        kept.append(old)
+                kept.append(field)
+                self.pending = kept
+            i += 1
+
+    def _install(self) -> None:
+        """Decode the server's tree and lay the unacknowledged edits over it."""
+        root = view_decode_tree(self.tree_bytes)
+        keys: list[str] = []
+        nodes: list[DuiViewNode] = []
+        _collect(root, keys, nodes)
+        base: list[_Field] = []
+        i = 0
+        while i < len(nodes):
+            for edit in self.pending:
+                if edit.key == keys[i]:
+                    nodes[i].value = edit.value
+                    nodes[i].number_value = edit.number
+                    nodes[i].checked = edit.checked
+                    nodes[i].selected = edit.selected
+            base.append(_Field(keys[i], nodes[i], 0))
+            i += 1
+        self.base = base
+        self.root = root
+
+    def _acknowledge(self, ack: int) -> bool:
+        self.acked = ack
+        kept: list[_Field] = []
+        for edit in self.pending:
+            if edit.seq > ack:
+                kept.append(edit)
+        dropped = len(kept) != len(self.pending)
+        self.pending = kept
+        return dropped
+
+    def _message(self, data: list[u8]) -> None:
+        r = ViewReader(data)
+        kind = r.byte()
+        if kind == MSG_WELCOME:
+            if r.byte() != REMOTE_PROTOCOL:
+                raise ValueError("protocol version mismatch")
+            r.done()
+            self.ready = True
+        elif kind == MSG_TREE:
+            self._acknowledge(r.uint())
+            self.tree_bytes = data[r.pos:len(data)]
+            self._install()
+            self.version += 1
+        elif kind == MSG_ACK:
+            ack = r.uint()
+            r.done()
+            # The server kept its tree: a rejected edit goes back to it.
+            if self._acknowledge(ack) and self.version > 0:
+                self._install()
+        else:
+            raise ValueError("unknown message")
+
+    def video_streams(self) -> list[str]:
+        """Stream ids of the video nodes in the current tree."""
+        streams: list[str] = []
+        _collect_videos(self.root, streams)
+        return streams
