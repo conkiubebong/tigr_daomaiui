@@ -205,7 +205,8 @@ def _din_line_edit_t(ui: Ui, label: str, text: str, o: DinLineOpts, cls: str, tn
     if has_input or st == DIN_STATE_INVALID:
         shown_state = st
     # Paint.
-    _din_field_frame(ui, x, y, fw, h, focused, hovered, shown_state, o.read_only, sty)
+    if not o.frameless:
+        _din_field_frame(ui, x, y, fw, h, focused, hovered, shown_state, o.read_only, sty)
     sel_col = ui.style.col_select
     caret_col = ui.style.col_accent
     hint_col = ui.style.col_text_dim

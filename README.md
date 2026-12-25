@@ -46,7 +46,8 @@ optional parts do:
 
 | You import | Also needs |
 | --- | --- |
-| `daomaiui.render.images_png` | `tigr_image` |
+| `daomaiui.render.images_png`, the native window `daomaiui.view_native` | `tigr_image`, `tigr_deflate` |
+| the browser view MCP `daomaiui/debug/mcp/browser_main.tg` | `tigr_net`, `tigr_json`, `tigr_image`, `tigr_deflate`, `tigr_sha256`, `tigr_base64` |
 | `daomaiui.debug.server` | `tigr_net` |
 | the MCP server `daomaiui/debug/mcp/main.tg` | `tigr_net`, `tigr_json` |
 | the Web MCP bridge `daomaiui/debug/mcp/web_bridge.tg` | `tigr_net`, `tigr_sha256`, `tigr_base64`, `tigr_json` |
@@ -146,3 +147,7 @@ currently points `latest` to the newest verified release; rerun the same checks 
 uploads. Existing archives that differ fail closed; use `-Force` only after
 reviewing the replacement. Do not add a generated URL to `update.json` until
 the matching GitHub asset exists and its downloaded SHA-256 has been checked.
+
+## One UI for native, web and WASM (since v0.4.0)
+
+Describe the screen once with the view API in `daomaiui/view_model.tg` (`DuiApp`: `view()` and `update()`), then run it with `run_native`, `run_web`, `run_wasm` or serve it from a gateway (`daomaiui/docs/remote.md`). Box trees: `daomaiui/docs/box.md`. The same MCP tools test every target: `daomaiui/docs/mcp.md`. Example: `examples/portable_app/`.

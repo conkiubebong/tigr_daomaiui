@@ -22,6 +22,12 @@ VIEW_GRID = 16
 VIEW_DIALOG = 17
 VIEW_IMAGE = 18
 VIEW_VIDEO = 19
+# Positioned boxes and icons (docs/box.md).
+VIEW_BOX = 20
+VIEW_ICON = 21
+
+# Sent to an application whose root is a box: x, y = viewport in CSS pixels.
+DUI_VIEW_RESIZE = "view.resize"
 
 # DuiEvent.phase for pointer events on image and video nodes.
 PHASE_CLICK = 0
@@ -59,6 +65,10 @@ class DuiViewNode:
     src: str
     width: int
     height: int
+    css: str               # box trees: the node's declarations
+    hover_css: str
+    input_type: str        # "", "password" or "search"
+    tip: str
 
     def __init__(self, kind: int, label: str = ""):
         self.kind = kind
@@ -88,6 +98,10 @@ class DuiViewNode:
         self.src = ""
         self.width = 0
         self.height = 0
+        self.css = ""
+        self.hover_css = ""
+        self.input_type = ""
+        self.tip = ""
 
 
 def view_page(title: str) -> DuiViewNode:
@@ -258,6 +272,34 @@ def view_video(stream_id: str, width: int, height: int, action: str = "") -> Dui
 def view_on(node: DuiViewNode, action: str) -> DuiViewNode:
     """Name the event this node emits when clicked, submitted or changed."""
     node.on = action
+    return node
+
+
+def view_box(css: str = "", on: str = "", value: str = "") -> DuiViewNode:
+    """A positioned box; on is emitted with alue when it is clicked."""
+    node = DuiViewNode(VIEW_BOX)
+    node.css = css
+    node.on = on
+    node.value = value
+    return node
+
+
+def view_icon(name: str, css: str = "") -> DuiViewNode:
+    """A Lucide icon by name; as wide as its box, painted in the text colour."""
+    node = DuiViewNode(VIEW_ICON)
+    node.name = name
+    node.css = css
+    return node
+
+
+def view_css(node: DuiViewNode, css: str, hover_css: str = "") -> DuiViewNode:
+    node.css = css
+    node.hover_css = hover_css
+    return node
+
+
+def view_tip(node: DuiViewNode, tip: str) -> DuiViewNode:
+    node.tip = tip
     return node
 
 

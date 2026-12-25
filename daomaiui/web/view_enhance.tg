@@ -42,6 +42,7 @@ d.morph=function(a,b){
   });
   var mine=a.hasAttribute('data-dui-change')&&a!==document.activeElement;
   if(a.nodeName==='INPUT'){
+    if(a.type==='password'&&!b.hasAttribute('value'))return;
     if(a.type==='checkbox')a.checked=b.hasAttribute('checked');
     else if(!a.duiPending&&(mine||oldValue!==b.getAttribute('value')))a.value=b.getAttribute('value')||'';
     return;
@@ -80,10 +81,12 @@ d.load=function(need){
 def _view_click_js() -> str:
     return """
 document.addEventListener('click',function(e){
-  var el=e.target.closest('[data-dui-click]');
-  if(!el)return;
+  var el=e.target.closest('[data-dui-click],[data-dui-stop]');
+  if(!el||el.hasAttribute('data-dui-stop')||e.target.closest('input'))return;
   e.preventDefault();
-  d.send(el.getAttribute('data-dui-click'),el.getAttribute('data-dui-value'),Number(el.getAttribute('data-dui-x')),0,null,el);
+  var x=Number(el.getAttribute('data-dui-x')),y=0;
+  if(el.hasAttribute('data-dui-xy')){var r=el.getBoundingClientRect();x=Math.max(0,Math.round(e.clientX-r.left));y=Math.max(0,Math.round(e.clientY-r.top));}
+  d.send(el.getAttribute('data-dui-click'),el.getAttribute('data-dui-value'),x,y,0,null,el);
 });
 """
 
@@ -183,6 +186,27 @@ document.addEventListener('keydown',function(e){
   e.preventDefault();
   d.send(el.getAttribute('data-dui-pointer'),name,0,0,4,null,el);
 });
+"""
+
+
+def _view_box_js() -> str:
+    return """
+var told='',at=0;
+function size(){
+  var r=document.querySelector('[data-dui-vw]');
+  if(!r)return;
+  var w=innerWidth,h=innerHeight,now=Date.now(),key=w+'x'+h;
+  if(Number(r.getAttribute('data-dui-vw'))===w&&Number(r.getAttribute('data-dui-vh'))===h)return;
+  if(told===key&&now-at<1500)return;
+  told=key;at=now;d.send('view.resize','',w,h,0,null,null);
+}
+window.addEventListener('resize',size);
+document.addEventListener('dui:render',size);
+document.addEventListener('keydown',function(e){
+  var a=e.target.getAttribute&&e.target.getAttribute('data-dui-enter');
+  if(a&&e.key==='Enter'&&!e.isComposing){e.preventDefault();d.send(a,e.target.value,0,0,0,null,e.target);}
+});
+size();
 """
 
 
@@ -296,6 +320,8 @@ def web_view_js(names: list[str]) -> str:
             code = _view_pointer_js()
         elif name == "dui-video":
             code = _view_video_js()
+        elif name == "dui-box":
+            code = _view_box_js()
         if code != "" and name not in loaded:
             loaded.append(name)
             parts.append("(function(){" + code + "})();")

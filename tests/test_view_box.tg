@@ -1,0 +1,96 @@
+"""VIEW_BOX trees: the CSS subset, native rectangles and clicks, Web markup."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY
+from daomaiui.view import view_box, view_icon, view_css, view_text, view_input, view_add, view_set_id, view_frame_native, view_render_web, view_native_rect, DuiViewNode, DuiEvent, DuiApp, DUI_VIEW_RESIZE
+from daomaiui.view_box_css import box_style, box_color
+from daomaiui.web.server import WebDocument, WEB_MODE_ENHANCED
+
+
+class BoxApp(DuiApp):
+    width: int
+    clicks: list[DuiEvent]
+
+    def __init__(self):
+        self.width = 0
+        self.clicks = []
+
+    def view(self) -> DuiViewNode:
+        root = view_box("background:#ffffff")
+        root.width = self.width
+        root.height = 200 if self.width > 0 else 0
+        card = view_set_id(view_box("left:10px;top:20px;width:100px;height:60px;background:linear-gradient(65deg,#b23f43,#e05a5a);border-radius:5px", "open", "p1"), "card")
+        view_add(card, view_set_id(view_css(view_text("Hi"), "left:0;top:4px;width:100px;height:20px;text-align:center"), "label"))
+        view_add(root, card)
+        view_add(root, view_set_id(view_css(view_icon("key-round"), "left:200px;top:10px;width:17px;height:17px;color:#e05a5a"), "key"))
+        secret = view_input("password", "pw")
+        secret.input_type = "password"
+        secret.css = "left:10px;top:100px;width:120px;height:30px"
+        view_add(root, view_set_id(secret, "password"))
+        return root
+
+    def update(self, event: DuiEvent) -> None:
+        if event.action == DUI_VIEW_RESIZE:
+            self.width = event.x
+        else:
+            self.clicks.append(event)
+
+
+def test_css() -> None:
+    assert box_color("#fff") == 0xFFFFFFFF
+    assert box_color("#11223380") == 0x80112233
+    style = box_style("left:10.4px;top:-3px;font-size:10.5px;border-bottom:1px solid #eedfdc;box-shadow:0 0 0 3px #888888;border-radius:0 0 4px 0")
+    assert style.left == 10 and style.top == -3 and style.font_size == 105
+    assert style.border[4] == 1 and style.radius == [0, 0, 4, 0]
+    assert len(style.shadows) == 5 and style.shadows[3] == 3
+
+
+def test_web() -> None:
+    app = BoxApp()
+    doc = WebDocument("t", WEB_MODE_ENHANCED)
+    view_render_web(app.view(), doc)
+    html = "".join(doc.body)
+    assert "data-dui-click=\"open\"" in html and "data-dui-value=\"p1\"" in html
+    assert "type=\"password\"" in html and "pw" not in html
+    assert "dui-box" in doc.enhancements
+
+
+def _frame(ui: Ui, inp: UiInput, app: BoxApp) -> None:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += 1000
+
+
+def test_native() -> None:
+    app = BoxApp()
+    ui = Ui()
+    inp = UiInput()
+    inp.screen_w = 400
+    inp.screen_h = 200
+    for i in range(3):
+        _frame(ui, inp, app)
+    assert app.width == 400, "the viewport was not reported"
+    assert ui.id_clashes == 0
+    assert view_native_rect("card") == [10, 20, 100, 60]
+    assert view_native_rect("label") == [10, 24, 100, 20]
+    inp.pointer_move(40, 50)
+    _frame(ui, inp, app)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    _frame(ui, inp, app)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    _frame(ui, inp, app)
+    _frame(ui, inp, app)
+    assert len(app.clicks) == 1, "one click: " + str(len(app.clicks))
+    event = app.clicks[0]
+    assert event.action == "open" and event.value == "p1" and event.x == 30 and event.y == 30
+
+
+def main() -> None:
+    test_css()
+    test_web()
+    test_native()
+    print("box tests passed")
+
+main()

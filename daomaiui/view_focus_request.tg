@@ -1,0 +1,24 @@
+# The field view.focus asked for (debug/view_mcp.tg), taken by the renderer
+# that draws it (view_box_native.tg).
+
+
+class _FocusRequest:
+    node_id: str
+
+    def __init__(self):
+        self.node_id = ""
+
+
+_FOCUS_REQUEST = _FocusRequest()
+
+
+def view_focus_request(node_id: str) -> None:
+    _FOCUS_REQUEST.node_id = node_id
+
+
+def view_focus_take(node_id: str) -> bool:
+    """True once, for the field that was asked for."""
+    if node_id == "" or _FOCUS_REQUEST.node_id != node_id:
+        return False
+    _FOCUS_REQUEST.node_id = ""
+    return True

@@ -3,7 +3,7 @@ examples/portable_app (and the WASM client of a serve_app gateway), replies
 compared; one screenshot per target. Also drives the Web page and the WASM
 canvas with real browser input. Run from the repository root:
 
-    daomai run --path . --path ..\\tigr_net --path ..\\tigr_json --path ..\\tigr_sha256 --path ..\\tigr_base64 --path ..\\tigr_process --path ..\\tigr_checksums tests\\test_view_three_targets.tg [OUTPUT_DIR]
+    daomai run --path . --path ..\\tigr_net --path ..\\tigr_json --path ..\\tigr_sha256 --path ..\\tigr_base64 --path ..\\tigr_process --path ..\\tigr_checksums --path ..\\tigr_image --path ..\\tigr_deflate --path ..\\tigr_bytesutil tests\\test_view_three_targets.tg [OUTPUT_DIR]
 
 Needs Windows, Edge, the sibling modules above and a desktop session (the
 native window opens briefly). Only processes started here are stopped."""
@@ -30,7 +30,7 @@ def CreateDirectoryW(path: list[u16], security: int) -> i32:
 
 
 TOKEN = "test-token-3t"
-MODULES = ["tigr_net", "tigr_json", "tigr_sha256", "tigr_base64"]
+MODULES = ["tigr_net", "tigr_json", "tigr_sha256", "tigr_base64", "tigr_image", "tigr_deflate", "tigr_checksums", "tigr_bytesutil"]
 EDGE = ["C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe", "C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe"]
 _BIG = 33554432
 

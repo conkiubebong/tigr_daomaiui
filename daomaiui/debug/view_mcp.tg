@@ -10,9 +10,10 @@ same code:
 condition does not hold yet, call again later with a larger `elapsed_ms`."""
 
 from tigr_json import parse_object, JsonObject
+from daomaiui.view_focus_request import view_focus_request
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm_region
 from daomaiui.debug.snapshot import dui_debug_json_str
-from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX, VIEW_ICON, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
 
 
 VIEW_MCP_SCHEMA = "daomai-view-mcp/1"
@@ -27,7 +28,7 @@ VIEW_MCP_MAX_WAIT_MS = 30000
 _SCAN_NODES = 5000
 _SCAN_DEPTH = 32
 
-VIEW_MCP_TOOLS = '{"tools":[{"name":"view.inspect","description":"Return the view tree: node ids, roles, labels, values, state, actions.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"max_nodes":{"type":"integer","minimum":1,"maximum":1000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.click","description":"Click a button, link, checkbox, image, video or dialog by node id. x and y are source pixels on image and video.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id"],"additionalProperties":false}},{"name":"view.type","description":"Replace the text of an input or textarea, or set a slider number. submit also submits the form of an input.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string","maxLength":4096},"submit":{"type":"boolean"}},"required":["id","text"],"additionalProperties":false}},{"name":"view.key","description":"Send one key (browser KeyboardEvent.key name). id may be omitted for Escape on the open dialog.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"key":{"type":"string","maxLength":32}},"required":["key"],"additionalProperties":false}},{"name":"view.pointer","description":"Pointer input on an image or video node, in source pixels.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"phase":{"type":"string","enum":["click","down","move","up"]},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id","phase","x","y"],"additionalProperties":false}},{"name":"view.select","description":"Choose an option of a select or tabs node, by text or by index.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"option":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}},{"name":"view.wait_for","description":"Wait until a node matches (or, with absent, no node matches).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"value":{"type":"string"},"checked":{"type":"boolean"},"absent":{"type":"boolean"},"timeout_ms":{"type":"integer","minimum":0,"maximum":30000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.screenshot","description":"PPM crop of the last rendered frame (native and WASM only; at most 307200 pixels).","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
+VIEW_MCP_TOOLS = '{"tools":[{"name":"view.inspect","description":"Return the view tree: node ids, roles, labels, values, state, actions.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"max_nodes":{"type":"integer","minimum":1,"maximum":1000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.click","description":"Click a button, link, checkbox, image, video or dialog by node id. x and y are source pixels on image and video.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id"],"additionalProperties":false}},{"name":"view.type","description":"Replace the text of an input or textarea, or set a slider number. submit also submits the form of an input.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string","maxLength":4096},"submit":{"type":"boolean"}},"required":["id","text"],"additionalProperties":false}},{"name":"view.key","description":"Send one key (browser KeyboardEvent.key name). id may be omitted for Escape on the open dialog.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"key":{"type":"string","maxLength":32}},"required":["key"],"additionalProperties":false}},{"name":"view.pointer","description":"Pointer input on an image or video node, in source pixels.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"phase":{"type":"string","enum":["click","down","move","up"]},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id","phase","x","y"],"additionalProperties":false}},{"name":"view.focus","description":"Give an input the keyboard focus (native and WASM box trees).","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}},{"name":"view.select","description":"Choose an option of a select or tabs node, by text or by index.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"option":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}},{"name":"view.wait_for","description":"Wait until a node matches (or, with absent, no node matches).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"value":{"type":"string"},"checked":{"type":"boolean"},"absent":{"type":"boolean"},"timeout_ms":{"type":"integer","minimum":0,"maximum":30000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.screenshot","description":"PPM crop of the last rendered frame (native and WASM only; at most 307200 pixels).","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
 
 
 def view_mcp_error(tool: str, target: str, code: str, message: str) -> str:
@@ -67,7 +68,7 @@ class _Entry:
 
 
 def _kind_name(kind: int) -> str:
-    names = ["node", "page", "group", "text", "link", "form", "input", "button", "checkbox", "textarea", "select", "tabs", "slider", "progress", "row", "column", "grid", "dialog", "image", "video"]
+    names = ["node", "page", "group", "text", "link", "form", "input", "button", "checkbox", "textarea", "select", "tabs", "slider", "progress", "row", "column", "grid", "dialog", "image", "video", "box", "icon"]
     if kind > 0 and kind < len(names):
         return names[kind]
     return "node"
@@ -137,6 +138,9 @@ def _actions(entry: _Entry) -> list[str]:
         if node.is_open and action != "":
             out.append("click")
             out.append("key")
+    elif kind == VIEW_BOX or kind == VIEW_ICON:
+        if node.on != "":
+            out.append("click")
     return out
 
 
@@ -184,8 +188,20 @@ def _state_json(node: DuiViewNode) -> str:
     return "{" + ",".join(parts) + "}"
 
 
+class DuiViewPage:
+    """Answers the tools from something other than the app's tree (a real
+    browser page: debug/view_mcp_browser.tg). Errors are raised as
+    ValueError("CODE|message")."""
+
+    def run(self, tool: str, args: JsonObject) -> str:
+        return ""
+
+
 class DuiViewInspector:
     """The MCP tools of one application instance."""
+
+    page: DuiViewPage
+    has_page: bool
 
     app: DuiApp
     target: str               # "native", "web", "remote" or "wasm"
@@ -200,6 +216,8 @@ class DuiViewInspector:
     def __init__(self, app: DuiApp, target: str):
         self.app = app
         self.target = target
+        self.page = DuiViewPage()
+        self.has_page = False
         self.max_reply = VIEW_MCP_MAX_REPLY
         self.changed = False
         self.frame = UiFramebuffer()
@@ -242,6 +260,9 @@ class DuiViewInspector:
 
     def _add(self, node: DuiViewNode, ident: str, parent: int, form: str, depth: int) -> None:
         at = len(self._entries)
+        # A field of a box tree names its Enter event itself (docs/box.md).
+        if node.kind == VIEW_INPUT and form == "" and node.href != "":
+            form = node.href
         self._entries.append(_Entry(node, self._claim(ident), parent, form))
         if parent >= 0:
             self._entries[parent].children.append(at)
@@ -403,7 +424,8 @@ class DuiViewInspector:
             flag = 0 if node.checked else 1
             self._emit(events, at, _action_of(node), _bool(flag == 1), flag, 0, PHASE_CLICK)
         else:
-            self._emit(events, at, node.on, "", 0, 0, PHASE_CLICK)
+            value = node.value if kind == VIEW_BOX else ""
+            self._emit(events, at, node.on, value, 0, 0, PHASE_CLICK)
         return self._dispatch(events, entry.id)
 
     def _type(self, args: JsonObject) -> str:
@@ -434,6 +456,18 @@ class DuiViewInspector:
             if submit:
                 self._emit(events, at, entry.form, text, 0, 0, PHASE_CLICK)
         return self._dispatch(events, entry.id)
+
+    def _focus(self, args: JsonObject) -> str:
+        if self.target != "native" and self.target != "wasm":
+            _fail("UNSUPPORTED", "the " + self.target + " target has no renderer to focus")
+        ident = args.text("id", "")
+        self._scan()
+        for entry in self._entries:
+            if entry.id == ident and entry.node.kind == VIEW_INPUT:
+                view_focus_request(entry.node.node_id)
+                return "{}"
+        _fail("NOT_FOUND", "no input has id " + ident[0:64])
+        return ""
 
     def _key(self, args: JsonObject) -> str:
         key = args.text("key", "")
@@ -581,6 +615,9 @@ class DuiViewInspector:
         if tool == "view.type":
             _allow(args, ["id", "text", "submit"])
             return self._type(args)
+        if tool == "view.focus":
+            _allow(args, ["id"])
+            return self._focus(args)
         if tool == "view.key":
             _allow(args, ["id", "key"])
             return self._key(args)
@@ -607,7 +644,10 @@ class DuiViewInspector:
         if args.error_code != 0:
             return view_mcp_error(tool, self.target, "BAD_REQUEST", "arguments must be one JSON object")
         try:
-            result = self._run(tool, args, elapsed_ms)
+            if self.has_page:
+                result = self.page.run(tool, args)
+            else:
+                result = self._run(tool, args, elapsed_ms)
         except ValueError as error:
             text = str(error)
             split = text.find("|")

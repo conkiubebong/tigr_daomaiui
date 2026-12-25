@@ -1,0 +1,200 @@
+# Web renderer of VIEW_BOX trees: one absolutely positioned element per node,
+# carrying the node's CSS (docs/box.md). view_web.tg routes here.
+
+from daomaiui.web.server import WebDocument
+from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url
+from daomaiui.kit.icons_lucide import dui_lucide_cp
+from daomaiui.view_model import DuiViewNode, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA
+
+
+class _BoxWeb:
+    icon_url: str
+    faces: list[str]         # extra @font-face rules
+    families: list[str]
+    stacks: list[str]
+
+    def __init__(self):
+        self.icon_url = "/lucide.ttf"
+        self.faces = []
+        self.families = ["display", "mono", "body"]
+        self.stacks = ["Bahnschrift,'DIN Alternate','Segoe UI',sans-serif", "Consolas,monospace", "Arial,Helvetica,sans-serif"]
+
+
+_BOX_WEB = _BoxWeb()
+
+
+def view_box_web_fonts(icon_url: str, faces: list[str]) -> None:
+    """Where the page loads the icon font (resources/lucide.ttf) from, and any
+    further @font-face rules."""
+    _BOX_WEB.icon_url = icon_url
+    _BOX_WEB.faces = faces
+
+
+def _box_web_base() -> str:
+    css = "@font-face{font-family:dui-icons;src:url(" + _BOX_WEB.icon_url + ")}"
+    for face in _BOX_WEB.faces:
+        css = css + face
+    css = css + ".dx{position:absolute;box-sizing:border-box;margin:0;padding:0}.dx::-webkit-scrollbar{width:8px;height:8px}.dx::-webkit-scrollbar-thumb{background:#e3cdc9;border-radius:4px}"
+    css = css + ".dxroot{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden;color:#333333;font:14px/normal Arial,Helvetica,sans-serif;white-space:pre;-webkit-tap-highlight-color:transparent}"
+    css = css + ".dxi{font-family:dui-icons;font-style:normal;text-align:center;pointer-events:none}"
+    css = css + "[data-dui-click]{cursor:pointer;user-select:none}.dxin::placeholder{color:#b09a9a}"
+    # A field has no frame of its own, whatever the page styles for inputs: the
+    # box around it draws the one focus ring (--focus-border, --focus-shadow).
+    css = css + "input.dx.dxin,input.dx.dxin:focus,input.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;font:inherit;color:inherit}"
+    css = css + "input.dx.dxin:-webkit-autofill,input.dx.dxin:-webkit-autofill:focus{-webkit-text-fill-color:#333333;-webkit-box-shadow:0 0 0 100px #ffffff inset;transition:background-color 100000s}"
+    css = css + "textarea.dx.dxin,textarea.dx.dxin:focus,textarea.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;width:auto;font:inherit;color:inherit;resize:none;white-space:pre-wrap;overflow:auto}"
+    css = css + ".dx[style*='--focus-border']:focus-within{border-color:var(--focus-border)!important}.dx[style*='--focus-shadow']:focus-within{box-shadow:var(--focus-shadow)!important}"
+    css = css + "canvas.dx[data-dui-pointer]{touch-action:none;cursor:pointer;outline:0}"
+    css = css + ".dxhb:hover{background:var(--hb)!important}.dxhc:hover{color:var(--hc)!important}.dxhs:hover{box-shadow:var(--hs)!important}.dxhr:hover{border-color:var(--hr)!important}"
+    return css
+
+
+def _box_web_css(css: str) -> str:
+    """The node's declarations as browser CSS; refuses anything that could load
+    a resource or leave the attribute."""
+    if css.find("url(") >= 0 or css.find("<") >= 0:
+        return ""
+    css = css.replace("overflow:auto", "overflow:hidden auto")
+    i = 0
+    while i < len(_BOX_WEB.families):
+        css = css.replace("font-family:" + _BOX_WEB.families[i], "font-family:" + _BOX_WEB.stacks[i])
+        i += 1
+    return css
+
+
+def _box_web_hover(css: str) -> tuple[str, str]:
+    """(classes, custom properties) of the hover declarations."""
+    classes = ""
+    props = ""
+    for item in _box_web_css(css).split(";"):
+        cut = item.find(":")
+        if cut <= 0:
+            continue
+        key = item[0:cut].strip()
+        short = ""
+        if key == "background":
+            short = "hb"
+        elif key == "color":
+            short = "hc"
+        elif key == "box-shadow":
+            short = "hs"
+        elif key == "border-color":
+            short = "hr"
+        if short != "":
+            classes = classes + " dx" + short
+            props = props + ";--" + short + ":" + item[cut + 1:len(item)]
+    return (classes, props)
+
+
+def _box_web_pointer(doc: WebDocument, node: DuiViewNode) -> str:
+    if node.on == "":
+        return ""
+    doc.enhance("dui-pointer")
+    return (" data-dui-pointer=\"" + web_escape_attr(node.on) + "\" data-dui-value=\"" + web_escape_attr(node.src)
+        + "\" data-dui-node=\"" + web_escape_attr(node.node_id) + "\" tabindex=\"0\" draggable=\"false\"")
+
+
+def _box_web_kind(node: DuiViewNode) -> str:
+    """data-k / data-n: what the view MCP reads back from the page."""
+    names = ["box", "text", "icon", "image", "video", "input", "textarea"]
+    kinds = [VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA]
+    out = ""
+    for i in range(len(kinds)):
+        if kinds[i] == node.kind:
+            out = " data-k=\"" + names[i] + "\""
+    if node.name != "":
+        out = out + " data-n=\"" + web_escape_attr(node.name) + "\""
+    return out
+
+
+def _box_web_textarea(node: DuiViewNode, doc: WebDocument, css: str, classes: str, attrs: str) -> None:
+    doc.enhance("dui-change")
+    body = web_escape_text(node.value)
+    # The parser drops one leading line break of a textarea.
+    if node.value.startswith("\n"):
+        body = "\n" + body
+    auto = " autofocus" if css.find("--autofocus:1") >= 0 else ""
+    action = node.on if node.on != "" else node.name
+    head = "<textarea class=\"" + classes + " dxin\"" + attrs + " name=\"" + web_escape_attr(node.name) + "\" placeholder=\"" + web_escape_attr(node.label)
+    head = head + "\" data-dui-change=\"" + web_escape_attr(action) + "\" data-dui-node=\"" + web_escape_attr(node.node_id) + "\""
+    doc.body.append(head + auto + " style=\"" + web_escape_attr(css) + "\">" + body + "</textarea>")
+
+def _box_web_node(node: DuiViewNode, doc: WebDocument, root: bool) -> None:
+    css = _box_web_css(node.css)
+    classes = "dx"
+    attrs = _box_web_kind(node)
+    if node.node_id != "":
+        attrs = attrs + " id=\"" + web_escape_attr(node.node_id) + "\""
+    if node.role != "":
+        attrs = attrs + " role=\"" + web_escape_attr(node.role) + "\""
+    if node.tip != "":
+        attrs = attrs + " title=\"" + web_escape_attr(node.tip) + "\""
+    if root:
+        classes = "dx dxroot"
+        attrs = attrs + " data-dui-vw=\"" + str(node.width) + "\" data-dui-vh=\"" + str(node.height) + "\""
+        doc.enhance("dui-box")
+    else:
+        padded = ";" + css
+        if padded.find(";width:") < 0:
+            css = css + ";right:0"
+        if padded.find(";height:") < 0:
+            css = css + ";bottom:0"
+    if node.hover_css != "":
+        hover = _box_web_hover(node.hover_css)
+        classes = classes + hover[0]
+        css = css + hover[1]
+    if node.kind == VIEW_BOX:
+        if node.on != "":
+            doc.enhance("dui-click")
+            attrs = (attrs + " data-dui-click=\"" + web_escape_attr(node.on) + "\" data-dui-xy data-dui-value=\""
+                + web_escape_attr(node.value) + "\" data-dui-node=\"" + web_escape_attr(node.node_id) + "\"")
+        elif (";" + css).find(";cursor:default") >= 0:
+            attrs = attrs + " data-dui-stop"
+        doc.body.append("<div class=\"" + classes + "\"" + attrs + " style=\"" + web_escape_attr(css) + "\">")
+        for child in node.children:
+            _box_web_node(child, doc, False)
+        doc.body.append("</div>")
+        return
+    if node.kind == VIEW_TEXTAREA:
+        _box_web_textarea(node, doc, css, classes, attrs)
+        return
+    if node.kind == VIEW_TEXT:
+        doc.body.append("<div class=\"" + classes + "\"" + attrs + " style=\"" + web_escape_attr(css) + "\">" + web_escape_text(node.label) + "</div>")
+    elif node.kind == VIEW_ICON:
+        size = ""
+        for item in css.split(";"):
+            if item.startswith("width:"):
+                size = ";font-size:" + item[6:len(item)]
+            elif item.startswith("height:"):
+                size = size + ";line-height:" + item[7:len(item)]
+        code = dui_lucide_cp(node.name)
+        mark = "&#" + str(code) + ";" if code > 0 else ""
+        doc.body.append("<i class=\"" + classes + " dxi\"" + attrs + " aria-hidden=\"true\" style=\"" + web_escape_attr(css + size) + "\">" + mark + "</i>")
+    elif node.kind == VIEW_IMAGE:
+        doc.body.append("<img class=\"" + classes + "\"" + attrs + " src=\"" + web_escape_attr(web_safe_url(node.src))
+            + "\" alt=\"" + web_escape_attr(node.label) + "\"" + _box_web_pointer(doc, node) + " style=\"" + web_escape_attr(css) + "\">")
+    elif node.kind == VIEW_VIDEO:
+        doc.enhance("dui-video")
+        stream = web_escape_attr(node.src)
+        doc.body.append("<canvas class=\"" + classes + "\"" + attrs + " data-dui-video=\"" + stream + "\" data-dui-key=\"video:" + stream
+            + "\" width=\"" + str(max(1, node.width)) + "\" height=\"" + str(max(1, node.height)) + "\"" + _box_web_pointer(doc, node)
+            + " style=\"" + web_escape_attr(css) + "\"></canvas>")
+    elif node.kind == VIEW_INPUT:
+        doc.enhance("dui-change")
+        kind = node.input_type if node.input_type != "" else "text"
+        # A password is never echoed back into the page.
+        value = "" if kind == "password" else " value=\"" + web_escape_attr(node.value) + "\""
+        enter = ""
+        if node.href != "":
+            doc.enhance("dui-box")
+            enter = " data-dui-enter=\"" + web_escape_attr(node.href) + "\""
+        doc.body.append("<input class=\"" + classes + " dxin\"" + attrs + " type=\"" + web_escape_attr(kind) + "\" name=\"" + web_escape_attr(node.name)
+            + "\"" + value + " placeholder=\"" + web_escape_attr(node.label) + "\" data-dui-change=\"" + web_escape_attr(node.on if node.on != "" else node.name)
+            + "\" data-dui-node=\"" + web_escape_attr(node.node_id) + "\"" + enter + (" autofocus" if css.find("--autofocus:1") >= 0 else "") + " style=\"" + web_escape_attr(css) + "\">")
+
+
+def view_box_render_web(root: DuiViewNode, doc: WebDocument) -> None:
+    base = _box_web_base()
+    if base not in doc.css_rules:
+        doc.css_rules.append(base)
+    _box_web_node(root, doc, True)

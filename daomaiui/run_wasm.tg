@@ -14,6 +14,8 @@ from daomaiui.text.font_registry_faces import dui_fonts_load_bytes
 from daomaiui.theme.viewphone import dui_viewphone_light
 from daomaiui.view_model import DuiApp
 from daomaiui.view_native import view_frame_native, view_native_images, view_native_set_frame
+from daomaiui.view_box_native import view_box_set_font
+from daomaiui.kit.icon_font import dui_icon_font_load_bytes
 from daomaiui.view_hook import DuiViewHost
 
 
@@ -129,6 +131,24 @@ def dui_wasm_font(regular_ptr: i32, regular_len: i32, bold_ptr: i32, bold_len: i
         bold = regular
     _DUI_WASM.ui.style.set_fonts_px(regular, bold, 14)
     return i32(1)
+
+
+@callback("C")
+def dui_wasm_face(kind: i32, ptr: i32, length: i32) -> i32:
+    """A further face for box trees: 0 the icon font, 1 the display family,
+    2 the mono family. Call after dui_wasm_font."""
+    data: list[int] = []
+    at = int(ptr)
+    i = 0
+    while i < int(length):
+        data.append(mem.read_u8(at + i))
+        i += 1
+    if int(kind) == 0:
+        return i32(dui_icon_font_load_bytes(data))
+    face = dui_fonts_load_bytes(data)
+    if face > 0:
+        view_box_set_font("display" if int(kind) == 1 else "mono", face, face)
+    return i32(face)
 
 
 @callback("C")
@@ -251,5 +271,5 @@ def _dui_wasm_keep() -> None:
         callback_address(dui_wasm_leave), callback_address(dui_wasm_wheel),
         callback_address(dui_wasm_key), callback_address(dui_wasm_text),
         callback_address(dui_wasm_focus), callback_address(dui_wasm_video_frame),
-        callback_address(dui_wasm_frame), callback_address(dui_wasm_composing)]
-    assert len(keep) == 12
+        callback_address(dui_wasm_frame), callback_address(dui_wasm_composing), callback_address(dui_wasm_face)]
+    assert len(keep) == 13

@@ -2,6 +2,7 @@
 // pixels the module rasterized and forwards input; no application logic.
 //
 //   duiWasm.start({ canvas, wasm: "app.wasm", font: "font.ttf", bold: "font-bold.ttf" })
+//   faces: [iconUrl, displayUrl, monoUrl] loads the further fonts of box trees.
 //     .then(function (app) { app.setFrame(streamId, width, height, rgbaBytes); });
 //
 // remote: {url, token}  for a run_wasm_remote module: the serve_app gateway.
@@ -338,7 +339,7 @@
       fetchBytes(options.wasm, false),
       options.font ? fetchBytes(options.font, true) : new Uint8Array(0),
       options.bold ? fetchBytes(options.bold, true) : new Uint8Array(0),
-    ]).then(function (files) {
+    ].concat((options.faces || []).map(function (u) { return u ? fetchBytes(u, true) : new Uint8Array(0); }))).then(function (files) {
       return WebAssembly.instantiate(files[0], { tigr: imports }).then(function (r) {
         exports = r.instance.exports;
         memory = exports.memory;
@@ -352,6 +353,9 @@
           // The same face for the composition preview.
           new FontFace("dui-font", regular).load().then(function (f) { document.fonts.add(f); }, function () {});
         }
+        files.slice(3).forEach(function (face, kind) {
+          if (face.length && exports.dui_wasm_face) withBlocks([face], function (p) { return exports.dui_wasm_face(kind, p[0], face.length); });
+        });
         resize();
         wire();
         field.focus({ preventScroll: true });

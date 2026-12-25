@@ -25,6 +25,7 @@ class DinLineOpts:
     mask_blank: str          # blank character of the mask when it has no ";c" (default "_")
     select_all_on_focus: bool    # a click that focuses the field selects everything (Tab always does)
     centered: bool           # center the visible text when its advance fits
+    frameless: bool          # no field fill or border: the caller frames the field
     show_message: bool       # a line under the field while the text is not acceptable
     message: str             # that line ("" = generated from the validator)
     width_pt: int            # field width (0 = style.edit_w_pt or set_next_width)
@@ -61,6 +62,7 @@ class DinLineOpts:
         self.mask_blank = ""
         self.select_all_on_focus = False
         self.centered = False
+        self.frameless = False
         self.show_message = True
         self.message = ""
         self.width_pt = 0

@@ -3,9 +3,9 @@
 # Every function raises ValueError on input outside the limits below.
 
 from daomaiui.web.server import WebStyle
-from daomaiui.view_model import DuiViewNode, DuiEvent, VIEW_PAGE, VIEW_VIDEO
+from daomaiui.view_model import DuiViewNode, DuiEvent, VIEW_PAGE, VIEW_ICON
 
-VIEW_CODEC_VERSION = 1
+VIEW_CODEC_VERSION = 2
 VIEW_MAX_BYTES = 1048576       # one encoded tree
 VIEW_MAX_EVENT_BYTES = 65536   # one encoded event
 VIEW_MAX_NODES = 5000
@@ -226,7 +226,7 @@ def _write_node(w: ViewWriter, node: DuiViewNode, depth: int) -> None:
     w.nodes += 1
     if w.nodes > VIEW_MAX_NODES:
         raise ValueError("view codec: too many nodes")
-    if node.kind < VIEW_PAGE or node.kind > VIEW_VIDEO:
+    if node.kind < VIEW_PAGE or node.kind > VIEW_ICON:
         raise ValueError("view codec: unknown node kind")
     w.byte(node.kind)
     flags = 0
@@ -264,6 +264,10 @@ def _write_node(w: ViewWriter, node: DuiViewNode, depth: int) -> None:
     w.text(node.src)
     w.sint(node.width)
     w.sint(node.height)
+    w.text(node.css)
+    w.text(node.hover_css)
+    w.text(node.input_type)
+    w.text(node.tip)
     w.uint(len(node.children))
     for child in node.children:
         _write_node(w, child, depth + 1)
@@ -276,7 +280,7 @@ def _read_node(r: ViewReader, depth: int) -> DuiViewNode:
     if r.nodes > VIEW_MAX_NODES:
         raise ValueError("view codec: too many nodes")
     kind = r.byte()
-    if kind < VIEW_PAGE or kind > VIEW_VIDEO:
+    if kind < VIEW_PAGE or kind > VIEW_ICON:
         raise ValueError("view codec: unknown node kind")
     node = DuiViewNode(kind)
     flags = r.byte()
@@ -315,6 +319,10 @@ def _read_node(r: ViewReader, depth: int) -> DuiViewNode:
     node.src = r.text()
     node.width = r.sint()
     node.height = r.sint()
+    node.css = r.text()
+    node.hover_css = r.text()
+    node.input_type = r.text()
+    node.tip = r.text()
     children = r.uint()
     if children > VIEW_MAX_NODES - r.nodes or children > r.left():
         raise ValueError("view codec: too many nodes")

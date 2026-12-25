@@ -157,7 +157,8 @@ _DUI_LUCIDE_NAMES: list[str] = [
     "text-cursor-input", "trash-2", "triangle", "triangle-alert", "undo-2",
     "unlink", "wrench", "upload", "usb", "user-round", "video", "volume-1",
     "volume-2", "volume-x", "wifi", "flashlight", "flashlight-off", "wifi-off",
-    "x", "zoom-in"]
+    "x", "zoom-in",
+    "users", "chevron-left", "code-xml", "message-circle", "clipboard", "workflow", "image", "files", "list-checks", "sliders-horizontal", "menu", "maximize", "briefcase", "mouse-pointer-2", "hourglass", "ban", "user-plus", "calendar-plus"]
 
 _DUI_LUCIDE_CPS: list[int] = [
     0xE297, 0xE03A, 0xE42B, 0xE046, 0xE04B, 0xE04C, 0xE04D, 0xE45E, 0xE04E,
@@ -173,7 +174,8 @@ _DUI_LUCIDE_CPS: list[int] = [
     0xE156, 0xE1FF, 0xE158, 0xE245, 0xE167, 0xE16B, 0xE17C, 0xE183, 0xE185,
     0xE265, 0xE18E, 0xE192, 0xE193, 0xE2A1, 0xE19C, 0xE1B1, 0xE19E, 0xE35A,
     0xE46D, 0xE1A5, 0xE1AA, 0xE1AB, 0xE1AC, 0xE1AE, 0xE0D8, 0xE0D9, 0xE1AF,
-    0xE1B2, 0xE1B6]
+    0xE1B2, 0xE1B6,
+    0xE1A4, 0xE072, 0xE206, 0xE11A, 0xE089, 0xE42A, 0xE0F9, 0xE0D3, 0xE1D0, 0xE29A, 0xE119, 0xE116, 0xE066, 0xE1C3, 0xE296, 0xE055, 0xE1A2, 0xE2BC]
 
 
 def dui_lucide_cp(name: str) -> int:

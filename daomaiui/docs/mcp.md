@@ -20,6 +20,8 @@ unchanged API for immediate-mode widgets and browser DOM.
 | `view_mcp_bounds` | node rectangles for native and WASM |
 | `view_mcp_client` | `DuiViewMcpClient` for tests |
 | `mcp/view_main` | the MCP stdio server |
+| `view_mcp_browser`, `view_cdp` | the same tools answered by a real page in Edge (Windows) |
+| `mcp/browser_main` | that as a program |
 
 ```
 daomai build daomaiui/debug/mcp/view_main.tg --release -o daomaiui-view-mcp.exe
@@ -87,7 +89,7 @@ not `message`.
 | `NOT_ACTIONABLE` | the node does not take this action, or an open dialog blocks it |
 | `INVALID_VALUE` | point, number, option, key or crop out of range |
 | `TOO_LARGE` | request, text or reply over a limit |
-| `UNSUPPORTED` | this target cannot do it (screenshot on `web`, `remote`) |
+| `UNSUPPORTED` | this target cannot do it (screenshot and focus on the in-process `web` and on `remote`) |
 | `UNAVAILABLE` | no app, page or rendered frame |
 | `TIMEOUT` | `view.wait_for` gave up |
 | `APP_ERROR` | `view()` or `update()` raised |
@@ -107,7 +109,7 @@ not `message`.
   **set `node_id` on everything a test touches**.
 * **role**: `view_set_role`, else `page group text link form textbox button
   checkbox textbox combobox tablist slider progressbar row column grid dialog
-  img video` by kind.
+  img video box icon` by kind.
 * **value**: text of inputs, `true`/`false` of a checkbox, the chosen option of
   select and tabs, the number of slider and progress.
 * **state**: `checked`; `required`; `selected`, `options`; `min`, `max`;
@@ -178,3 +180,44 @@ assert reply.field("status", "label") == "Saved"
 
 Without sockets call `DuiViewInspector(app, "native").call(tool, arguments)` and
 wrap it in `DuiViewMcpReply`. See `tests/test_view_mcp.tg`.
+
+Box trees (docs/box.md) report kinds `box` and `icon`; a box or icon with `on` takes
+`view.click`, and `bounds` are the exact rectangles the application set.
+
+`view.focus` `{"id"}` gives an input of a box tree the keyboard focus on native
+and WASM (`UNSUPPORTED` on the in-process `web` and `remote` endpoints: there is
+no renderer in the process). A box input with an Enter event (`href`) accepts
+`view.type` with `submit`.
+
+## Web in a real browser
+
+`view_mcp_browser` answers the tools from the page a browser really shows, over
+the DevTools Protocol. Windows with Edge; pages of box trees only.
+
+```
+daomai build daomaiui/debug/mcp/browser_main.tg --release -o daomaiui-view-browser.exe
+daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure]
+```
+
+Build with `--path` to `tigr_net`, `tigr_json`, `tigr_image`, `tigr_sha256` and
+`tigr_base64`. It starts Edge headless on `URL` (default 1440x900; below 700
+wide also touch) and serves the endpoint of "Wire form": use
+`daomaiui-view-mcp PORT TOKEN`, `DuiViewMcpClient` or plain `POST /mcp`. It is
+off unless started, listens on `127.0.0.1` only and needs the token. Run one
+process per viewport, each with its own `PORT`, `--cdp` port and `--profile`.
+`--insecure` accepts a self-signed certificate; use it for your own test server.
+
+Differences from the in-process targets:
+
+* `target` is `web`; `view.inspect` allows 1000 nodes by default, `bounds` are
+  CSS pixels of the viewport on every node, and each node has the computed
+  `style`: `color`, `background`, `borderColor`, `borderWidth`, `borderRadius`,
+  `boxShadow`, `fontSize`, `fontWeight`.
+* `view.click`, `view.type`, `view.key`, `view.pointer` and `view.focus` are
+  real input to the page `view.screenshot` captures. `events` are derived from
+  the element acted on, not reported by the app. `view.select` is
+  `NOT_ACTIONABLE`. `view.wait_for` ignores `checked`.
+* The session is the browser's own: signing in there signs in this page only.
+
+Put it in your own process with `DuiViewInspector.page = DuiViewBrowser(cdp)`,
+`has_page = True`.

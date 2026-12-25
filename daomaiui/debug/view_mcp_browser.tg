@@ -1,0 +1,224 @@
+"""The view MCP tools answered by a real browser page over the DevTools
+Protocol (docs/mcp.md, "Web in a real browser"). Windows, Edge headless; box
+trees only (docs/box.md). Needs `tigr_net`, `tigr_json` and `tigr_image`.
+
+Same tool names, envelope and result shapes as the native and WASM targets:
+view.inspect adds computed `style`, and `bounds` are CSS pixels; click, type,
+key, pointer and focus are real input to the page that view.screenshot
+captures. Events listed in replies are derived from the element acted on.
+"""
+from tigr_net import now_ms
+from tigr_json import parse_object, JsonObject
+from image import decode_png
+from pem import base64_decode
+from daomaiui.debug.snapshot import dui_debug_json_str
+from daomaiui.debug.view_cdp import Cdp
+from daomaiui.debug.view_mcp import DuiViewPage
+from daomaiui.render.images_png import dui_png_pixels
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.render.raster_ppm import dui_fb_to_ppm_region
+
+# Walks the box tree of the page with the id scheme of view_mcp's scan.
+_TREE_JS: str = """
+function duiTree(){
+ var used={},list=[];
+ function claim(w){var i=w,n=2;while(used[i])i=w+'~'+(n++);used[i]=1;return i}
+ function walk(e,id){
+  var k=e.getAttribute('data-k'),s=getComputedStyle(e),r=e.getBoundingClientRect(),
+   on=e.getAttribute('data-dui-click')||'',ptr=e.getAttribute('data-dui-pointer')||'',
+   change=e.getAttribute('data-dui-change')||'',enter=e.getAttribute('data-dui-enter')||'',
+   name=e.getAttribute('data-n')||'',label='',value='',state={},actions=[];
+  var role=e.getAttribute('role')||{input:'textbox',textarea:'textbox',image:'img'}[k]||k;
+  if(k==='text')label=e.textContent;
+  if(k==='image'){label=e.getAttribute('alt')||'';state={src:e.getAttribute('src'),width:e.naturalWidth,height:e.naturalHeight}}
+  if(k==='video')state={src:e.getAttribute('data-dui-video'),width:e.width,height:e.height};
+  if(k==='box'){value=e.getAttribute('data-dui-value')||'';if(on)actions=['click']}
+  if(k==='input'||k==='textarea'){label=e.placeholder;value=e.type==='password'?'':e.value;state={required:e.required};
+   actions=enter?['type','key']:['type']}
+  if((k==='image'||k==='video')&&ptr)actions=['click','key','pointer'];
+  var n={id:claim(id),kind:k,role:role,label:label,name:name,value:value,state:state,actions:actions,
+   bounds:{x:Math.round(r.x),y:Math.round(r.y),w:Math.round(r.width),h:Math.round(r.height)},
+   style:{color:s.color,background:s.backgroundColor,borderColor:s.borderTopColor,borderWidth:s.borderTopWidth,
+    borderRadius:s.borderTopLeftRadius,boxShadow:s.boxShadow,fontSize:s.fontSize,fontWeight:s.fontWeight},children:[]};
+  list.push({node:n,element:e,action:on||ptr||change,enter:enter});
+  var seen={};
+  for(var c=e.firstElementChild;c;c=c.nextElementSibling){
+   if(!c.getAttribute('data-k'))continue;
+   var key=c.id;
+   if(!key){var seg=c.getAttribute('data-n')||c.getAttribute('data-k'),t=seen[seg]||0;seen[seg]=t+1;key=n.id+'/'+seg+(t?'.'+t:'')}
+   n.children.push(walk(c,key))}
+  return n}
+ var root=document.querySelector('.dxroot');
+ if(!root)return null;
+ return {root:walk(root,root.id||'box'),list:list}}
+function duiFind(id){var t=duiTree();if(!t)return null;for(var i=0;i<t.list.length;i++)if(t.list[i].node.id===id)return t.list[i];return null}
+"""
+
+
+class DuiViewBrowser(DuiViewPage):
+    """The page `cdp` is attached to; navigate it before the first tool."""
+    cdp: Cdp
+
+    def __init__(self, cdp: Cdp) -> None:
+        self.cdp = cdp
+
+    def _eval(self, expression: str) -> str:
+        return self.cdp.evaluate("(function(){" + _TREE_JS + expression + "})()")
+
+    def _inspect(self, args: JsonObject) -> str:
+        limit: int = args.integer("max_nodes", 1000)
+        wanted: str = args.text("id", "")
+        text: str = self._eval("var t=duiTree();if(!t)return 'NOPAGE';var start=t.root;var id=" + dui_debug_json_str(wanted)
+            + ";if(id){var f=duiFind(id);if(!f)return 'MISSING';start=f.node}var left=" + str(limit)
+            + ",cut=false;function copy(n){left--;var o={};for(var k in n)o[k]=n[k];o.children=[];for(var i=0;i<n.children.length;i++){if(left<=0){cut=true;break}o.children.push(copy(n.children[i]))}return o}"
+            + "var tree=copy(start);return JSON.stringify({root:tree,truncated:cut})")
+        if text == "MISSING": raise ValueError("NOT_FOUND|no node has id " + wanted)
+        if text == "NOPAGE" or text == "": raise ValueError("UNAVAILABLE|the page shows no box tree")
+        return text
+
+    def _element(self, ident: str, action: str) -> str:
+        """"x,y,w,h,event,enter,naturalWidth,naturalHeight,value" of a node that
+        takes `action`."""
+        text: str = self._eval("var f=duiFind(" + dui_debug_json_str(ident) + ");if(!f)return 'MISSING';if(f.node.actions.indexOf('" + action + "')<0)return 'NOACTION';"
+            + "f.element.scrollIntoView({block:'nearest',inline:'nearest'});var r=f.element.getBoundingClientRect(),e=f.element;"
+            + "return [r.x,r.y,r.width,r.height].map(Math.round).join('\\n')+'\\n'+f.action+'\\n'+f.enter+'\\n'+(e.naturalWidth||e.width||0)+'\\n'+(e.naturalHeight||e.height||0)+'\\n'+(f.node.value||'')")
+        if text == "MISSING": raise ValueError("NOT_FOUND|no node has id " + ident)
+        if text == "NOACTION": raise ValueError("NOT_ACTIONABLE|node " + ident + " does not take " + action)
+        return text
+
+    def _events(self, ident: str, action: str, value: str, x: int, y: int, phase: str) -> str:
+        return "{\"events\":[{\"node\":" + dui_debug_json_str(ident) + ",\"action\":" + dui_debug_json_str(action) + ",\"value\":" + dui_debug_json_str(value) + ",\"x\":" + str(x) + ",\"y\":" + str(y) + ",\"phase\":\"" + phase + "\"}]}"
+
+    def _mouse(self, kind: str, x: int, y: int) -> None:
+        extra: str = "" if kind == "mouseMoved" else ",\"button\":\"left\",\"clickCount\":1"
+        self.cdp.send("Input.dispatchMouseEvent", "{\"type\":\"" + kind + "\",\"x\":" + str(x) + ",\"y\":" + str(y) + extra + "}")
+
+    def _key_press(self, name: str) -> None:
+        codes: list[str] = ["Enter", "Escape", "Backspace", "Delete", "Tab", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End", "PageUp", "PageDown"]
+        numbers: list[int] = [13, 27, 8, 46, 9, 37, 38, 39, 40, 36, 35, 33, 34]
+        extra: str = ""
+        for i in range(len(codes)):
+            if codes[i] == name: extra = ",\"windowsVirtualKeyCode\":" + str(numbers[i])
+        if name == "Enter": extra += ",\"text\":\"\\r\""
+        elif len(name) == 1: extra += ",\"text\":" + dui_debug_json_str(name)
+        self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"keyDown\",\"key\":" + dui_debug_json_str(name) + extra + "}")
+        self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",\"key\":" + dui_debug_json_str(name) + "}")
+
+    def _click(self, args: JsonObject) -> str:
+        ident: str = args.text("id", "")
+        parts: list[str] = self._element(ident, "click").split("\n")
+        w: int = int(parts[2])
+        h: int = int(parts[3])
+        x: int = args.integer("x", -1)
+        y: int = args.integer("y", -1)
+        at_x: int = int(parts[0]) + w // 2
+        at_y: int = int(parts[1]) + h // 2
+        if x >= 0 and int(parts[6]) > 0: at_x = int(parts[0]) + x * w // int(parts[6])
+        if y >= 0 and int(parts[7]) > 0: at_y = int(parts[1]) + y * h // int(parts[7])
+        self._mouse("mouseMoved", at_x, at_y)
+        self._mouse("mousePressed", at_x, at_y)
+        self._mouse("mouseReleased", at_x, at_y)
+        self.cdp.wait(500)
+        return self._events(ident, parts[4], parts[8], max(0, x), max(0, y), "click")
+
+    def _pointer(self, args: JsonObject) -> str:
+        ident: str = args.text("id", "")
+        phase: str = args.text("phase", "")
+        if phase != "click" and phase != "down" and phase != "move" and phase != "up":
+            raise ValueError("BAD_REQUEST|phase must be click, down, move or up")
+        parts: list[str] = self._element(ident, "pointer").split("\n")
+        x: int = args.integer("x", 0)
+        y: int = args.integer("y", 0)
+        at_x: int = int(parts[0]) + (x * int(parts[2]) // max(1, int(parts[6])))
+        at_y: int = int(parts[1]) + (y * int(parts[3]) // max(1, int(parts[7])))
+        if phase == "down" or phase == "click": self._mouse("mousePressed", at_x, at_y)
+        if phase == "move": self.cdp.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"button\":\"left\",\"buttons\":1,\"x\":" + str(at_x) + ",\"y\":" + str(at_y) + "}")
+        if phase == "up" or phase == "click": self._mouse("mouseReleased", at_x, at_y)
+        self.cdp.wait(300)
+        return self._events(ident, parts[4], "", x, y, phase)
+
+    def _type(self, args: JsonObject) -> str:
+        ident: str = args.text("id", "")
+        if not args.has("text"): raise ValueError("BAD_REQUEST|text is required")
+        text: str = args.text("text", "")
+        parts: list[str] = self._element(ident, "type").split("\n")
+        submit: bool = args.boolean("submit", False)
+        if submit and parts[5] == "": raise ValueError("NOT_ACTIONABLE|only an input with an Enter event can submit")
+        self._eval("var e=duiFind(" + dui_debug_json_str(ident) + ").element;e.focus();e.select();return ''")
+        if text == "": self._key_press("Delete")
+        else: self.cdp.send("Input.insertText", "{\"text\":" + dui_debug_json_str(text) + "}")
+        self.cdp.wait(300)
+        if submit: self._key_press("Enter")
+        self.cdp.wait(300)
+        return self._events(ident, parts[4], text, 0, 0, "click")
+
+    def _focus(self, args: JsonObject) -> str:
+        ident: str = args.text("id", "")
+        done: str = self._eval("var f=duiFind(" + dui_debug_json_str(ident) + ");if(!f||(f.node.kind!=='input'&&f.node.kind!=='textarea'))return 'MISSING';f.element.focus();return 'OK'")
+        if done != "OK": raise ValueError("NOT_FOUND|no input has id " + ident)
+        self.cdp.wait(300)
+        return "{}"
+
+    def _key(self, args: JsonObject) -> str:
+        key: str = args.text("key", "")
+        if key == "": raise ValueError("INVALID_VALUE|unknown key name")
+        ident: str = args.text("id", "")
+        action: str = ""
+        if ident != "":
+            action = self._element(ident, "key").split("\n")[4]
+            self._eval("duiFind(" + dui_debug_json_str(ident) + ").element.focus();return ''")
+        self._key_press(key)
+        self.cdp.wait(300)
+        return self._events(ident, action, key, 0, 0, "key")
+
+    def _wait_for(self, args: JsonObject) -> str:
+        if not args.has("id") and not args.has("label") and not args.has("value"):
+            raise ValueError("BAD_REQUEST|give id, label or value")
+        timeout: int = args.integer("timeout_ms", 2000)
+        if timeout < 0 or timeout > 30000: raise ValueError("BAD_REQUEST|timeout_ms must be 0 to 30000")
+        absent: bool = args.boolean("absent", False)
+        test: str = "true"
+        if args.has("id"): test += "&&n.id===" + dui_debug_json_str(args.text("id", ""))
+        if args.has("label"): test += "&&n.label.indexOf(" + dui_debug_json_str(args.text("label", "")) + ")>=0"
+        if args.has("value"): test += "&&n.value===" + dui_debug_json_str(args.text("value", ""))
+        deadline: int = now_ms() + timeout
+        while True:
+            found: str = self._eval("var t=duiTree();if(!t)return '';for(var i=0;i<t.list.length;i++){var n=t.list[i].node;if(" + test + "){var o={};for(var k in n)if(k!=='children')o[k]=n[k];return JSON.stringify(o)}}return 'NONE'")
+            if found != "" and (found == "NONE") == absent:
+                return "{\"node\":" + ("null" if found == "NONE" else found) + "}"
+            if now_ms() >= deadline: raise ValueError("TIMEOUT|condition not met in " + str(timeout) + " ms")
+            self.cdp.wait(100)
+        return ""
+
+    def _screenshot(self, args: JsonObject) -> str:
+        size: list[str] = self.cdp.evaluate("innerWidth+' '+innerHeight").split(" ")
+        width: int = int(size[0])
+        height: int = int(size[1])
+        x: int = args.integer("x", 0)
+        y: int = args.integer("y", 0)
+        w: int = args.integer("w", min(640, width - x))
+        h: int = args.integer("h", min(480, height - y))
+        if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > height or w * h > 307200:
+            raise ValueError("INVALID_VALUE|crop outside the page or over 307200 pixels")
+        reply: str = self.cdp.send("Page.captureScreenshot", "{\"format\":\"png\",\"clip\":{\"x\":" + str(x) + ",\"y\":" + str(y) + ",\"width\":" + str(w) + ",\"height\":" + str(h) + ",\"scale\":1}}")
+        start: int = reply.find("\"data\":\"")
+        if start < 0: raise ValueError("UNAVAILABLE|the browser gave no screenshot")
+        frame = UiFramebuffer()
+        frame.pix = dui_png_pixels(decode_png(base64_decode(reply[start + 8:reply.find("\"", start + 8)])))
+        frame.w = w
+        frame.h = h
+        if len(frame.pix) != w * h: raise ValueError("UNAVAILABLE|unexpected screenshot size")
+        ppm: str = dui_fb_to_ppm_region(frame, 0, 0, w, h)
+        return "{\"format\":\"ppm-p3\",\"x\":" + str(x) + ",\"y\":" + str(y) + ",\"w\":" + str(w) + ",\"h\":" + str(h) + ",\"data\":" + dui_debug_json_str(ppm) + "}"
+
+    def run(self, tool: str, args: JsonObject) -> str:
+        if tool == "view.inspect": return self._inspect(args)
+        if tool == "view.click": return self._click(args)
+        if tool == "view.type": return self._type(args)
+        if tool == "view.focus": return self._focus(args)
+        if tool == "view.key": return self._key(args)
+        if tool == "view.pointer": return self._pointer(args)
+        if tool == "view.select": raise ValueError("NOT_ACTIONABLE|a box tree has no select or tabs node")
+        if tool == "view.wait_for": return self._wait_for(args)
+        if tool == "view.screenshot": return self._screenshot(args)
+        raise ValueError("UNKNOWN_TOOL|no such tool")

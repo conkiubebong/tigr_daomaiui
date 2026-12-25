@@ -7,7 +7,8 @@
 from daomaiui.web.server import WebDocument
 from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_semantic_attrs
 from daomaiui.theme.viewphone import ViewphonePalette, dui_viewphone_palette_light
-from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO
+from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX
+from daomaiui.view_box_web import view_box_render_web
 
 
 def _css_hex(value: int) -> str:
@@ -124,6 +125,9 @@ def _view_box(node: DuiViewNode, doc: WebDocument, class_name: str, view_kind: s
 def view_render_web(node: DuiViewNode, doc: WebDocument) -> None:
     inline_style = node.style.css()
     at = len(doc.body)
+    if node.kind == VIEW_BOX:
+        view_box_render_web(node, doc)
+        return
     if node.kind == VIEW_PAGE:
         themed = False
         for rule in doc.css_rules:

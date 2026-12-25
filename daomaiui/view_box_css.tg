@@ -1,0 +1,258 @@
+# The CSS subset of VIEW_BOX trees (docs/box.md). The Web renderer passes the
+# same declarations to the browser; this parser gives them to the native one.
+
+
+class BoxStyle:
+    left: int
+    top: int
+    width: int                 # -1: not set (fill the parent)
+    height: int
+    background: int            # 0xAARRGGBB, 0 = none
+    gradient_deg: int          # -1: no gradient
+    gradient_from: int
+    gradient_to: int
+    color: int                 # 0 = inherited
+    border: list[int]          # [width, colour] of top, right, bottom, left
+    radius: list[int]          # top-left, top-right, bottom-right, bottom-left
+    shadows: list[int]         # dx, dy, blur, spread, colour per layer
+    text_shadows: list[int]    # dx, dy, colour per layer (no blur natively)
+    font_size: int             # 1/10 px, 0 = inherited
+    font_weight: int           # 0 = inherited
+    font_family: str           # "" = inherited
+    line_height: int           # px, 0 = from the font
+    align: str                 # "" = inherited; left, center, right
+    wrap: int                  # -1 inherited, 0 one line, 1 wrap
+    ellipsis: bool
+    clip: bool
+    scroll: bool
+    opacity: int               # 0..255
+    modal: bool                # cursor:default: swallows clicks
+    focus_border: int          # --focus-border: the box's border while a field in it has focus
+    focus_shadows: list[int]   # --focus-shadow: its ring then
+    autofocus: bool            # --autofocus on a field
+
+    def __init__(self):
+        self.left = 0
+        self.top = 0
+        self.width = -1
+        self.height = -1
+        self.background = 0
+        self.gradient_deg = -1
+        self.gradient_from = 0
+        self.gradient_to = 0
+        self.color = 0
+        self.border = [0, 0, 0, 0, 0, 0, 0, 0]
+        self.radius = [0, 0, 0, 0]
+        self.shadows = []
+        self.text_shadows = []
+        self.font_size = 0
+        self.font_weight = 0
+        self.font_family = ""
+        self.line_height = 0
+        self.align = ""
+        self.wrap = -1
+        self.ellipsis = False
+        self.clip = False
+        self.scroll = False
+        self.opacity = 255
+        self.modal = False
+        self.focus_border = 0
+        self.focus_shadows = []
+        self.autofocus = False
+
+
+def _box_hex(c: str) -> int:
+    if c >= "0" and c <= "9":
+        return ord(c) - ord("0")
+    if c >= "a" and c <= "f":
+        return ord(c) - ord("a") + 10
+    if c >= "A" and c <= "F":
+        return ord(c) - ord("A") + 10
+    return 0
+
+
+def box_color(value: str) -> int:
+    """CSS `#rgb`, `#rrggbb` or `#rrggbbaa` as 0xAARRGGBB; 0 otherwise."""
+    n = len(value)
+    if n < 4 or value[0] != "#":
+        return 0
+    if n == 4:
+        return 0xFF000000 | (_box_hex(value[1]) * 17 << 16) | (_box_hex(value[2]) * 17 << 8) | (_box_hex(value[3]) * 17)
+    if n != 7 and n != 9:
+        return 0
+    out = 0
+    i = 1
+    while i < 7:
+        out = out * 16 + _box_hex(value[i])
+        i += 1
+    alpha = 255
+    if n == 9:
+        alpha = _box_hex(value[7]) * 16 + _box_hex(value[8])
+    return (alpha << 24) | out
+
+
+def _box_tenths(value: str) -> int:
+    """"12px", "-3", "10.5px" in tenths of a pixel."""
+    out = 0
+    sign = 1
+    frac = -1
+    for c in value:
+        if c == "-":
+            sign = -1
+        elif c == ".":
+            frac = 0
+        elif c >= "0" and c <= "9":
+            if frac < 0:
+                out = out * 10 + (ord(c) - 48)
+            elif frac == 0:
+                out = out * 10 + (ord(c) - 48)
+                frac = 1
+        else:
+            break
+    if frac < 1:
+        out = out * 10
+    return out * sign
+
+
+def _box_px(value: str) -> int:
+    t = _box_tenths(value)
+    if t < 0:
+        return -((-t + 5) // 10)
+    return (t + 5) // 10
+
+
+def _box_words(value: str) -> list[str]:
+    out: list[str] = []
+    for word in value.split(" "):
+        if word != "":
+            out.append(word)
+    return out
+
+
+def _box_border(style: BoxStyle, side: int, value: str) -> None:
+    words = _box_words(value)
+    width = 0
+    color = 0
+    if len(words) == 3:
+        width = _box_px(words[0])
+        color = box_color(words[2])
+    style.border[side * 2] = width
+    style.border[side * 2 + 1] = color
+
+
+def _box_shadows(value: str) -> list[int]:
+    layers: list[int] = []
+    for layer in value.split(","):
+        words = _box_words(layer.strip())
+        if len(words) == 5:
+            layers.append(_box_px(words[0]))
+            layers.append(_box_px(words[1]))
+            layers.append(_box_px(words[2]))
+            layers.append(_box_px(words[3]))
+            layers.append(box_color(words[4]))
+    return layers
+
+
+def _box_apply(style: BoxStyle, key: str, value: str) -> None:
+    if key == "left":
+        style.left = _box_px(value)
+    elif key == "top":
+        style.top = _box_px(value)
+    elif key == "width":
+        style.width = _box_px(value)
+    elif key == "height":
+        style.height = _box_px(value)
+    elif key == "background":
+        if value.startswith("linear-gradient(") and value.endswith(")"):
+            parts = value[16:len(value) - 1].split(",")
+            if len(parts) == 3:
+                style.gradient_deg = _box_px(parts[0].strip())
+                style.gradient_from = box_color(parts[1].strip())
+                style.gradient_to = box_color(parts[2].strip())
+        else:
+            style.background = box_color(value)
+            style.gradient_deg = -1
+    elif key == "color":
+        style.color = box_color(value)
+    elif key == "border":
+        side = 0
+        while side < 4:
+            _box_border(style, side, value)
+            side += 1
+    elif key == "border-top":
+        _box_border(style, 0, value)
+    elif key == "border-right":
+        _box_border(style, 1, value)
+    elif key == "border-bottom":
+        _box_border(style, 2, value)
+    elif key == "border-left":
+        _box_border(style, 3, value)
+    elif key == "border-color":
+        color = box_color(value)
+        side = 0
+        while side < 4:
+            style.border[side * 2 + 1] = color
+            side += 1
+    elif key == "border-radius":
+        words = _box_words(value)
+        i = 0
+        while i < 4 and len(words) > 0:
+            style.radius[i] = _box_px(words[i] if len(words) == 4 else words[0])
+            i += 1
+    elif key == "box-shadow":
+        style.shadows = _box_shadows(value)
+    elif key == "--focus-border":
+        style.focus_border = box_color(value)
+    elif key == "--focus-shadow":
+        style.focus_shadows = _box_shadows(value)
+    elif key == "--autofocus":
+        style.autofocus = value == "1"
+    elif key == "text-shadow":
+        marks: list[int] = []
+        for layer in value.split(","):
+            words = _box_words(layer.strip())
+            if len(words) == 4:
+                marks.append(_box_px(words[0]))
+                marks.append(_box_px(words[1]))
+                marks.append(box_color(words[3]))
+        style.text_shadows = marks
+    elif key == "font-size":
+        style.font_size = _box_tenths(value)
+    elif key == "font-weight":
+        style.font_weight = _box_px(value)
+    elif key == "font-family":
+        style.font_family = value
+    elif key == "line-height":
+        style.line_height = _box_px(value)
+    elif key == "text-align":
+        style.align = value
+    elif key == "white-space":
+        style.wrap = 1 if value == "normal" else 0
+    elif key == "text-overflow":
+        style.ellipsis = value == "ellipsis"
+    elif key == "overflow":
+        style.clip = value == "hidden" or value == "auto"
+        style.scroll = value == "auto"
+    elif key == "opacity":
+        t = _box_tenths(value)
+        style.opacity = max(0, min(255, t * 255 // 10))
+    elif key == "cursor":
+        style.modal = value == "default"
+
+
+def box_style(css: str) -> BoxStyle:
+    """Parse `key:value;key:value`; unknown declarations are ignored."""
+    style = BoxStyle()
+    for item in css.split(";"):
+        cut = item.find(":")
+        if cut > 0:
+            _box_apply(style, item[0:cut].strip(), item[cut + 1:len(item)].strip())
+    return style
+
+
+def box_style_over(style: BoxStyle, css: str) -> None:
+    """Apply further declarations (hover) on top."""
+    for item in css.split(";"):
+        cut = item.find(":")
+        if cut > 0:
+            _box_apply(style, item[0:cut].strip(), item[cut + 1:len(item)].strip())

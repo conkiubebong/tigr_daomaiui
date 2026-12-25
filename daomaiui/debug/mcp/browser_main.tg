@@ -1,0 +1,76 @@
+"""View MCP endpoint of a web page in a real browser (docs/mcp.md). Windows.
+
+    daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT]
+                           [--insecure]
+
+Starts Edge headless on URL and serves `POST /mcp` on 127.0.0.1:PORT, the same
+endpoint as the native window: use `daomaiui-view-mcp PORT TOKEN` or
+DuiViewMcpClient with it. A width below 700 also emulates a touch screen.
+`--insecure` accepts a self-signed certificate (a test gateway). Needs `tigr_net`, `tigr_json`, `tigr_image`,
+`tigr_sha256` and `tigr_base64`. Ctrl+C ends it.
+"""
+import sys
+from tigr_net import parse_port, sleep_ms
+from daomaiui.view_model import DuiApp
+from daomaiui.debug.view_cdp import Cdp, Pump
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.view_mcp_server import DuiViewMcpServer
+from daomaiui.debug.view_mcp_browser import DuiViewBrowser
+
+
+def _main() -> int:
+    plain: list[str] = []
+    width: int = 1440
+    height: int = 900
+    profile: str = "dui-view-browser"
+    cdp_port: int = 9333
+    insecure: bool = False
+    i: int = 1
+    while i < len(sys.argv):
+        if sys.argv[i] == "--size" and i + 1 < len(sys.argv):
+            size: list[str] = sys.argv[i + 1].split("x")
+            width = int(size[0])
+            height = int(size[1])
+            i += 2
+            continue
+        if sys.argv[i] == "--profile" and i + 1 < len(sys.argv):
+            profile = sys.argv[i + 1]
+            i += 2
+            continue
+        if sys.argv[i] == "--cdp" and i + 1 < len(sys.argv):
+            cdp_port = parse_port(sys.argv[i + 1])
+            i += 2
+            continue
+        if sys.argv[i] == "--insecure":
+            insecure = True
+            i += 1
+            continue
+        plain.append(sys.argv[i])
+        i += 1
+    if len(plain) != 3 or plain[1] == "":
+        print("usage: daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure]")
+        return 2
+    cdp = Cdp(Pump())
+    if not cdp.start(cdp_port, profile):
+        print("view browser: Edge DevTools not available")
+        return 1
+    if insecure: cdp.send("Security.setIgnoreCertificateErrors", "{\"ignore\":true}")
+    cdp.viewport(width, height, width < 700)
+    cdp.navigate(plain[2])
+    inspector = DuiViewInspector(DuiApp(), "web")
+    inspector.page = DuiViewBrowser(cdp)
+    inspector.has_page = True
+    server = DuiViewMcpServer(inspector, parse_port(plain[0]), plain[1])
+    if not server.ok:
+        print("view browser: cannot listen (needs a token and a free port)")
+        cdp.close()
+        return 1
+    print("view browser: ready on 127.0.0.1:" + str(server.port))
+    while not cdp.ws.dead:
+        server.poll()
+        cdp.wait(10)
+    server.close()
+    return 0
+
+
+sys.exit(_main())

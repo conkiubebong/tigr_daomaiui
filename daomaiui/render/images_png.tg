@@ -12,6 +12,7 @@
 # `UiFramebuffer.pix` layout). `tigr_image` reports channels at the file's
 # sample depth (8 or 16 bits); 16-bit samples are reduced to 8 bits here.
 
+import fs as dui_png_fs
 from image import decode_png, decode_png_file, PngImage
 from daomaiui.render.images import UiImages
 
@@ -41,6 +42,12 @@ def _dui_png_to_rgba(img: PngImage) -> list[int]:
     return px
 
 
+def dui_png_pixels(img: PngImage) -> list[int]:
+    """0xAARRGGBB pixels of a decoded PNG, the framebuffer layout; empty on
+    failure."""
+    return _dui_png_to_rgba(img)
+
+
 def dui_image_register_png(images: UiImages, img: PngImage) -> int:
     """Register an already-decoded `PngImage` into `images` and return its id
     (>= 1), or 0 when the image is empty or failed to decode."""
@@ -61,6 +68,8 @@ def dui_image_load_png_bytes(images: UiImages, data: list[int]) -> int:
 
 def dui_image_load_png(images: UiImages, path: str) -> int:
     """Read and decode a PNG file and register it in `images`; returns the
-    image id (>= 1) or 0 on failure."""
+    image id (>= 1) or 0 on failure (a missing file does not trap)."""
+    if not dui_png_fs.exists(path):
+        return 0
     img = decode_png_file(path)
     return dui_image_register_png(images, img)

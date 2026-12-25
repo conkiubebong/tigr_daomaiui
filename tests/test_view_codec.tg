@@ -95,9 +95,9 @@ for value in [0, 1, 0x7F, 0x80, 0xC0, 0xFF]:
         i += 1
 
 assert _rejects([u8(9), u8(1)]), "unknown version"
-assert _rejects([u8(1), u8(200)]), "unknown kind"
-assert _rejects([u8(1), u8(1), u8(0), u8(2), u8(0xC0), u8(0x80)]), "overlong UTF-8"
-assert _rejects([u8(1), u8(1), u8(0), u8(255), u8(255), u8(255), u8(255), u8(15)]), "huge string length"
+assert _rejects([u8(2), u8(200)]), "unknown kind"
+assert _rejects([u8(2), u8(1), u8(0), u8(2), u8(0xC0), u8(0x80)]), "overlong UTF-8"
+assert _rejects([u8(2), u8(1), u8(0), u8(255), u8(255), u8(255), u8(255), u8(15)]), "huge string length"
 
 deep = view_column()
 tip = deep

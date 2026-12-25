@@ -1,0 +1,176 @@
+"""Edge headless over the DevTools Protocol, in pure Tigr (Windows).
+
+Windows. When the server under test lives in the same process, every wait calls
+`Pump.pump` to keep it serving.
+"""
+from tigr_net import dial, now_ms, sleep_ms, Conn, NET_E_WOULDBLOCK, NET_E_INTR
+from tigr_json import parse_object, parse_array, JsonObject
+from win32.process import spawn
+from pem import base64_decode
+import tigrfs_windows as fs
+from daomaiui.remote.ws import WsSocket, ws_frame, ws_bytes, ws_base64, WS_TEXT
+from daomaiui.debug.snapshot import dui_debug_json_str
+
+CREATE_NO_WINDOW: int = 134217728
+
+
+class Pump:
+    def pump(self) -> None:
+        sleep_ms(1)
+
+
+def edge_path() -> str:
+    for path in ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"]:
+        if fs.exists(path): return path
+    return ""
+
+
+def _latin(data: list[u8]) -> str:
+    raw: list[u8] = data[0:len(data)]
+    raw.append(u8(0))
+    return raw.decode_utf8()
+
+
+def _http_get(address: str, method: str, path: str, pump: Pump) -> str:
+    conn: Conn = dial(address, 2000)
+    if conn.err != 0: return ""
+    if conn.write_text(method + " " + path + " HTTP/1.1\r\nHost: " + address + "\r\nConnection: close\r\n\r\n") < 0:
+        conn.close()
+        return ""
+    data: list[u8] = []
+    buf: list[u8] = [u8(0)] * 4096
+    deadline: int = now_ms() + 3000
+    while now_ms() < deadline:
+        n: int = conn.try_read(buf, 0, 4096)
+        if n > 0:
+            for i in range(n): data.append(buf[i])
+            continue
+        if n == 0 or (n != -NET_E_WOULDBLOCK and n != -NET_E_INTR): break
+        text: str = _latin(data)
+        if text.find("\r\n\r\n") >= 0 and (text.endswith("}]\n") or text.endswith("]") or text.endswith("}\n")): break
+        pump.pump()
+    conn.close()
+    text = _latin(data)
+    cut: int = text.find("\r\n\r\n")
+    return "" if cut < 0 else text[cut + 4:len(text)]
+
+
+class Cdp:
+    ws: WsSocket
+    pump: Pump
+    next_id: int
+    events: list[str]          # names of CDP events seen
+
+    def __init__(self, pump: Pump) -> None:
+        self.pump = pump
+        self.next_id = 0
+        self.events = []
+        self.ws = WsSocket(Conn(-1, -1), False, 67108864)
+
+    def start(self, port: int, profile: str) -> bool:
+        """Launch Edge and attach to its first page."""
+        program: str = edge_path()
+        if program == "": return False
+        fs.create_dir_all(profile)
+        # Edge takes a relative user data directory from its own folder.
+        if profile.find(":") < 0 and not profile.startswith("/"): profile = fs.current_dir() + "/" + profile
+        child = spawn(program.replace("/", "\\"), ["--headless=new", "--remote-debugging-port=" + str(port), "--user-data-dir=" + profile.replace("/", "\\"),
+            "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--force-device-scale-factor=1", "--lang=vi",
+            "--disable-extensions", "--font-render-hinting=none", "about:blank"], "", CREATE_NO_WINDOW)
+        child.close()
+        address: str = "127.0.0.1:" + str(port)
+        deadline: int = now_ms() + 20000
+        url: str = ""
+        while now_ms() < deadline and url == "":
+            sleep_ms(200)
+            body: str = _http_get(address, "GET", "/json/list", self.pump)
+            if body == "": continue
+            for item in parse_array(body.strip(), 1048576, 8).values:
+                target = parse_object(item, 65536, 4)
+                if target.text("type", "") == "page" and url == "": url = target.text("webSocketDebuggerUrl", "")
+        if url == "": return False
+        path: str = url[url.find("/devtools/"):len(url)]
+        conn: Conn = dial(address, 3000)
+        if conn.err != 0: return False
+        self.ws = WsSocket(conn, False, 67108864)
+        self.ws.queue(ws_bytes("GET " + path + " HTTP/1.1\r\nHost: " + address + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + ws_base64([u8(i * 7 + 3) for i in range(16)]) + "\r\n\r\n"))
+        deadline = now_ms() + 5000
+        while now_ms() < deadline:
+            self.ws.flush()
+            self.ws.fill()
+            head: str = self.ws.take_http_head(8192)
+            if head != "": return head.startswith("HTTP/1.1 101")
+            sleep_ms(5)
+        return False
+
+    def send(self, method: str, params: str = "{}", timeout_ms: int = 20000) -> str:
+        """The raw reply message of one command, or "" on time out."""
+        self.next_id += 1
+        ident: str = "{\"id\":" + str(self.next_id) + ","
+        self.ws.queue(ws_frame(WS_TEXT, ws_bytes(ident + "\"method\":\"" + method + "\",\"params\":" + params + "}"), (now_ms() * 2654435761) & 0x7FFFFFFF))
+        deadline: int = now_ms() + timeout_ms
+        while now_ms() < deadline and not self.ws.dead:
+            self.ws.flush()
+            self.ws.fill()
+            while True:
+                op: int = self.ws.next_message()
+                if op < 0: break
+                if op != WS_TEXT: continue
+                text: str = _latin(self.ws.message)
+                if text.startswith(ident): return text
+            self.pump.pump()
+        return ""
+
+    def wait(self, ms: int) -> None:
+        """Let the page and the pumped servers run."""
+        deadline: int = now_ms() + ms
+        while now_ms() < deadline:
+            self.ws.flush()
+            self.ws.fill()
+            while self.ws.next_message() >= 0: pass
+            self.pump.pump()
+            sleep_ms(2)
+
+    def evaluate(self, script: str) -> str:
+        """The string a JavaScript expression (or promise of one) gives."""
+        reply: str = self.send("Runtime.evaluate", "{\"expression\":" + dui_debug_json_str(script) + ",\"returnByValue\":true,\"awaitPromise\":true}")
+        if reply == "": return ""
+        outer = parse_object(reply, 16777216, 16)
+        inner = parse_object(outer.raw("result", "{}"), 16777216, 12)
+        value = parse_object(inner.raw("result", "{}"), 16777216, 8)
+        return value.text("value", value.raw("value", ""))
+
+    def until(self, script: str, timeout_ms: int = 10000) -> bool:
+        deadline: int = now_ms() + timeout_ms
+        while now_ms() < deadline:
+            if self.evaluate("String(!!(" + script + "))") == "true": return True
+            self.wait(150)
+        return False
+
+    def viewport(self, width: int, height: int, mobile: bool) -> None:
+        flag: str = "true" if mobile else "false"
+        self.send("Emulation.setDeviceMetricsOverride", "{\"width\":" + str(width) + ",\"height\":" + str(height) + ",\"deviceScaleFactor\":1,\"mobile\":" + flag + "}")
+        self.send("Emulation.setTouchEmulationEnabled", "{\"enabled\":" + flag + "}")
+
+    def navigate(self, url: str) -> None:
+        self.send("Page.navigate", "{\"url\":" + dui_debug_json_str(url) + "}")
+        self.wait(300)
+        self.until("document.readyState==='complete'")
+
+    def screenshot(self, path: str) -> bool:
+        reply: str = self.send("Page.captureScreenshot", "{\"format\":\"png\"}")
+        start: int = reply.find("\"data\":\"")
+        if start < 0: return False
+        end: int = reply.find("\"", start + 8)
+        fs.write_file(path, base64_decode(reply[start + 8:end]))
+        return True
+
+    def click(self, x: int, y: int) -> None:
+        at: str = ",\"x\":" + str(x) + ",\"y\":" + str(y)
+        self.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\"" + at + "}")
+        self.send("Input.dispatchMouseEvent", "{\"type\":\"mousePressed\"" + at + ",\"button\":\"left\",\"clickCount\":1}")
+        self.send("Input.dispatchMouseEvent", "{\"type\":\"mouseReleased\"" + at + ",\"button\":\"left\",\"clickCount\":1}")
+
+    def close(self) -> None:
+        self.send("Browser.close", "{}", 3000)
+        self.ws.close()

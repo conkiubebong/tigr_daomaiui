@@ -1,0 +1,462 @@
+# Native renderer of VIEW_BOX trees: absolutely positioned boxes, text, icons,
+# pictures, video and fields, drawn exactly where the application put them
+# (docs/box.md). view_frame_native routes here when the root is a box.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.ui_constants import DUI_SENSE_CLICK_DRAG, DUI_SENSE_FOCUS, DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENSE_DRAG_THROUGH, DUI_DIR_VERTICAL
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+from daomaiui.text.labels import dui_text_width, dui_text_height, dui_font_handle
+from daomaiui.kit.icon_font import dui_icon_glyph_fx
+from daomaiui.kit.icons_lucide import dui_lucide_cp
+from daomaiui.inputs.line_edit_widget import din_line_edit
+from daomaiui.inputs.line_edit_options import DinLineOpts
+from daomaiui.inputs.constants import DIN_ECHO_PASSWORD
+from daomaiui.inputs.text_area_widget import din_text_area
+from daomaiui.inputs.text_area_options import DinAreaOpts
+from daomaiui.inputs.text_area_document import DinTextDoc
+from daomaiui.view_focus_request import view_focus_take
+from daomaiui.view_box_css import BoxStyle, box_style, box_style_over
+from daomaiui.view_native_surface import _VIEW_NATIVE, view_native_emit, view_native_surface_input
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, PHASE_CLICK, DUI_VIEW_RESIZE
+
+# mem keys of a scrolling box and of the resize report
+_BOX_MEM_OFFSET = 71
+_BOX_MEM_DRAG = 72
+_BOX_MEM_RESIZE = 73
+# 75: a field inside the box had focus; 76: a field was focused once (--autofocus)
+_BOX_MEM_FOCUS = 75
+_BOX_MEM_AUTOFOCUS = 76
+
+
+class _BoxFonts:
+    """Faces of the portable font families; 0 = the style's own face."""
+
+    names: list[str]
+    regular: list[int]
+    bold: list[int]
+
+    def __init__(self):
+        self.names = []
+        self.regular = []
+        self.bold = []
+
+
+_BOX_FONTS = _BoxFonts()
+
+
+def view_box_set_font(family: str, regular_id: int, bold_id: int) -> None:
+    """Give `font-family:<family>` ("display", "mono", "body") its faces
+    (ids of dui_fonts_load_file)."""
+    _BOX_FONTS.names.append(family)
+    _BOX_FONTS.regular.append(regular_id)
+    _BOX_FONTS.bold.append(bold_id)
+
+
+class _Text:
+    """Inherited text properties."""
+
+    color: int
+    size: int            # 1/10 px
+    weight: int
+    family: str
+    line_height: int
+    align: str
+    wrap: int
+    ellipsis: bool
+    shadows: list[int]
+
+    def __init__(self):
+        self.shadows = []
+        self.color = 0xFF333333
+        self.size = 140
+        self.weight = 400
+        self.family = "body"
+        self.line_height = 0
+        self.align = "left"
+        self.wrap = 0
+        self.ellipsis = False
+
+
+def _box_inherit(parent: _Text, style: BoxStyle) -> _Text:
+    out = _Text()
+    out.color = style.color if style.color != 0 else parent.color
+    out.size = style.font_size if style.font_size > 0 else parent.size
+    out.weight = style.font_weight if style.font_weight > 0 else parent.weight
+    out.family = style.font_family if style.font_family != "" else parent.family
+    out.line_height = style.line_height if style.line_height > 0 else parent.line_height
+    out.align = style.align if style.align != "" else parent.align
+    out.wrap = style.wrap if style.wrap >= 0 else parent.wrap
+    out.ellipsis = style.ellipsis or parent.ellipsis
+    out.shadows = style.text_shadows if len(style.text_shadows) > 0 else parent.shadows
+    return out
+
+
+def _box_len(ui: Ui, css_px: int) -> int:
+    """CSS pixels to surface pixels."""
+    return css_px * ui.px(1000) // 1000
+
+
+def _box_fade(color: int, opacity: int) -> int:
+    if opacity >= 255:
+        return color
+    alpha = ((color >> 24) & 255) * opacity // 255
+    return (alpha << 24) | (color & 0xFFFFFF)
+
+
+def _box_font(ui: Ui, text: _Text) -> int:
+    bold = text.weight >= 600
+    face = ui.style.font_bold_id if bold and ui.style.font_bold_id > 0 else ui.style.font_id
+    i = 0
+    while i < len(_BOX_FONTS.names):
+        if _BOX_FONTS.names[i] == text.family:
+            face = _BOX_FONTS.bold[i] if bold else _BOX_FONTS.regular[i]
+        i += 1
+    if face <= 0:
+        return ui.font
+    size = max(1, (text.size * ui.px(1000) + 5000) // 10000)
+    return dui_font_handle(face, size)
+
+
+def _box_lines(value: str, font: int, width: int, wrap: bool) -> list[str]:
+    lines: list[str] = []
+    for part in value.split("\n"):
+        if not wrap or dui_text_width(part, font) <= width:
+            lines.append(part)
+            continue
+        line = ""
+        for word in part.split(" "):
+            longer = word if line == "" else line + " " + word
+            if line != "" and dui_text_width(longer, font) > width:
+                lines.append(line)
+                line = word
+            else:
+                line = longer
+        lines.append(line)
+    return lines
+
+
+def _box_elide(value: str, font: int, width: int) -> str:
+    if dui_text_width(value, font) <= width:
+        return value
+    n = len(value)
+    while n > 0 and dui_text_width(value[0:n] + "…", font) > width:
+        n -= 1
+    return value[0:n] + "…"
+
+
+def _box_text(ui: Ui, value: str, text: _Text, opacity: int, x: int, y: int, w: int) -> None:
+    font = _box_font(ui, text)
+    height = dui_text_height(font)
+    line = _box_len(ui, text.line_height)
+    if line <= 0:
+        line = height
+    color = _box_fade(text.color, opacity)
+    lines = _box_lines(value, font, w, text.wrap == 1)
+    i = 0
+    for item in lines:
+        shown = item
+        if text.ellipsis and text.wrap != 1:
+            shown = _box_elide(shown, font, w)
+        width = dui_text_width(shown, font)
+        at = x
+        if text.align == "center":
+            at = x + (w - width) // 2
+        elif text.align == "right":
+            at = x + w - width
+        top = y + i * line + (line - height) // 2
+        k = 0
+        while k + 2 < len(text.shadows):
+            ui.paint_text(at + _box_len(ui, text.shadows[k]), top + _box_len(ui, text.shadows[k + 1]), shown, font, _box_fade(text.shadows[k + 2], opacity))
+            k += 3
+        ui.paint_text(at, top, shown, font, color)
+        i += 1
+
+
+def _box_paint(ui: Ui, style: BoxStyle, x: int, y: int, w: int, h: int) -> None:
+    """Shadows, fill, gradient and borders of one box (surface pixels)."""
+    if w <= 0 or h <= 0:
+        return
+    half = min(w, h) // 2
+    tl = min(half, _box_len(ui, style.radius[0])) * 256
+    tr = min(half, _box_len(ui, style.radius[1])) * 256
+    br = min(half, _box_len(ui, style.radius[2])) * 256
+    bl = min(half, _box_len(ui, style.radius[3])) * 256
+    fx = x * 256
+    fy = y * 256
+    fw = w * 256
+    fh = h * 256
+    opaque = ((style.background >> 24) & 255) == 255
+    i = 0
+    while i + 4 < len(style.shadows):
+        ui.paint_shadow1(fx, fy, fw, fh, tl, _box_len(ui, style.shadows[i]) * 256, _box_len(ui, style.shadows[i + 1]) * 256,
+            _box_len(ui, style.shadows[i + 2]) * 256, _box_len(ui, style.shadows[i + 3]) * 256, _box_fade(style.shadows[i + 4], style.opacity), opaque)
+        i += 5
+    if style.background != 0:
+        ui.paint_rrect4(fx, fy, fw, fh, tl, tr, br, bl, _box_fade(style.background, style.opacity))
+    if style.gradient_deg >= 0:
+        ui.paint_gradient(fx, fy, fw, fh, tl, tr, br, bl, style.gradient_deg * 256,
+            _box_fade(style.gradient_from, style.opacity), _box_fade(style.gradient_to, style.opacity))
+    b = style.border
+    if b[0] > 0 and b[0] == b[2] and b[0] == b[4] and b[0] == b[6] and b[1] == b[3] and b[1] == b[5] and b[1] == b[7]:
+        ui.paint_stroke4(fx, fy, fw, fh, tl, tr, br, bl, _box_len(ui, b[0]) * 256, DUI_STROKE_INSIDE, _box_fade(b[1], style.opacity))
+        return
+    if b[0] > 0:
+        ui.paint_rrect(fx, fy, fw, _box_len(ui, b[0]) * 256, 0, _box_fade(b[1], style.opacity))
+    if b[2] > 0:
+        ui.paint_rrect(fx + fw - _box_len(ui, b[2]) * 256, fy, _box_len(ui, b[2]) * 256, fh, 0, _box_fade(b[3], style.opacity))
+    if b[4] > 0:
+        ui.paint_rrect(fx, fy + fh - _box_len(ui, b[4]) * 256, fw, _box_len(ui, b[4]) * 256, 0, _box_fade(b[5], style.opacity))
+    if b[6] > 0:
+        ui.paint_rrect(fx, fy, _box_len(ui, b[6]) * 256, fh, 0, _box_fade(b[7], style.opacity))
+
+
+def _box_picture(node: DuiViewNode, ui: Ui, events: list[DuiEvent], style: BoxStyle, x: int, y: int, w: int, h: int) -> None:
+    action = node.on
+    if action != "":
+        wid = ui.make_id("##surface")
+        ui.interact(wid, x, y, w, h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_FOCUS, "video" if node.kind == VIEW_VIDEO else "image")
+    image = _VIEW_NATIVE.find(node.src)
+    half = min(w, h) // 2
+    if image != 0:
+        r = min(half, _box_len(ui, style.radius[0])) * 256
+        ui.paint_image(image, x * 256, y * 256, w * 256, h * 256, r, _box_fade(0xFFFFFFFF, style.opacity), 1)
+        if node.kind == VIEW_VIDEO:
+            ui.out.request_repaint(33)
+    else:
+        _box_paint(ui, style, x, y, w, h)
+    if action != "":
+        view_native_surface_input(node, ui, events, action, ui.make_id("##surface"), x, y, w, h)
+
+
+def _box_input(node: DuiViewNode, ui: Ui, events: list[DuiEvent], style: BoxStyle, text: _Text, x: int, y: int, w: int, h: int) -> bool:
+    """A borderless field on the box the application drew around it; True
+    while it has the focus."""
+    old: list[int] = [ui.style.col_field, ui.style.col_border, ui.style.col_text, ui.style.col_field_border_hover,
+        ui.style.radius_pt, ui.style.pad_x_pt, ui.style.control_h_pt, ui.style.pad_y_pt, ui.font, ui.style.focus_halo_pt]
+    fill = style.background if style.background != 0 else 0xFFFFFFFF
+    ui.style.col_field = fill
+    ui.style.col_border = fill
+    ui.style.col_field_border_hover = fill
+    ui.style.col_text = text.color
+    ui.style.radius_pt = 0
+    ui.style.focus_halo_pt = 0
+    ui.style.pad_x_pt = 0
+    ui.style.pad_y_pt = 0
+    ui.style.control_h_pt = h * 1000 // ui.px(1000)
+    ui.font = _box_font(ui, text)
+    wid = ui.make_id("##" + node.name)
+    if style.autofocus and ui.mem_get(wid, _BOX_MEM_AUTOFOCUS, 0) == 0:
+        ui.mem_set(wid, _BOX_MEM_AUTOFOCUS, 1)
+        ui.request_focus(wid)
+        ui.request_repaint(0)
+    if view_focus_take(node.node_id):
+        ui.request_focus(wid)
+        ui.request_repaint(0)
+    o = DinLineOpts()
+    o.frameless = True
+    o.show_message = False
+    o.placeholder = node.label
+    o.width_pt = max(1, w * 1000 // ui.px(1000))
+    if node.input_type == "password":
+        o.echo = DIN_ECHO_PASSWORD
+    before = node.value
+    ui.push_layout_at(DUI_DIR_VERTICAL, x, y, x + w)
+    node.value = din_line_edit(ui, "##" + node.name, before, o)
+    ui.pop_layout_measure()
+    if node.value != before:
+        view_native_emit(events, node, node.on if node.on != "" else node.name, node.value, 0, 0, PHASE_CLICK)
+    if o.submitted and node.href != "":
+        view_native_emit(events, node, node.href, node.value, 0, 0, PHASE_CLICK)
+    ui.style.col_field = old[0]
+    ui.style.col_border = old[1]
+    ui.style.col_text = old[2]
+    ui.style.col_field_border_hover = old[3]
+    ui.style.radius_pt = old[4]
+    ui.style.pad_x_pt = old[5]
+    ui.style.control_h_pt = old[6]
+    ui.style.pad_y_pt = old[7]
+    ui.font = old[8]
+    ui.style.focus_halo_pt = old[9]
+    return o.focused
+
+
+class _BoxAreas:
+    """The documents of the multi-line fields: a box tree is rebuilt every
+    frame, the caret and undo history must survive it."""
+
+    keys: list[int]
+    docs: list[DinTextDoc]
+
+    def __init__(self):
+        self.keys = []
+        self.docs = []
+
+
+_BOX_AREAS = _BoxAreas()
+
+
+def _box_textarea(node: DuiViewNode, ui: Ui, events: list[DuiEvent], style: BoxStyle, text: _Text, x: int, y: int, w: int, h: int) -> bool:
+    """A multi-line field on the box the application drew around it; True
+    while it has the focus."""
+    old: list[int] = [ui.style.col_field, ui.style.col_border, ui.style.col_text, ui.style.col_field_border_hover,
+        ui.style.radius_pt, ui.font, ui.style.focus_halo_pt]
+    fill = style.background if style.background != 0 else 0xFFFFFFFF
+    ui.style.col_field = fill
+    ui.style.col_border = fill
+    ui.style.col_field_border_hover = fill
+    ui.style.col_text = text.color
+    ui.style.radius_pt = 0
+    ui.style.focus_halo_pt = 0
+    ui.font = _box_font(ui, text)
+    wid = ui.make_id("##" + node.name)
+    at = -1
+    for i in range(len(_BOX_AREAS.keys)):
+        if _BOX_AREAS.keys[i] == wid:
+            at = i
+    if at < 0:
+        at = len(_BOX_AREAS.keys)
+        _BOX_AREAS.keys.append(wid)
+        _BOX_AREAS.docs.append(DinTextDoc())
+    doc = _BOX_AREAS.docs[at]
+    if doc.text() != node.value:
+        doc.set_text(node.value)
+    if view_focus_take(node.node_id):
+        ui.request_focus(wid)
+        ui.request_repaint(0)
+    o = DinAreaOpts()
+    o.placeholder = node.label
+    o.width_pt = max(1, w * 1000 // ui.px(1000))
+    o.height_pt = max(1, h * 1000 // ui.px(1000))
+    o.pad_x_pt = 0
+    o.pad_y_pt = 0
+    ui.push_layout_at(DUI_DIR_VERTICAL, x, y, x + w)
+    changed = din_text_area(ui, "##" + node.name, doc, o)
+    ui.pop_layout_measure()
+    if changed:
+        node.value = doc.text()
+        view_native_emit(events, node, node.on if node.on != "" else node.name, node.value, 0, 0, PHASE_CLICK)
+    ui.style.col_field = old[0]
+    ui.style.col_border = old[1]
+    ui.style.col_text = old[2]
+    ui.style.col_field_border_hover = old[3]
+    ui.style.radius_pt = old[4]
+    ui.font = old[5]
+    ui.style.focus_halo_pt = old[6]
+    return o.focused
+
+def _box_extent(ui: Ui, node: DuiViewNode) -> int:
+    """Height of the content of a scrolling box."""
+    out = 0
+    for child in node.children:
+        style = box_style(child.css)
+        out = max(out, _box_len(ui, style.top + max(0, style.height)))
+    return out
+
+
+def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, px: int, py: int, pw: int, ph: int, opacity: int) -> bool:
+    """Paint a node and its children; True when a field in it has the focus."""
+    style = box_style(node.css)
+    x = px + _box_len(ui, style.left)
+    y = py + _box_len(ui, style.top)
+    w = pw - _box_len(ui, style.left) if style.width < 0 else _box_len(ui, style.width)
+    h = ph - _box_len(ui, style.top) if style.height < 0 else _box_len(ui, style.height)
+    style.opacity = style.opacity * opacity // 255
+    kind = node.kind
+    wid = 0
+    clickable = kind == VIEW_BOX and node.on != ""
+    if clickable or (kind == VIEW_BOX and (style.modal or node.hover_css != "" or node.tip != "")):
+        wid = ui.make_id("##box")
+        ui.interact(wid, x, y, w, h, DUI_SENSE_CLICK if clickable else DUI_SENSE_HOVER, "button" if clickable else "")
+        clicked = clickable and ui.last.clicked
+        if ui.last.hovered and node.hover_css != "":
+            box_style_over(style, node.hover_css)
+        if clicked:
+            rx = (ui.pointer_x - x) * 1000 // ui.px(1000)
+            ry = (ui.pointer_y - y) * 1000 // ui.px(1000)
+            view_native_emit(events, node, node.on, node.value, max(0, rx), max(0, ry), PHASE_CLICK)
+    framed = kind == VIEW_BOX and (style.focus_border != 0 or len(style.focus_shadows) > 0)
+    fid = 0
+    focused = False
+    if framed:
+        fid = ui.make_id("##focus_frame")
+        if ui.mem_get(fid, _BOX_MEM_FOCUS, 0) == 1:
+            if style.focus_border != 0:
+                for side in range(4):
+                    style.border[side * 2 + 1] = style.focus_border
+            if len(style.focus_shadows) > 0:
+                style.shadows = style.focus_shadows
+    text = _box_inherit(parent, style)
+    if kind == VIEW_BOX:
+        _box_paint(ui, style, x, y, w, h)
+    elif kind == VIEW_TEXT:
+        _box_paint(ui, style, x, y, w, h)
+        _box_text(ui, node.label, text, style.opacity, x, y, w)
+    elif kind == VIEW_ICON:
+        code = dui_lucide_cp(node.name)
+        dui_icon_glyph_fx(ui, code, (x * 2 + w) * 128, (y * 2 + h) * 128, w * 256, _box_fade(text.color, style.opacity))
+    elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
+        _box_picture(node, ui, events, style, x, y, w, h)
+    elif kind == VIEW_INPUT:
+        focused = _box_input(node, ui, events, style, text, x, y, w, h)
+    elif kind == VIEW_TEXTAREA:
+        focused = _box_textarea(node, ui, events, style, text, x, y, w, h)
+    if node.node_id != "":
+        _VIEW_NATIVE.add_rect(node.node_id, x, y, w, h)
+    if len(node.children) == 0:
+        return focused
+    inner_x = x + _box_len(ui, style.border[6])
+    inner_y = y + _box_len(ui, style.border[0])
+    if style.clip:
+        ui.push_clip(x, y, w, h)
+    offset = 0
+    if style.scroll:
+        sid = ui.make_id("##scroll")
+        limit = max(0, _box_extent(ui, node) - h)
+        offset = ui.mem_get(sid, _BOX_MEM_OFFSET, 0)
+        offset -= ui.wheel_at(x, y, w, h)
+        ui.interact(sid, x, y, w, h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_DRAG_THROUGH, "scroll_area")
+        if ui.last.pressed:
+            last = ui.mem_get(sid, _BOX_MEM_DRAG, ui.pointer_y)
+            offset -= ui.pointer_y - last
+            ui.mem_set(sid, _BOX_MEM_DRAG, ui.pointer_y)
+        else:
+            ui.mem_set(sid, _BOX_MEM_DRAG, ui.pointer_y)
+        offset = max(0, min(limit, offset))
+        ui.mem_set(sid, _BOX_MEM_OFFSET, offset)
+    i = 0
+    for child in node.children:
+        key = child.node_id
+        if key == "":
+            key = "#" + str(i)
+        i += 1
+        ui.push_id_str(key)
+        if _box_node(child, ui, events, text, inner_x, inner_y - offset, w, h, style.opacity):
+            focused = True
+        ui.pop_id()
+    if style.clip:
+        ui.pop_clip()
+    if framed and ui.mem_get(fid, _BOX_MEM_FOCUS, 0) != (1 if focused else 0):
+        ui.mem_set(fid, _BOX_MEM_FOCUS, 1 if focused else 0)
+        ui.request_repaint(0)
+    return focused
+
+
+def view_box_render(root: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> None:
+    """Paint a box tree over the whole surface and collect its events."""
+    _box_node(root, ui, events, _Text(), 0, 0, ui.screen_w, ui.screen_h, 255)
+
+
+def view_box_resize(root: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> None:
+    """Report the viewport (CSS pixels) while the root box assumes another one."""
+    width = ui.screen_w * 1000 // ui.px(1000)
+    height = ui.screen_h * 1000 // ui.px(1000)
+    if root.width == width and root.height == height:
+        return
+    wid = ui.make_id("##view_resize")
+    key = width * 100000 + height
+    wait = ui.mem_get(wid, _BOX_MEM_RESIZE, 0)
+    if ui.mem_get(wid, _BOX_MEM_RESIZE + 1, 0) != key or ui.frame_no >= wait:
+        ui.mem_set(wid, _BOX_MEM_RESIZE, ui.frame_no + 30)
+        ui.mem_set(wid, _BOX_MEM_RESIZE + 1, key)
+        events.append(DuiEvent(DUI_VIEW_RESIZE, "", width, height, PHASE_CLICK, ""))
+    ui.out.request_repaint(50)

@@ -1,0 +1,43 @@
+# Box trees
+
+A tree whose root is `view_box` is positioned by the application: every node
+states its rectangle, so native, Web, WASM and the view MCP agree to the pixel.
+
+```
+root = view_box("background:#f7eeec")
+root.width = self.width; root.height = self.height        # viewport the app assumed
+card = view_box("left:14px;top:14px;width:128px;height:270px", "open", device_id)
+view_add(card, view_css(view_text("02"), "left:0;top:11px;width:128px;text-align:center"))
+view_add(card, view_icon("unlink", "left:38px;top:93px;width:51px;height:51px;color:#f97316"))
+```
+
+Nodes: `box`, `text`, `icon` (Lucide name), `image`, `video`, `input`.
+`on` of a box is emitted with `value`; `x`, `y` are the point inside the box.
+Inputs emit `on` (or `name`) with the text, and `href` on Enter;
+`input_type = "password"` hides it. `tip` is the Web title.
+
+## Viewport
+
+While the root's `width`/`height` differ from the real viewport the renderer
+sends `view.resize` (`x`, `y` = CSS pixels). Store them and lay out again.
+
+## CSS subset
+
+`left top width height` (px, relative to the parent; no width/height = the rest
+of the parent), `background` (colour or `linear-gradient(Ndeg,#a,#b)`), `color`,
+`border`, `border-top|right|bottom|left` (`1px solid #rrggbb`), `border-color`,
+`border-radius` (one or four values), `box-shadow` (`x y blur spread colour`,
+comma separated), `font-size`, `font-weight`, `font-family`
+(`body|display|mono`), `line-height`, `text-align`, `white-space` (`normal`
+wraps), `text-overflow:ellipsis`, `overflow` (`hidden`, `auto` scrolls),
+`opacity`, `text-shadow` (`x y blur colour`; natively without blur), `--focus-border`/`--focus-shadow` (on a box: its one frame while a field inside has focus; fields draw none), `--autofocus:1` (on a field), `cursor:default` (swallow clicks, for overlays). Colours are `#rgb`,
+`#rrggbb` or `#rrggbbaa`. `hover_css` changes background, color, box-shadow and
+border-color.
+
+## Fonts
+
+- Icons: Lucide (`resources/lucide.ttf`). Native: `dui_icon_font_load(path)`.
+  Web: `view_box_web_fonts(url, faces)` (default `/lucide.ttf`). WASM: the host
+  option `faces: [icons, display, mono]`.
+- `display`, `mono`, `body`: native `view_box_set_font(family, regular, bold)`;
+  otherwise the style's face.

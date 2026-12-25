@@ -1,0 +1,160 @@
+# State and pointer/key input shared by the two native renderers
+# (view_native.tg and view_box_native.tg).
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_ESCAPE, DUI_KEY_BACKSPACE, DUI_KEY_DELETE, DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN, DUI_MOD_CTRL, DUI_MOD_ALT
+from daomaiui.core.ui_constants import DUI_MEM_SCROLL_X, DUI_MEM_SCROLL_Y
+from daomaiui.render.images import UiImages
+from daomaiui.view_model import DuiViewNode, DuiEvent, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+
+
+class ViewNativeStore:
+    """Pictures by stream id / image src, and last frame's node rectangles."""
+
+    images: UiImages
+    frame_keys: list[str]
+    frame_ids: list[int]
+    rect_keys: list[str]
+    rects: list[int]
+
+    def __init__(self):
+        self.images = UiImages()
+        self.frame_keys = []
+        self.frame_ids = []
+        self.rect_keys = []
+        self.rects = []
+
+    def find(self, key: str) -> int:
+        i = 0
+        while i < len(self.frame_keys):
+            if self.frame_keys[i] == key:
+                return self.frame_ids[i]
+            i += 1
+        return 0
+
+    def put(self, key: str, w: int, h: int, pixels: list[int]) -> None:
+        image = self.find(key)
+        if image != 0:
+            self.images.update(image, w, h, pixels)
+            return
+        image = self.images.register(w, h, pixels)
+        self.frame_keys.append(key)
+        self.frame_ids.append(image)
+
+    def clear_rects(self) -> None:
+        keys: list[str] = []
+        self.rect_keys = keys
+        rects: list[int] = []
+        self.rects = rects
+
+    def add_rect(self, key: str, x: int, y: int, w: int, h: int) -> None:
+        self.rect_keys.append(key)
+        self.rects.append(x)
+        self.rects.append(y)
+        self.rects.append(w)
+        self.rects.append(h)
+
+
+_VIEW_NATIVE = ViewNativeStore()
+
+
+def view_native_emit(events: list[DuiEvent], node: DuiViewNode, action: str, value: str, x: int, y: int, phase: int) -> None:
+    if action != "":
+        events.append(DuiEvent(action, value, x, y, phase, node.node_id))
+
+
+def view_native_key_name(key: int, mods: int) -> str:
+    """Browser `KeyboardEvent.key` names; printable keys arrive as text."""
+    if key == DUI_KEY_ENTER:
+        return "Enter"
+    if key == DUI_KEY_BACKSPACE:
+        return "Backspace"
+    if key == DUI_KEY_DELETE:
+        return "Delete"
+    if key == DUI_KEY_ESCAPE:
+        return "Escape"
+    if key == DUI_KEY_TAB:
+        return "Tab"
+    if key == DUI_KEY_LEFT:
+        return "ArrowLeft"
+    if key == DUI_KEY_RIGHT:
+        return "ArrowRight"
+    if key == DUI_KEY_UP:
+        return "ArrowUp"
+    if key == DUI_KEY_DOWN:
+        return "ArrowDown"
+    if key == DUI_KEY_HOME:
+        return "Home"
+    if key == DUI_KEY_END:
+        return "End"
+    if key == DUI_KEY_PAGE_UP:
+        return "PageUp"
+    if key == DUI_KEY_PAGE_DOWN:
+        return "PageDown"
+    if (mods & (DUI_MOD_CTRL | DUI_MOD_ALT)) != 0 and key >= 48 and key <= 90:
+        prefix = "Alt+"
+        if (mods & DUI_MOD_CTRL) != 0:
+            prefix = "Ctrl+"
+        return prefix + chr(key).lower()
+    return ""
+
+
+def _view_source(value: int, shown: int, source: int) -> int:
+    """A surface offset inside a picture `shown` wide, in source pixels."""
+    if shown <= 0:
+        return 0
+    v = value
+    if v > shown - 1:
+        v = shown - 1
+    if v < 0:
+        v = 0
+    if source <= 0:
+        return v
+    return v * source // shown
+
+
+def view_native_surface_input(node: DuiViewNode, ui: Ui, events: list[DuiEvent], action: str, wid: int, x: int, y: int, w: int, h: int) -> bool:
+    """Pointer and key events of an image or video drawn at (x, y, w, h),
+    after `ui.interact(wid, ...)`. True when it was clicked."""
+    src_w = node.width
+    src_h = node.height
+    px = ui.pointer_x
+    py = ui.pointer_y
+    clicked = False
+    if ui.last.press_began:
+        ui.mem_set(wid, DUI_MEM_SCROLL_X, ui.press_x)
+        ui.mem_set(wid, DUI_MEM_SCROLL_Y, ui.press_y)
+        view_native_emit(events, node, action, node.src, _view_source(ui.press_x - x, w, src_w), _view_source(ui.press_y - y, h, src_h), PHASE_DOWN)
+    if ui.last.pressed:
+        last_x = ui.mem_get(wid, DUI_MEM_SCROLL_X, px)
+        last_y = ui.mem_get(wid, DUI_MEM_SCROLL_Y, py)
+        if px != last_x or py != last_y:
+            ui.mem_set(wid, DUI_MEM_SCROLL_X, px)
+            ui.mem_set(wid, DUI_MEM_SCROLL_Y, py)
+            view_native_emit(events, node, action, node.src, _view_source(px - x, w, src_w), _view_source(py - y, h, src_h), PHASE_MOVE)
+    if ui.last.released:
+        ux = px
+        uy = py
+        if ui.last.drag_released:
+            ux = ui.press_x + ui.last.drag_total_x
+            uy = ui.press_y + ui.last.drag_total_y
+        sx = _view_source(ux - x, w, src_w)
+        sy = _view_source(uy - y, h, src_h)
+        view_native_emit(events, node, action, node.src, sx, sy, PHASE_UP)
+        if ui.last.clicked:
+            view_native_emit(events, node, action, node.src, sx, sy, PHASE_CLICK)
+            clicked = True
+    if ui.last.focused:
+        ui.take_cancel()
+        i = 0
+        while i + 2 < len(ui.key_ev):
+            name = ""
+            if ui.key_ev[i] == 1:
+                name = view_native_key_name(ui.key_ev[i + 1], ui.key_ev[i + 2])
+            else:
+                at = ui.key_ev[i + 1]
+                name = ui.key_strs[at]
+            if name != "":
+                view_native_emit(events, node, action, name, 0, 0, PHASE_KEY)
+            i += 3
+    return clicked
