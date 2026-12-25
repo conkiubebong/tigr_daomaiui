@@ -1,6 +1,7 @@
 # Small system services: wide strings, clocks, command line, environment, files and fonts.
 
 import time
+import fs as dui_win32_fs
 from daomaiui.text.font_registry import dui_fonts_load_bytes
 from daomaiui.platform.win32_api import lstrlenW, lstrcpynW, GetFileAttributesW, GetCurrentProcess, CloseHandle, GetProcessTimes, WriteFile, GetEnvironmentVariableW, GetCommandLineW, CreateFileW
 
