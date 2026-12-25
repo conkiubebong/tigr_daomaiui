@@ -21,9 +21,28 @@ def dui_glyph_measure_text_fx(fc: DuiFace, s: str, px: int) -> int:
     return _dui_glyph_measure_text_64(fc, s, _dui_font_clamp_64(px * 64))
 
 
+# A frame measures the same runs again (layout, then paint, then the next frame),
+# so finished widths are kept per face. Both bounds keep the table small.
+_DUI_WIDTH_CACHE_RUNS = 4096
+_DUI_WIDTH_CACHE_CHARS = 256
+
+
 def _dui_glyph_measure_text_64(fc: DuiFace, s: str, size_64: int) -> int:
     if fc.font.err != TTF_OK:
         return 0
+    if len(s) > _DUI_WIDTH_CACHE_CHARS:
+        return _dui_glyph_shape_text_64(fc, s, size_64)
+    key = str(size_64) + ":" + s
+    if key in fc.widths:
+        return fc.widths[key]
+    width = _dui_glyph_shape_text_64(fc, s, size_64)
+    if len(fc.widths) >= _DUI_WIDTH_CACHE_RUNS:
+        fc.widths = {}
+    fc.widths[key] = width
+    return width
+
+
+def _dui_glyph_shape_text_64(fc: DuiFace, s: str, size_64: int) -> int:
     upem = fc.font.units_per_em
     half = upem // 2
     pen = 0

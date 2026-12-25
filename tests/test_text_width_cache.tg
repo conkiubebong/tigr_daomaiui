@@ -1,0 +1,31 @@
+# The per-face width cache returns what measuring from the font tables returns.
+from daomaiui.text.glyph_cache_face import dui_face_load, dui_face_ok
+from daomaiui.text.glyph_cache_text import _dui_glyph_measure_text_64, _dui_glyph_shape_text_64, _DUI_WIDTH_CACHE_RUNS, _DUI_WIDTH_CACHE_CHARS
+from tests.demo.test_font import dui_ttf_test_font_bytes
+
+
+def main():
+    face = dui_face_load(dui_ttf_test_font_bytes())
+    assert dui_face_ok(face), "test font loads"
+    for text in ["", "A", "ABCABC", "CAB CAB"]:
+        for size_64 in [12 * 64, 14 * 64, 896 + 32]:
+            want = _dui_glyph_shape_text_64(face, text, size_64)
+            assert _dui_glyph_measure_text_64(face, text, size_64) == want, "first measure"
+            assert _dui_glyph_measure_text_64(face, text, size_64) == want, "cached measure"
+    small = _dui_glyph_measure_text_64(face, "ABCABC", 12 * 64)
+    large = _dui_glyph_measure_text_64(face, "ABCABC", 24 * 64)
+    assert small > 0 and large > small, "the size is part of the key"
+
+    long = "ABC" * _DUI_WIDTH_CACHE_CHARS
+    held = len(face.widths)
+    assert _dui_glyph_measure_text_64(face, long, 12 * 64) == _dui_glyph_shape_text_64(face, long, 12 * 64)
+    assert len(face.widths) == held, "long runs are not kept"
+
+    for i in range(_DUI_WIDTH_CACHE_RUNS + 100):
+        run = "A" + str(i)
+        assert _dui_glyph_measure_text_64(face, run, 12 * 64) == _dui_glyph_shape_text_64(face, run, 12 * 64)
+        assert len(face.widths) <= _DUI_WIDTH_CACHE_RUNS, "the table stays bounded"
+    print("text width cache: ok")
+
+
+main()

@@ -32,6 +32,7 @@ class DuiFace:
     rw: int
     rh: int
     area2: int               # twice the signed outline area of the last glyph, 24.8^2
+    widths: dict[str, int]   # advance of runs already measured, 26.6; key: size and text
 
     def __init__(self):
         self.font = TtfFont()
@@ -52,6 +53,7 @@ class DuiFace:
         self.rw = 0
         self.rh = 0
         self.area2 = 0
+        self.widths = {}
 
 
 def _dui_glyph_cache_clear(fc: DuiFace):
