@@ -1,0 +1,73 @@
+"""Loopback static files for the WASM page of test_view_three_targets.tg.
+
+    static_server PORT DIRECTORY
+"""
+
+import fs
+import sys
+import time
+from tigr_net import listen, Conn
+
+
+def _type(name: str) -> str:
+    if name.endswith(".html"):
+        return "text/html; charset=utf-8"
+    if name.endswith(".js"):
+        return "text/javascript; charset=utf-8"
+    if name.endswith(".wasm"):
+        return "application/wasm"
+    return "application/octet-stream"
+
+
+def _serve(conn: Conn, root: str) -> None:
+    head: list[u8] = []
+    buf: list[u8] = [u8(0)] * 4096
+    conn.set_deadline(5000)
+    text = ""
+    while "\r\n\r\n" not in text and len(head) < 65536:
+        if conn.wait_readable(5000) != 1:
+            return
+        got = conn.try_read(buf, 0, 4096)
+        if got <= 0:
+            return
+        for i in range(got):
+            head.append(buf[i])
+        z: list[u8] = head[0:len(head)]
+        z.append(u8(0))
+        text = z.decode_utf8()
+    parts = text.split(" ")
+    if len(parts) < 2:
+        return
+    name = parts[1].split("?")[0][1:]
+    path = root + "\\" + name
+    if name == "" or ".." in name or "/" in name or "\\" in name or not fs.exists(path):
+        conn.write_text("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+        return
+    body: list[u8] = []
+    for value in fs.read_bytes(path):
+        body.append(u8(value))
+    conn.write_text("HTTP/1.1 200 OK\r\nContent-Type: " + _type(name) + "\r\nContent-Length: " + str(len(body)) + "\r\nConnection: close\r\n\r\n")
+    conn.write(body, 0, len(body))
+
+
+def _run() -> None:
+    listener = listen("127.0.0.1:" + sys.argv[1], 16)
+    assert listener.err == 0, "cannot listen"
+    open_conns: list[Conn] = []
+    while True:
+        conn = listener.try_accept()
+        if conn.err == 0:
+            open_conns.append(conn)
+        i = 0
+        while i < len(open_conns):
+            # A browser preconnect stays silent; serve whoever has spoken.
+            if open_conns[i].wait_readable(0) == 1:
+                _serve(open_conns[i], sys.argv[2])
+                open_conns[i].close()
+                open_conns.pop(i)
+            else:
+                i += 1
+        time.sleep(0.005)
+
+
+_run()

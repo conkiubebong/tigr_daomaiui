@@ -1,0 +1,360 @@
+"""Serve a DuiApp to remote renderers over WebSocket (docs/remote.md).
+
+    serve_app(MyApp(), "127.0.0.1:8770")          # blocks
+
+A host with its own loop embeds the server instead:
+
+    server = DuiRemoteServer(MyApp(), "127.0.0.1:8770", token)
+    if not server.ok: print(server.error)
+    while running:
+        ...
+        server.poll(0)          # never blocks with wait_ms 0
+
+Each connection gets `app.new_session()`, closed with `close()` when it ends.
+Without a token only loopback addresses can be bound, and browser pages from
+other origins are refused."""
+
+from tigr_net import listen, now_ms, sleep_ms, split_host_port, parse_ip, Listener, Conn, Poller, READABLE, WRITABLE
+from daomaiui.view_model import DuiApp
+from daomaiui.view_codec import view_encode_tree, view_decode_event, ViewReader, ViewWriter, VIEW_MAX_BYTES, VIEW_MAX_EVENT_BYTES
+from daomaiui.remote.ws import WsSocket, ws_accept_key, ws_frame, ws_bytes, WS_BINARY, WS_CLOSE, WS_PING, WS_PONG
+from daomaiui.remote.protocol import REMOTE_PROTOCOL, MSG_HELLO, MSG_WELCOME, MSG_TREE, MSG_EVENT, MSG_ACK
+from daomaiui.view_hook import DuiViewHost
+
+_MAX_HEAD = 8192
+_AUTH_MS = 5000
+_STALL_MS = 10000
+_MAX_MESSAGE = VIEW_MAX_EVENT_BYTES + 16
+_MAX_EVENTS_PER_POLL = 64
+_MAX_BACKLOG = 2097152
+
+_STATE_HTTP = 0
+_STATE_HELLO = 1
+_STATE_LIVE = 2
+
+
+def remote_host_is_loopback(host: str) -> bool:
+    if host == "localhost" or host == "::1" or host == "[::1]":
+        return True
+    ip = parse_ip(host)
+    return ip.is_valid() and host.startswith("127.")
+
+
+def _origin_is_loopback(origin: str) -> bool:
+    for prefix in ["http://localhost", "http://127.0.0.1", "http://[::1]", "https://localhost", "https://127.0.0.1", "https://[::1]"]:
+        if origin == prefix:
+            return True
+        if origin.startswith(prefix + ":"):
+            port = origin[len(prefix) + 1:len(origin)]
+            if port == "":
+                return False
+            i = 0
+            while i < len(port):
+                if port[i] < "0" or port[i] > "9":
+                    return False
+                i += 1
+            return True
+    return False
+
+
+def _same_secret(a: str, b: str) -> bool:
+    """Compare without an early exit on the first wrong byte."""
+    x = ws_bytes(a)
+    y = ws_bytes(b)
+    diff = len(x) ^ len(y)
+    i = 0
+    while i < len(x):
+        other = int(y[i]) if i < len(y) else 0
+        diff = diff | (int(x[i]) ^ other)
+        i += 1
+    return diff == 0
+
+
+class _Session:
+    ws: WsSocket
+    state: int
+    app: DuiApp
+    last_tree: list[u8]
+    has_tree: bool
+    ack: int
+    ack_due: bool
+    deadline: int        # for the handshake
+    progress_ms: int     # last time output moved
+    next_view_ms: int
+    closing: bool
+
+    def __init__(self, conn: Conn, app: DuiApp):
+        self.ws = WsSocket(conn, True, _MAX_MESSAGE)
+        self.state = _STATE_HTTP
+        self.app = app
+        self.last_tree = []
+        self.has_tree = False
+        self.ack = 0
+        self.ack_due = False
+        self.deadline = now_ms() + _AUTH_MS
+        self.progress_ms = now_ms()
+        self.next_view_ms = 0
+        self.closing = False
+
+
+class DuiRemoteServer:
+    app: DuiApp
+    listener: Listener
+    ok: bool
+    error: str
+    port: int                    # the bound port (useful with port 0)
+    token: str
+    sessions: list[_Session]
+    allowed_origins: list[str]   # extra browser origins accepted without a token
+    max_clients: int
+    refresh_ms: int              # how often view() is re-read for backend changes
+
+    def __init__(self, app: DuiApp, address: str = "127.0.0.1:8770", token: str = ""):
+        self.app = app
+        self.token = token
+        self.sessions = []
+        self.allowed_origins = []
+        self.max_clients = 8
+        self.refresh_ms = 100
+        self.port = 0
+        self.ok = False
+        self.error = ""
+        hp = split_host_port(address)
+        if hp.err != "":
+            self.error = "bad address: " + address
+            self.listener = Listener(-1, -1)
+            return
+        if token == "" and not remote_host_is_loopback(hp.host):
+            self.error = "a token is required to listen on " + address
+            self.listener = Listener(-1, -1)
+            return
+        self.listener = listen(address, 8)
+        if self.listener.err != 0:
+            self.error = "cannot listen on " + address
+            return
+        self.port = self.listener.addr().port
+        self.ok = True
+
+    def client_count(self) -> int:
+        """Authenticated connections."""
+        n = 0
+        for s in self.sessions:
+            if s.state == _STATE_LIVE:
+                n += 1
+        return n
+
+    def invalidate(self) -> None:
+        """Re-read every view() on the next poll instead of after refresh_ms."""
+        for s in self.sessions:
+            s.next_view_ms = 0
+
+    def _send(self, s: _Session, kind: int, ack: int, body: list[u8]) -> None:
+        w = ViewWriter(VIEW_MAX_BYTES + 16)
+        w.byte(kind)
+        if kind == MSG_WELCOME:
+            w.byte(REMOTE_PROTOCOL)
+        else:
+            w.uint(ack)
+        for b in body:
+            w.data.append(b)
+        if s.ws.pending_out() == 0:
+            s.progress_ms = now_ms()
+        s.ws.queue(ws_frame(WS_BINARY, w.data))
+
+    def _handshake(self, s: _Session) -> None:
+        head = s.ws.take_http_head(_MAX_HEAD)
+        if head == "":
+            return
+        lines = head.split("\r\n")
+        first = lines[0].split(" ")
+        key = ""
+        upgrade = ""
+        version = ""
+        origin = ""
+        i = 1
+        while i < len(lines):
+            colon = lines[i].find(":", 0)
+            if colon > 0:
+                name = lines[i][0:colon].lower()
+                value = lines[i][colon + 1:len(lines[i])].strip()
+                if name == "sec-websocket-key":
+                    key = value
+                elif name == "upgrade":
+                    upgrade = value.lower()
+                elif name == "sec-websocket-version":
+                    version = value
+                elif name == "origin":
+                    origin = value
+            i += 1
+        status = ""
+        if len(first) != 3 or first[0] != "GET" or upgrade != "websocket" or version != "13" or len(key) != 24:
+            status = "400 Bad Request"
+        elif origin != "" and self.token == "" and not _origin_is_loopback(origin) and origin not in self.allowed_origins:
+            status = "403 Forbidden"
+        if status != "":
+            s.ws.queue(ws_bytes("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"))
+            s.closing = True
+            return
+        s.ws.queue(ws_bytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + ws_accept_key(key) + "\r\n\r\n"))
+        s.state = _STATE_HELLO
+
+    def _message(self, s: _Session, data: list[u8]) -> None:
+        r = ViewReader(data)
+        kind = r.byte()
+        if s.state == _STATE_HELLO:
+            if kind != MSG_HELLO or r.byte() != REMOTE_PROTOCOL:
+                raise ValueError("expected HELLO")
+            token = r.text()
+            r.done()
+            if self.token != "" and not _same_secret(self.token, token):
+                raise ValueError("bad token")
+            s.app = self.app.new_session()
+            s.state = _STATE_LIVE
+            s.next_view_ms = 0
+            empty: list[u8] = []
+            self._send(s, MSG_WELCOME, 0, empty)
+            return
+        if kind != MSG_EVENT:
+            raise ValueError("unexpected message")
+        seq = r.uint()
+        event = view_decode_event(data[r.pos:len(data)])
+        s.app.update(event)
+        s.ack = seq
+        s.ack_due = True
+        s.next_view_ms = 0
+
+    def _read(self, s: _Session) -> None:
+        if s.ws.pending_out() > _MAX_BACKLOG:
+            return
+        s.ws.fill()
+        if s.state == _STATE_HTTP:
+            self._handshake(s)
+            if s.state == _STATE_HTTP:
+                return
+        handled = 0
+        while handled < _MAX_EVENTS_PER_POLL and not s.closing:
+            # A peer that closed right after writing still has its frames read.
+            was_dead = s.ws.dead
+            s.ws.dead = False
+            op = s.ws.next_message()
+            s.ws.dead = s.ws.dead or was_dead
+            if op < 0:
+                break
+            handled += 1
+            if op == WS_PING:
+                s.ws.queue(ws_frame(WS_PONG, s.ws.message))
+            elif op == WS_CLOSE:
+                s.ws.queue(ws_frame(WS_CLOSE, []))
+                s.closing = True
+            elif op == WS_BINARY:
+                self._message(s, s.ws.message)
+            elif op != WS_PONG:
+                s.closing = True
+
+    def _publish(self, s: _Session) -> None:
+        """Send the tree when it differs from the last one sent."""
+        if s.state != _STATE_LIVE or s.closing:
+            return
+        if not s.ack_due and now_ms() < s.next_view_ms:
+            return
+        if not s.ack_due and s.ws.pending_out() > 0:
+            return                      # a slow client gets the newest tree later
+        tree = view_encode_tree(s.app.view())
+        s.next_view_ms = now_ms() + self.refresh_ms
+        if not s.has_tree or tree != s.last_tree:
+            self._send(s, MSG_TREE, s.ack, tree)
+            s.last_tree = tree
+            s.has_tree = True
+        elif s.ack_due:
+            empty: list[u8] = []
+            self._send(s, MSG_ACK, s.ack, empty)
+        s.ack_due = False
+
+    def _step(self, s: _Session) -> bool:
+        """Advance one connection; False when it is finished."""
+        try:
+            if not s.closing:
+                self._read(s)
+                self._publish(s)
+        except Exception as error:
+            # Bad input or a failing app ends this connection only.
+            print("remote ui: connection closed: " + str(error))
+            s.ws.queue(ws_frame(WS_CLOSE, []))
+            s.closing = True
+        if s.ws.flush():
+            s.progress_ms = now_ms()
+        if s.ws.dead:
+            return False
+        if s.ws.pending_out() == 0:
+            if s.closing:
+                return False
+        elif now_ms() - s.progress_ms > _STALL_MS:
+            return False
+        return s.state == _STATE_LIVE or now_ms() <= s.deadline
+
+    def poll(self, wait_ms: int = 0) -> None:
+        """Accept, read events and send changed trees. Waits at most `wait_ms`
+        for socket activity first."""
+        if not self.ok:
+            return
+        if wait_ms > 0:
+            poller = Poller()
+            poller.add(self.listener.fd, 0, READABLE)
+            for s in self.sessions:
+                interest = READABLE
+                if s.ws.pending_out() > 0:
+                    interest = READABLE | WRITABLE
+                poller.add(s.ws.conn.fd, 1, interest)
+            if poller.wait(wait_ms) < 0:
+                sleep_ms(wait_ms)
+        accepted = 0
+        while accepted < 8:
+            conn = self.listener.try_accept()
+            if conn.err != 0:
+                break
+            accepted += 1
+            if len(self.sessions) >= self.max_clients:
+                conn.close()
+            else:
+                self.sessions.append(_Session(conn, self.app))
+        keep: list[_Session] = []
+        for s in self.sessions:
+            if self._step(s):
+                keep.append(s)
+            else:
+                self._end(s)
+        self.sessions = keep
+
+    def _end(self, s: _Session) -> None:
+        s.ws.close()
+        if s.state == _STATE_LIVE:          # only these have their own app
+            try:
+                s.app.close()
+            except Exception as error:
+                print("remote ui: close failed: " + str(error))
+
+    def close(self) -> None:
+        for s in self.sessions:
+            self._end(s)
+        empty: list[_Session] = []
+        self.sessions = empty
+        if self.ok:
+            self.listener.close()
+            self.ok = False
+
+
+def serve_app(app: DuiApp, address: str = "127.0.0.1:8770", token: str = "", mcp: DuiViewHost = DuiViewHost()) -> None:
+    """Serve `app` until the process ends. `mcp` is off by default:
+    `daomaiui.debug.view_mcp_host.dui_view_mcp(port, token)`."""
+    server = DuiRemoteServer(app, address, token)
+    if not server.ok:
+        print("serve_app: " + server.error)
+        return
+    print("serve_app: listening on port " + str(server.port))
+    mcp.attach(app, "remote")
+    while server.ok:
+        server.poll(20)
+        mcp.poll()
+        if mcp.take_changed():
+            server.invalidate()
+    mcp.close()

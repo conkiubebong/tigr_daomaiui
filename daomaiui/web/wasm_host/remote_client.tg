@@ -1,0 +1,7 @@
+# The generic WASM client of a serve_app gateway; see daomaiui/run_wasm_remote.tg.
+#   daomai build daomaiui/web/wasm_host/remote_client.tg --wasm --path . -o dist/app.wasm
+
+from daomaiui.run_wasm_remote import run_wasm_remote
+
+
+run_wasm_remote()

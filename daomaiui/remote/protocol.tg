@@ -1,0 +1,9 @@
+# Message types of the remote UI (docs/remote.md). Pure constants, shared by
+# the server, the native client and the WASM client.
+
+REMOTE_PROTOCOL = 1
+MSG_HELLO = 1       # client: u8 protocol, text token
+MSG_WELCOME = 2     # server: u8 protocol
+MSG_TREE = 3        # server: uint ack, encoded tree
+MSG_EVENT = 4       # client: uint seq, encoded event
+MSG_ACK = 5         # server: uint ack (the tree did not change)

@@ -1,0 +1,34 @@
+# What a runner (run_native, run_web, serve_app, run_wasm, ...) calls on an
+# optional companion, such as the view MCP server. Pure Tigr with no other
+# dependency, so an app that does not opt in links no sockets and no JSON.
+
+from daomaiui.view_model import DuiApp
+from daomaiui.render.raster import UiFramebuffer
+
+
+class DuiViewHost:
+    """The default does nothing. MCP: `daomaiui.debug.view_mcp_host` (native,
+    Web, remote) and `daomaiui.debug.view_mcp_wasm` (browser)."""
+
+    def attach(self, app: DuiApp, target: str) -> None:
+        """Once, before the loop. `target` is "native", "web", "remote" or "wasm"."""
+        pass
+
+    def after_frame(self, framebuffer: UiFramebuffer) -> None:
+        """After a frame was rendered (native and WASM)."""
+        pass
+
+    def wait_ms(self, default: int) -> int:
+        """How long the loop may sleep; -1 means until input."""
+        return default
+
+    def poll(self) -> None:
+        """Once per loop turn; never blocks."""
+        pass
+
+    def take_changed(self) -> bool:
+        """True once after the host changed application state."""
+        return False
+
+    def close(self) -> None:
+        pass

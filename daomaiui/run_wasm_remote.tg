@@ -1,0 +1,106 @@
+# The WASM client of a gateway running serve_app (docs/remote.md). It needs no
+# tigr_net: the page owns the WebSocket and passes the binary messages through.
+#
+#   daomai build daomaiui/web/wasm_host/remote_client.tg --wasm --path . -o dist/app.wasm
+#   index.html?remote=ws://127.0.0.1:8770#token=SECRET
+#
+# The same module serves any gateway; no application code is in it.
+
+import mem
+from daomaiui.view_model import DuiApp, view_page
+from daomaiui.view_hook import DuiViewHost
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.remote.mirror import DuiRemoteMirror
+from daomaiui.run_wasm import run_wasm
+
+_EV_OPEN = 0       # payload: the token, UTF-8
+_EV_MESSAGE = 1    # payload: one binary message of the server
+_EV_CLOSED = 2
+
+
+@extern("C", dll="tigr", name="dui_ws_send")
+def _host_ws_send(pointer: int, length: int) -> None:
+    """The host copies the bytes before returning."""
+    pass
+
+
+@extern("C", dll="tigr", name="dui_ws_close")
+def _host_ws_close() -> None:
+    pass
+
+
+class _WasmRemote(DuiRemoteMirror):
+    def __init__(self):
+        # Fields of a base class from another module must be assigned here:
+        # DaoMai 0.2.46 does not see them when only a base method sets them.
+        self.ready = False
+        self.error = ""
+        self.root = view_page("")
+        self.tree_bytes = []
+        self.version = 0
+        self.seq = 0
+        self.acked = 0
+        self.base = []
+        self.pending = []
+        self._status("Connecting...")
+
+    def _transmit(self, message: list[u8]) -> None:
+        n = len(message)
+        at = mem.alloc(n)
+        i = 0
+        while i < n:
+            mem.write_u8(at + i, int(message[i]))
+            i += 1
+        _host_ws_send(at, n)
+        mem.free(at)
+
+    def _disconnect(self) -> None:
+        _host_ws_close()
+
+
+_DUI_REMOTE = _WasmRemote()
+
+
+@callback("C")
+def dui_wasm_remote(kind: i32, ptr: i32, length: i32) -> None:
+    what = int(kind)
+    if what == _EV_CLOSED:
+        _DUI_REMOTE._fail("connection closed" if _DUI_REMOTE.ready else "connection refused or bad token")
+        return
+    n = int(length)
+    at = int(ptr)
+    data: list[u8] = bytearray(n)
+    i = 0
+    while i < n:
+        data[i] = u8(mem.read_u8(at + i))
+        i += 1
+    try:
+        if what == _EV_OPEN:
+            _DUI_REMOTE._hello(data.decode_utf8(n))
+        elif what == _EV_MESSAGE:
+            _DUI_REMOTE._message(data)
+    except ValueError as error:
+        _DUI_REMOTE._fail(str(error))
+
+
+class _RemoteHost(DuiViewHost):
+    """Keeps unacknowledged edits after each frame, then the caller's host."""
+    inner: DuiViewHost
+
+    def __init__(self, inner: DuiViewHost):
+        self.inner = inner
+
+    def attach(self, app: DuiApp, target: str) -> None:
+        self.inner.attach(app, target)
+
+    def after_frame(self, framebuffer: UiFramebuffer) -> None:
+        _DUI_REMOTE.after_frame()
+        self.inner.after_frame(framebuffer)
+
+
+def run_wasm_remote(host: DuiViewHost = DuiViewHost()) -> None:
+    """Call last, like run_wasm. The page supplies the address and token
+    (`duiWasm.start({remote: {url, token}})`)."""
+    keep: list[int] = [callback_address(dui_wasm_remote)]
+    assert len(keep) == 1
+    run_wasm(_DUI_REMOTE, _RemoteHost(host))

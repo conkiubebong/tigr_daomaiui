@@ -1,0 +1,316 @@
+# The part of RFC 6455 the remote UI needs: accept key, frames, message
+# reassembly, and buffered non-blocking socket I/O.
+
+from tigr_net import Conn, NET_E_WOULDBLOCK, NET_E_INTR
+
+WS_CONT = 0
+WS_TEXT = 1
+WS_BINARY = 2
+WS_CLOSE = 8
+WS_PING = 9
+WS_PONG = 10
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_WS_B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+_WS_CHUNK = 4096
+
+
+def _ws_sha1(data: list[u8]) -> list[u8]:
+    msg: list[u8] = []
+    for byte0 in data:
+        msg.append(byte0)
+    bit_len = len(msg) * 8
+    msg.append(u8(0x80))
+    while (len(msg) % 64) != 56:
+        msg.append(u8(0))
+    shift = 56
+    while shift >= 0:
+        msg.append(u8((bit_len >> shift) & 255))
+        shift -= 8
+    h: list[u32] = [u32(0x67452301), u32(0xEFCDAB89), u32(0x98BADCFE), u32(0x10325476), u32(0xC3D2E1F0)]
+    off = 0
+    while off < len(msg):
+        w: list[u32] = []
+        i = 0
+        while i < 16:
+            p = off + i * 4
+            w.append((u32(msg[p]) << 24) | (u32(msg[p + 1]) << 16) | (u32(msg[p + 2]) << 8) | u32(msg[p + 3]))
+            i += 1
+        while i < 80:
+            w.append((w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1))
+            i += 1
+        a: u32 = h[0]
+        b: u32 = h[1]
+        c: u32 = h[2]
+        d: u32 = h[3]
+        e: u32 = h[4]
+        i = 0
+        while i < 80:
+            if i < 20:
+                f: u32 = (b & c) | ((~b) & d)
+                k = u32(0x5A827999)
+            elif i < 40:
+                f = b ^ c ^ d
+                k = u32(0x6ED9EBA1)
+            elif i < 60:
+                f = (b & c) | (b & d) | (c & d)
+                k = u32(0x8F1BBCDC)
+            else:
+                f = b ^ c ^ d
+                k = u32(0xCA62C1D6)
+            t = a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(w[i])
+            e = d
+            d = c
+            c = b.rotate_left(30)
+            b = a
+            a = t
+            i += 1
+        h[0] = h[0].wrapping_add(a)
+        h[1] = h[1].wrapping_add(b)
+        h[2] = h[2].wrapping_add(c)
+        h[3] = h[3].wrapping_add(d)
+        h[4] = h[4].wrapping_add(e)
+        off += 64
+    out: list[u8] = []
+    for word in h:
+        out.append(u8((word >> 24) & u32(255)))
+        out.append(u8((word >> 16) & u32(255)))
+        out.append(u8((word >> 8) & u32(255)))
+        out.append(u8(word & u32(255)))
+    return out
+
+
+def ws_base64(data: list[u8]) -> str:
+    out = ""
+    i = 0
+    while i < len(data):
+        a = int(data[i])
+        b = int(data[i + 1]) if i + 1 < len(data) else 0
+        c = int(data[i + 2]) if i + 2 < len(data) else 0
+        n = (a << 16) | (b << 8) | c
+        out += _WS_B64[(n >> 18) & 63]
+        out += _WS_B64[(n >> 12) & 63]
+        out += _WS_B64[(n >> 6) & 63] if i + 1 < len(data) else "="
+        out += _WS_B64[n & 63] if i + 2 < len(data) else "="
+        i += 3
+    return out
+
+
+def ws_bytes(text: str) -> list[u8]:
+    raw: list[u8] = text.encode_utf8z()
+    raw.pop()
+    return raw
+
+
+def ws_accept_key(key: str) -> str:
+    return ws_base64(_ws_sha1(ws_bytes(key + _WS_GUID)))
+
+
+def ws_frame(opcode: int, payload: list[u8], mask: int = -1) -> list[u8]:
+    """One final frame. Clients pass a 32-bit `mask`; servers leave it -1."""
+    n = len(payload)
+    out: list[u8] = [u8(128 | opcode)]
+    mask_bit = 128 if mask >= 0 else 0
+    if n < 126:
+        out.append(u8(mask_bit | n))
+    elif n <= 65535:
+        out.append(u8(mask_bit | 126))
+        out.append(u8(n >> 8))
+        out.append(u8(n & 255))
+    else:
+        out.append(u8(mask_bit | 127))
+        shift = 56
+        while shift >= 0:
+            out.append(u8((n >> shift) & 255))
+            shift -= 8
+    if mask < 0:
+        for b in payload:
+            out.append(b)
+        return out
+    key: list[int] = [(mask >> 24) & 255, (mask >> 16) & 255, (mask >> 8) & 255, mask & 255]
+    for k in key:
+        out.append(u8(k))
+    i = 0
+    while i < n:
+        out.append(u8(int(payload[i]) ^ key[i & 3]))
+        i += 1
+    return out
+
+
+class WsSocket:
+    """Buffers around one non-blocking Conn. `dead` is set on any I/O or
+    protocol error; `next_message` yields whole messages."""
+
+    conn: Conn
+    inbox: list[u8]
+    taken: int
+    out: list[u8]
+    sent: int
+    dead: bool
+    need_mask: bool       # True on the server: client frames must be masked
+    max_message: int
+    partial: list[u8]
+    partial_op: int
+    message: list[u8]     # the payload of the last message
+
+    def __init__(self, conn: Conn, need_mask: bool, max_message: int):
+        self.conn = conn
+        self.inbox = []
+        self.taken = 0
+        self.out = []
+        self.sent = 0
+        self.dead = False
+        self.need_mask = need_mask
+        self.max_message = max_message
+        self.partial = []
+        self.partial_op = -1
+        self.message = []
+
+    def pending_out(self) -> int:
+        return len(self.out) - self.sent
+
+    def buffered(self) -> int:
+        return len(self.inbox) - self.taken
+
+    def queue(self, data: list[u8]) -> None:
+        for b in data:
+            self.out.append(b)
+
+    def flush(self) -> bool:
+        """Send what the socket takes now; True when bytes moved."""
+        if self.dead or self.pending_out() == 0:
+            return False
+        n = self.conn.try_write(self.out, self.sent, len(self.out) - self.sent)
+        if n < 0:
+            if n != 0 - NET_E_WOULDBLOCK and n != 0 - NET_E_INTR:
+                self.dead = True
+            return False
+        self.sent += n
+        if self.sent >= len(self.out):
+            empty: list[u8] = []
+            self.out = empty
+            self.sent = 0
+        return n > 0
+
+    def fill(self) -> None:
+        """Read what is there, keeping at most one maximal frame buffered."""
+        if self.dead:
+            return
+        if self.taken > 0:
+            self.inbox = self.inbox[self.taken:len(self.inbox)]
+            self.taken = 0
+        buf: list[u8] = [u8(0)] * _WS_CHUNK
+        while len(self.inbox) <= self.max_message + 14:
+            n = self.conn.try_read(buf, 0, _WS_CHUNK)
+            if n == 0:
+                self.dead = True
+                return
+            if n < 0:
+                if n != 0 - NET_E_WOULDBLOCK and n != 0 - NET_E_INTR:
+                    self.dead = True
+                return
+            i = 0
+            while i < n:
+                self.inbox.append(buf[i])
+                i += 1
+
+    def take_http_head(self, limit: int) -> str:
+        """The request or response head through the blank line, or "" while
+        incomplete. Non-ASCII or oversized input kills the socket."""
+        i = self.taken
+        while i + 4 <= len(self.inbox):
+            if self.inbox[i] == u8(13) and self.inbox[i + 1] == u8(10) and self.inbox[i + 2] == u8(13) and self.inbox[i + 3] == u8(10):
+                if i + 4 - self.taken > limit:
+                    break
+                raw: list[u8] = self.inbox[self.taken:i + 4]
+                for b in raw:
+                    if b == u8(0) or int(b) > 127:
+                        self.dead = True
+                        return ""
+                raw.append(u8(0))
+                self.taken = i + 4
+                return raw.decode_utf8()
+            i += 1
+        if self.buffered() > limit:
+            self.dead = True
+        return ""
+
+    def next_message(self) -> int:
+        """The opcode of the next complete message (payload in `message`),
+        or -1. Control frames are returned as they arrive."""
+        while not self.dead:
+            have = self.buffered()
+            if have < 2:
+                return -1
+            at = self.taken
+            b0 = int(self.inbox[at])
+            b1 = int(self.inbox[at + 1])
+            opcode = b0 & 15
+            final = (b0 & 128) != 0
+            masked = (b1 & 128) != 0
+            n = b1 & 127
+            head = 2
+            if (b0 & 112) != 0 or masked != self.need_mask:
+                self.dead = True
+                return -1
+            if n == 126:
+                if have < 4:
+                    return -1
+                n = (int(self.inbox[at + 2]) << 8) | int(self.inbox[at + 3])
+                head = 4
+            elif n == 127:
+                if have < 10:
+                    return -1
+                n = 0
+                i = 2
+                while i < 10:
+                    n = (n << 8) | int(self.inbox[at + i])
+                    i += 1
+                    if n > self.max_message:
+                        self.dead = True
+                        return -1
+                head = 10
+            if n > self.max_message or (opcode >= 8 and (n > 125 or not final)):
+                self.dead = True
+                return -1
+            mask_at = at + head
+            if masked:
+                head += 4
+            if have < head + n:
+                return -1
+            payload: list[u8] = []
+            start = at + head
+            i = 0
+            while i < n:
+                v = int(self.inbox[start + i])
+                if masked:
+                    v = v ^ int(self.inbox[mask_at + (i & 3)])
+                payload.append(u8(v))
+                i += 1
+            self.taken += head + n
+            if opcode == WS_CLOSE or opcode == WS_PING or opcode == WS_PONG:
+                self.message = payload
+                return opcode
+            if opcode == WS_CONT:
+                if self.partial_op < 0 or len(self.partial) + n > self.max_message:
+                    self.dead = True
+                    return -1
+                for b in payload:
+                    self.partial.append(b)
+            elif (opcode == WS_TEXT or opcode == WS_BINARY) and self.partial_op < 0:
+                self.partial = payload
+                self.partial_op = opcode
+            else:
+                self.dead = True
+                return -1
+            if final:
+                done_op = self.partial_op
+                self.message = self.partial
+                empty: list[u8] = []
+                self.partial = empty
+                self.partial_op = -1
+                return done_op
+        return -1
+
+    def close(self) -> None:
+        self.conn.close()
+        self.dead = True

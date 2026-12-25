@@ -1,0 +1,46 @@
+# The Win32 window loop of a portable DuiApp. Build it (`daomai build`), a
+# window cannot run under `daomai run`.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.text.font_registry_faces import dui_fonts_load_file
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_model import DuiApp
+from daomaiui.view_native import view_frame_native, view_native_images
+from daomaiui.view_hook import DuiViewHost
+
+
+def run_native(app: DuiApp, title: str, width: int, height: int, mcp: DuiViewHost = DuiViewHost()) -> None:
+    """Open a `width` x `height` point window and run `app` until it closes.
+    `mcp` is off by default: `daomaiui.debug.view_mcp_host.dui_view_mcp(port, token)`."""
+    win = UiWindow()
+    if not win.open(title, width, height):
+        print("run_native: could not open the window")
+        return
+    ui = Ui()
+    ui.style = dui_viewphone_light()
+    regular = dui_fonts_load_file("C:\\Windows\\Fonts\\segoeui.ttf")
+    if regular != 0:
+        bold = dui_fonts_load_file("C:\\Windows\\Fonts\\seguisb.ttf")
+        if bold == 0:
+            bold = regular
+        ui.style.set_fonts_px(regular, bold, 14)
+    inp = UiInput()
+    fb = UiFramebuffer()
+    images = view_native_images()
+    mcp.attach(app, "native")
+    while win.poll(inp, mcp.wait_ms(ui.out.repaint_after_ms)):
+        ui.begin_frame(inp)
+        view_frame_native(app, ui)
+        ui.end_frame()
+        inp.frame_done()
+        win.apply(ui.out)
+        win.render_images_and_present(fb, ui.draw, images)
+        mcp.after_frame(fb)
+        mcp.poll()
+        if mcp.take_changed():
+            ui.out.request_repaint(0)
+    mcp.close()
+    win.close()

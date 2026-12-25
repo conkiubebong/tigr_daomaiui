@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DaoMaiUI</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; }
+  #dui-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  #dui-error { position: fixed; left: 8px; bottom: 8px; margin: 0; color: #b00; font: 13px monospace; white-space: pre-wrap; }
+</style>
+</head>
+<body>
+<canvas id="dui-canvas"></canvas>
+<pre id="dui-error"></pre>
+<script src="dui_wasm.js"></script>
+<script>
+  // index.html?wasm=app.wasm&font=font.ttf&bold=font-bold.ttf (these are the defaults)
+  (function () {
+    var q = new URLSearchParams(location.search);
+    // Remote gateway and MCP: ?remote=ws://host:port&mcp=PORT#token=..&mcp_token=..
+    // Tokens go after "#", which the browser never sends to a server.
+    var secret = new URLSearchParams(location.hash.slice(1));
+    window.duiApp = duiWasm.start({
+      canvas: document.getElementById("dui-canvas"),
+      wasm: q.get("wasm") || "app.wasm",
+      font: q.get("font") || "font.ttf",
+      bold: q.get("bold") || "font-bold.ttf",
+      remote: q.get("remote") ? { url: q.get("remote"), token: secret.get("token") || "" } : null,
+      mcp: q.get("mcp") ? { port: q.get("mcp"), token: secret.get("mcp_token") || "" } : null,
+      onError: function (message) { document.getElementById("dui-error").textContent += message + "\n"; },
+    });
+  })();
+</script>
+</body>
+</html>

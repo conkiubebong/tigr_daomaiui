@@ -1,0 +1,243 @@
+# Server-rendered Web renderer of the portable view tree.
+#
+# The markup carries `data-dui-*` hooks and records one `dui-*` enhancement per
+# interaction used. Without a script (plain WebDocument) it stays static HTML;
+# daomaiui.run_web serves the matching scripts.
+
+from daomaiui.web.server import WebDocument
+from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_semantic_attrs
+from daomaiui.theme.viewphone import ViewphonePalette, dui_viewphone_palette_light
+from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO
+
+
+def _css_hex(value: int) -> str:
+    digits = "0123456789abcdef"
+    return digits[(value >> 4) & 15] + digits[value & 15]
+
+
+def _css_color(argb: int) -> str:
+    """0xAARRGGBB as a CSS `#rrggbb[aa]` colour."""
+    out = "#" + _css_hex((argb >> 16) & 255) + _css_hex((argb >> 8) & 255) + _css_hex(argb & 255)
+    alpha = (argb >> 24) & 255
+    if alpha != 255:
+        out = out + _css_hex(alpha)
+    return out
+
+
+def _view_theme_css() -> str:
+    """The light ViewPhone look, built from the same tokens as the native style."""
+    p = dui_viewphone_palette_light()
+    names = ["accent", "strong", "on-accent", "canvas", "panel", "input", "line", "line2", "text", "muted", "hint", "modal", "modal-line", "btn", "btn-hover", "btn-active", "halo", "tile"]
+    colors = [p.accent, p.accent_strong, p.on_accent, p.canvas, p.panel, p.input, p.line, p.line2, p.text, p.muted, p.hint, p.modal, p.modal_border, p.btn_fill, p.btn_fill_hover, p.btn_fill_active, p.focus_halo, p.tile]
+    vars = ""
+    i = 0
+    while i < len(names):
+        vars = vars + "--dui-" + names[i] + ":" + _css_color(colors[i]) + ";"
+        i += 1
+    radius = str(p.radius_px) + "px"
+    modal_radius = str(p.radius_modal_px) + "px"
+    height = str(p.control_h_px) + "px"
+    pad = str(p.pad_y_px) + "px " + str(p.pad_x_px) + "px"
+    css = ":root{" + vars + "}"
+    css = css + "*{box-sizing:border-box}body{margin:0;background:var(--dui-canvas);color:var(--dui-text);font:" + str(p.font_body_px) + "px/1.45 'Segoe UI',system-ui,sans-serif}"
+    css = css + ".dui-page{display:flex;flex-direction:column;align-items:flex-start;padding:16px;gap:8px}"
+    css = css + "h1,p{margin:0}h1{font-size:" + str(p.font_heading_px) + "px;font-weight:600}a{color:var(--dui-accent)}"
+    css = css + "[style*='border-width']{border-style:solid;border-color:var(--dui-line2)}"
+    css = css + "form,.dui-group,.dui-column{display:flex;flex-direction:column;align-items:flex-start;gap:8px}"
+    css = css + ".dui-row{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;align-self:stretch}"
+    css = css + ".dui-grid{display:grid;align-self:stretch;align-items:start}.dui-grid>*{min-width:0}"
+    css = css + ".dui-group{background:var(--dui-panel);border:1px solid var(--dui-line);border-radius:" + str(p.radius_card_px) + "px;padding:12px}.dui-row>.dui-group{flex:1 1 0;min-width:0}"
+    css = css + "button,input,select,textarea{font:inherit;color:inherit;border-radius:" + radius + "}"
+    css = css + "button{min-height:" + height + ";padding:" + pad + ";border:0;background:var(--dui-btn);cursor:pointer}button:hover{background:var(--dui-btn-hover)}button:active{background:var(--dui-btn-active)}"
+    css = css + "input:not([type=checkbox]):not([type=range]),select,textarea{min-height:" + height + ";width:200px;max-width:100%;padding:" + pad + ";background:var(--dui-input);border:1px solid var(--dui-line2)}textarea{min-height:80px}"
+    css = css + "::placeholder{color:var(--dui-hint)}:focus-visible{outline:none;border-color:var(--dui-accent);box-shadow:0 0 0 " + str(p.focus_halo_px) + "px var(--dui-halo)}"
+    css = css + "input[type=checkbox],input[type=range]{accent-color:var(--dui-accent)}input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px}input[type=range]{width:" + str(p.slider_w_px) + "px}"
+    css = css + "progress{width:200px;height:" + str(p.progress_h_px) + "px;accent-color:var(--dui-accent)}"
+    css = css + "[role=tablist]{display:flex;flex-wrap:wrap;gap:8px}[role=tab]{color:var(--dui-accent)}[role=tab][aria-selected=true]{background:var(--dui-accent);color:var(--dui-on-accent)}[role=tab][aria-selected=true]:hover{background:var(--dui-strong)}"
+    css = css + ".dui-media{display:block;align-self:flex-start;max-width:100%;max-height:80vh;width:auto;height:auto;background:var(--dui-tile);border-radius:" + str(p.radius_tile_px) + "px}.dui-media[data-dui-pointer]{touch-action:none;cursor:pointer;user-select:none}"
+    css = css + ".dui-scrim{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:#2a1a1a59}"
+    css = css + ".dui-dialog{display:flex;flex-direction:column;min-width:min(360px,100%);max-width:100%;max-height:100%;background:var(--dui-modal);border:2px solid var(--dui-modal-line);border-radius:" + modal_radius + ";box-shadow:0 1px 1px #00000005,0 4px 12px #0000000d,0 16px 40px #0000001f}"
+    css = css + ".dui-dialog-head{display:flex;align-items:center;gap:16px;min-height:" + str(p.modal_header_h_px) + "px;padding:0 " + str(p.modal_pad_x_px) + "px;font-size:" + str(p.font_heading_px) + "px;font-weight:600}"
+    css = css + ".dui-dialog-body{display:flex;flex-direction:column;align-items:flex-start;gap:8px;overflow:auto;padding:" + str(p.modal_pad_top_px) + "px " + str(p.modal_pad_x_px) + "px " + str(p.modal_pad_bottom_px) + "px}"
+    return css
+
+
+def _view_hook(kind: str, on: str) -> str:
+    if on == "":
+        return ""
+    return " data-dui-" + kind + "=\"" + web_escape_attr(on) + "\""
+
+
+def _view_mark(doc: WebDocument, at: int, attrs: str) -> None:
+    """Add attributes to the control whose opening tag is doc.body[at]."""
+    if attrs == "":
+        return
+    html = doc.body[at]
+    cut = 0
+    if html.startswith("<label><input"):
+        cut = len("<label><input")
+    else:
+        while cut < len(html) and html[cut:cut + 1] != " " and html[cut:cut + 1] != ">":
+            cut += 1
+    doc.body[at] = html[0:cut] + attrs + html[cut:len(html)]
+
+
+def _view_action(node: DuiViewNode) -> str:
+    """The event name of a node, as in the native renderer."""
+    if node.on != "":
+        return node.on
+    return node.name
+
+
+def _view_from(node: DuiViewNode) -> str:
+    """Tells the script which node_id to put in `DuiEvent.node`."""
+    return _view_hook("node", node.node_id)
+
+
+def _view_click(doc: WebDocument, node: DuiViewNode, action: str, value: str) -> str:
+    doc.enhance("dui-click")
+    return _view_hook("click", action) + " data-dui-value=\"" + web_escape_attr(value) + "\"" + _view_from(node)
+
+
+def _view_pointer_attrs(doc: WebDocument, node: DuiViewNode) -> str:
+    action = node.on if node.kind == VIEW_VIDEO else _view_action(node)
+    if action == "":
+        return ""
+    doc.enhance("dui-pointer")
+    return _view_hook("pointer", action) + " data-dui-value=\"" + web_escape_attr(node.src) + "\" tabindex=\"0\" draggable=\"false\"" + _view_from(node)
+
+
+def _view_children(node: DuiViewNode, doc: WebDocument) -> None:
+    for child in node.children:
+        view_render_web(child, doc)
+
+
+def _view_box(node: DuiViewNode, doc: WebDocument, class_name: str, view_kind: str, layout: str) -> None:
+    style = node.style.css()
+    if layout != "":
+        style = layout if style == "" else layout + ";" + style
+    doc.body.append("<div class=\"" + class_name + "\"" + _web_semantic_attrs(node.node_id, node.role, view_kind, style) + ">")
+    _view_children(node, doc)
+    doc.body.append("</div>")
+
+
+def view_render_web(node: DuiViewNode, doc: WebDocument) -> None:
+    inline_style = node.style.css()
+    at = len(doc.body)
+    if node.kind == VIEW_PAGE:
+        themed = False
+        for rule in doc.css_rules:
+            if rule.startswith(":root{--dui-"):
+                themed = True
+        if not themed:
+            doc.css_rules.append(_view_theme_css())
+        if node.label != "" or node.node_id != "" or node.role != "":
+            doc.text(node.label, "h1", node.node_id, node.role, "page", inline_style)
+    elif node.kind == VIEW_GROUP:
+        _view_box(node, doc, "dui-group", "group", "width:" + str(node.width) + "px" if node.width > 0 else "")
+        return
+    elif node.kind == VIEW_ROW:
+        _view_box(node, doc, "dui-row", "row", "gap:" + str(max(0, node.gap)) + "px")
+        return
+    elif node.kind == VIEW_COLUMN:
+        _view_box(node, doc, "dui-column", "column", "gap:" + str(max(0, node.gap)) + "px")
+        return
+    elif node.kind == VIEW_GRID:
+        gap = max(0, node.gap)
+        columns = max(1, node.columns)
+        cell = "calc((100% - " + str(gap * (columns - 1)) + "px) / " + str(columns) + ")"
+        _view_box(node, doc, "dui-grid", "grid", "gap:" + str(gap) + "px;grid-template-columns:repeat(auto-fill,minmax(max(min(160px,100%)," + cell + "),1fr))")
+        return
+    elif node.kind == VIEW_DIALOG:
+        if not node.is_open:
+            return
+        doc.enhance("dui-dialog")
+        key = node.node_id if node.node_id != "" else node.label
+        doc.body.append("<div class=\"dui-scrim\" data-dui-key=\"dialog:" + web_escape_attr(key) + "\"" + _view_hook("dialog", node.on) + _view_from(node) + ">")
+        role = node.role if node.role != "" else "dialog"
+        if node.width > 0:
+            width = "width:" + str(node.width) + "px"
+            inline_style = width if inline_style == "" else width + ";" + inline_style
+        doc.body.append("<div class=\"dui-dialog\" aria-modal=\"true\" aria-label=\"" + web_escape_attr(node.label) + "\""
+            + _web_semantic_attrs(node.node_id, role, "dialog", inline_style) + "><div class=\"dui-dialog-head\"><span>" + web_escape_text(node.label) + "</span>")
+        doc.body.append("</div><div class=\"dui-dialog-body\">")
+        _view_children(node, doc)
+        if node.on != "":
+            doc.body.append("<button type=\"button\" data-dui-close>Close</button>")
+        doc.body.append("</div></div></div>")
+        return
+    elif node.kind == VIEW_IMAGE:
+        attrs = _view_pointer_attrs(doc, node)
+        if node.width > 0 and node.height > 0:
+            attrs = attrs + " width=\"" + str(node.width) + "\" height=\"" + str(node.height) + "\""
+        doc.body.append("<img class=\"dui-media\" src=\"" + web_escape_attr(web_safe_url(node.src)) + "\" alt=\"" + web_escape_attr(node.label) + "\""
+            + attrs + _web_semantic_attrs(node.node_id, node.role, "image", inline_style) + ">")
+    elif node.kind == VIEW_VIDEO:
+        doc.enhance("dui-video")
+        stream = web_escape_attr(node.src)
+        doc.body.append("<canvas class=\"dui-media\" data-dui-video=\"" + stream + "\" data-dui-key=\"video:" + stream + "\" width=\""
+            + str(max(1, node.width)) + "\" height=\"" + str(max(1, node.height)) + "\" aria-label=\"" + stream + "\""
+            + _view_pointer_attrs(doc, node) + _web_semantic_attrs(node.node_id, node.role, "video", inline_style) + "></canvas>")
+    elif node.kind == VIEW_TEXT:
+        doc.text(node.label, "p", node.node_id, node.role, "text", inline_style)
+    elif node.kind == VIEW_LINK:
+        doc.link(node.label, node.href, "", node.node_id, node.role, "link", inline_style)
+        if _view_action(node) != "":
+            _view_mark(doc, at, _view_click(doc, node, _view_action(node), node.href))
+    elif node.kind == VIEW_FORM:
+        doc.enhance("dui-form")
+        doc.form_begin(node.action, node.method, "", "form")
+        _view_mark(doc, at, _view_hook("submit", node.on if node.on != "" else node.action) + _view_from(node))
+        _view_children(node, doc)
+        doc.form_end()
+        return
+    elif node.kind == VIEW_INPUT:
+        doc.input(node.name, node.value, "text", node.required, node.node_id, "input", inline_style)
+        if node.label != "":
+            _view_mark(doc, at, " placeholder=\"" + web_escape_attr(node.label) + "\"")
+    elif node.kind == VIEW_BUTTON:
+        # A button with its own event must not also submit the form around it.
+        doc.button(node.label, node.submit and node.on == "", "", node.node_id, "button", inline_style)
+        if node.on != "" or (node.name != "" and not node.submit):
+            _view_mark(doc, at, _view_click(doc, node, _view_action(node), node.value))
+        else:
+            if node.value != "":
+                _view_mark(doc, at, " data-dui-value=\"" + web_escape_attr(node.value) + "\"")
+            _view_mark(doc, at, _view_from(node))
+    elif node.kind == VIEW_CHECKBOX:
+        doc.checkbox(node.name, node.label, node.checked, node.node_id, "checkbox", inline_style)
+    elif node.kind == VIEW_TEXTAREA:
+        doc.textarea(node.name, node.value, node.node_id, "textarea", inline_style)
+        if node.label != "":
+            _view_mark(doc, at, " placeholder=\"" + web_escape_attr(node.label) + "\"")
+    elif node.kind == VIEW_SELECT:
+        # Option values are indexes, matching DuiViewNode.selected.
+        doc.body.append("<select name=\"" + web_escape_attr(node.name) + "\""
+            + _web_semantic_attrs(node.node_id, "combobox", "select", inline_style) + " aria-label=\"" + web_escape_attr(node.name) + "\">")
+        i = 0
+        while i < len(node.options):
+            mark = " selected" if i == node.selected else ""
+            doc.body.append("<option value=\"" + str(i) + "\"" + mark + ">" + web_escape_text(node.options[i]) + "</option>")
+            i += 1
+        doc.body.append("</select>")
+    elif node.kind == VIEW_TABS:
+        doc.body.append("<div role=\"tablist\"" + _web_semantic_attrs(node.node_id, "", "tabs", inline_style) + ">")
+        i = 0
+        while i < len(node.options):
+            chosen = "true" if i == node.selected else "false"
+            hook = ""
+            if _view_action(node) != "":
+                hook = _view_click(doc, node, _view_action(node), node.options[i]) + " data-dui-x=\"" + str(i) + "\""
+            doc.body.append("<button type=\"button\" role=\"tab\" aria-selected=\"" + chosen + "\"" + hook + ">" + web_escape_text(node.options[i]) + "</button>")
+            i += 1
+        doc.body.append("</div>")
+    elif node.kind == VIEW_SLIDER:
+        doc.range_input(node.name, node.number_value, node.minimum, node.maximum, node.node_id, "slider", inline_style)
+    elif node.kind == VIEW_PROGRESS:
+        doc.progress(node.number_value, node.total, node.label, node.node_id, "progress", inline_style)
+    if _view_action(node) != "" and (node.kind == VIEW_INPUT or node.kind == VIEW_CHECKBOX or node.kind == VIEW_TEXTAREA or node.kind == VIEW_SELECT or node.kind == VIEW_SLIDER):
+        doc.enhance("dui-change")
+        _view_mark(doc, at, _view_hook("change", _view_action(node)) + _view_from(node))
+    elif node.kind == VIEW_INPUT:
+        _view_mark(doc, at, _view_from(node))        # Enter in a form reports it
+    _view_children(node, doc)

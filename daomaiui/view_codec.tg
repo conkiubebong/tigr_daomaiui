@@ -1,0 +1,371 @@
+# Binary form of the portable view tree and its events (docs/remote.md).
+# Pure Tigr: the server, the native client and a WASM build share it.
+# Every function raises ValueError on input outside the limits below.
+
+from daomaiui.web.server import WebStyle
+from daomaiui.view_model import DuiViewNode, DuiEvent, VIEW_PAGE, VIEW_VIDEO
+
+VIEW_CODEC_VERSION = 1
+VIEW_MAX_BYTES = 1048576       # one encoded tree
+VIEW_MAX_EVENT_BYTES = 65536   # one encoded event
+VIEW_MAX_NODES = 5000
+VIEW_MAX_DEPTH = 32            # the root is depth 1
+VIEW_MAX_OPTIONS = 1000        # options of one node
+_INT_MAX = 2147483647
+_INT_MIN = -2147483648
+
+
+def view_utf8_valid(data: list[u8], start: int, end: int) -> bool:
+    """Strict UTF-8 without NUL bytes."""
+    i = start
+    while i < end:
+        b = int(data[i])
+        if b == 0:
+            return False
+        if b < 128:
+            i += 1
+            continue
+        extra = 0
+        low = 128
+        high = 191
+        if b >= 194 and b <= 223:
+            extra = 1
+        elif b >= 224 and b <= 239:
+            extra = 2
+            if b == 224:
+                low = 160
+            elif b == 237:
+                high = 159
+        elif b >= 240 and b <= 244:
+            extra = 3
+            if b == 240:
+                low = 144
+            elif b == 244:
+                high = 143
+        else:
+            return False
+        if i + extra >= end:
+            return False
+        second = int(data[i + 1])
+        if second < low or second > high:
+            return False
+        k = 2
+        while k <= extra:
+            c = int(data[i + k])
+            if c < 128 or c > 191:
+                return False
+            k += 1
+        i += extra + 1
+    return True
+
+
+class ViewWriter:
+    data: list[u8]
+    limit: int
+    nodes: int
+
+    def __init__(self, limit: int):
+        self.data = []
+        self.limit = limit
+        self.nodes = 0
+
+    def byte(self, v: int) -> None:
+        if len(self.data) >= self.limit:
+            raise ValueError("view codec: output exceeds the byte limit")
+        self.data.append(u8(v))
+
+    def uint(self, v: int) -> None:
+        """Unsigned LEB128."""
+        if v < 0 or v > 4294967295:
+            raise ValueError("view codec: unsigned value out of range")
+        while v >= 128:
+            self.byte((v & 127) | 128)
+            v = v >> 7
+        self.byte(v)
+
+    def sint(self, v: int) -> None:
+        """Zigzag, then LEB128."""
+        if v < _INT_MIN or v > _INT_MAX:
+            raise ValueError("view codec: integer out of 32-bit range")
+        if v >= 0:
+            self.uint(v * 2)
+        else:
+            self.uint((0 - v) * 2 - 1)
+
+    def text(self, s: str) -> None:
+        raw: list[u8] = s.encode_utf8z()
+        n = len(raw) - 1
+        if n > self.limit - len(self.data):
+            raise ValueError("view codec: output exceeds the byte limit")
+        if not view_utf8_valid(raw, 0, n):
+            raise ValueError("view codec: string holds NUL or invalid UTF-8")
+        self.uint(n)
+        i = 0
+        while i < n:
+            self.byte(int(raw[i]))
+            i += 1
+
+
+class ViewReader:
+    data: list[u8]
+    pos: int
+    nodes: int
+
+    def __init__(self, data: list[u8]):
+        self.data = data
+        self.pos = 0
+        self.nodes = 0
+
+    def left(self) -> int:
+        return len(self.data) - self.pos
+
+    def byte(self) -> int:
+        if self.pos >= len(self.data):
+            raise ValueError("view codec: truncated input")
+        v = int(self.data[self.pos])
+        self.pos += 1
+        return v
+
+    def uint(self) -> int:
+        v = 0
+        shift = 0
+        while True:
+            b = self.byte()
+            v = v | ((b & 127) << shift)
+            if b < 128:
+                break
+            shift += 7
+            if shift > 28:
+                raise ValueError("view codec: integer too long")
+        if v > 4294967295:
+            raise ValueError("view codec: integer out of range")
+        return v
+
+    def sint(self) -> int:
+        v = self.uint()
+        if (v & 1) == 0:
+            return v // 2
+        return 0 - (v + 1) // 2
+
+    def text(self) -> str:
+        n = self.uint()
+        if n > self.left():
+            raise ValueError("view codec: truncated string")
+        if not view_utf8_valid(self.data, self.pos, self.pos + n):
+            raise ValueError("view codec: string holds NUL or invalid UTF-8")
+        raw: list[u8] = self.data[self.pos:self.pos + n]
+        raw.append(u8(0))
+        self.pos += n
+        return raw.decode_utf8()
+
+    def done(self) -> None:
+        if self.pos != len(self.data):
+            raise ValueError("view codec: trailing bytes")
+
+
+def _style_is_default(s: WebStyle) -> bool:
+    if s.color != "" or s.background != "" or s.radius_px != 0 or s.border_px != 0 or s.padding_px != 0:
+        return False
+    if s.transition != "" or s.animation != "" or s.transform != "" or s.opacity != "":
+        return False
+    if s.font_size_px != 0 or s.font_weight != 0 or s.gap_px != 0:
+        return False
+    return s.display == "" and s.width == "" and s.height == "" and s.class_name == ""
+
+
+def _write_style(w: ViewWriter, s: WebStyle) -> None:
+    if _style_is_default(s):
+        w.byte(0)
+        return
+    w.byte(1)
+    w.text(s.color)
+    w.text(s.background)
+    w.sint(s.radius_px)
+    w.sint(s.border_px)
+    w.sint(s.padding_px)
+    w.text(s.transition)
+    w.text(s.animation)
+    w.text(s.transform)
+    w.text(s.opacity)
+    w.sint(s.font_size_px)
+    w.sint(s.font_weight)
+    w.sint(s.gap_px)
+    w.text(s.display)
+    w.text(s.width)
+    w.text(s.height)
+    w.text(s.class_name)
+
+
+def _read_style(r: ViewReader, s: WebStyle) -> None:
+    present = r.byte()
+    if present == 0:
+        return
+    if present != 1:
+        raise ValueError("view codec: bad style marker")
+    s.color = r.text()
+    s.background = r.text()
+    s.radius_px = r.sint()
+    s.border_px = r.sint()
+    s.padding_px = r.sint()
+    s.transition = r.text()
+    s.animation = r.text()
+    s.transform = r.text()
+    s.opacity = r.text()
+    s.font_size_px = r.sint()
+    s.font_weight = r.sint()
+    s.gap_px = r.sint()
+    s.display = r.text()
+    s.width = r.text()
+    s.height = r.text()
+    s.class_name = r.text()
+
+
+def _write_node(w: ViewWriter, node: DuiViewNode, depth: int) -> None:
+    if depth > VIEW_MAX_DEPTH:
+        raise ValueError("view codec: tree too deep")
+    w.nodes += 1
+    if w.nodes > VIEW_MAX_NODES:
+        raise ValueError("view codec: too many nodes")
+    if node.kind < VIEW_PAGE or node.kind > VIEW_VIDEO:
+        raise ValueError("view codec: unknown node kind")
+    w.byte(node.kind)
+    flags = 0
+    if node.required:
+        flags = flags | 1
+    if node.submit:
+        flags = flags | 2
+    if node.checked:
+        flags = flags | 4
+    if node.is_open:
+        flags = flags | 8
+    w.byte(flags)
+    w.text(node.node_id)
+    w.text(node.role)
+    w.text(node.label)
+    w.text(node.name)
+    w.text(node.value)
+    w.sint(node.number_value)
+    w.text(node.href)
+    w.text(node.action)
+    w.text(node.method)
+    if len(node.options) > VIEW_MAX_OPTIONS:
+        raise ValueError("view codec: too many options")
+    w.uint(len(node.options))
+    for option in node.options:
+        w.text(option)
+    w.sint(node.selected)
+    w.sint(node.minimum)
+    w.sint(node.maximum)
+    w.sint(node.total)
+    _write_style(w, node.style)
+    w.text(node.on)
+    w.sint(node.gap)
+    w.sint(node.columns)
+    w.text(node.src)
+    w.sint(node.width)
+    w.sint(node.height)
+    w.uint(len(node.children))
+    for child in node.children:
+        _write_node(w, child, depth + 1)
+
+
+def _read_node(r: ViewReader, depth: int) -> DuiViewNode:
+    if depth > VIEW_MAX_DEPTH:
+        raise ValueError("view codec: tree too deep")
+    r.nodes += 1
+    if r.nodes > VIEW_MAX_NODES:
+        raise ValueError("view codec: too many nodes")
+    kind = r.byte()
+    if kind < VIEW_PAGE or kind > VIEW_VIDEO:
+        raise ValueError("view codec: unknown node kind")
+    node = DuiViewNode(kind)
+    flags = r.byte()
+    if flags > 15:
+        raise ValueError("view codec: unknown node flags")
+    node.required = (flags & 1) != 0
+    node.submit = (flags & 2) != 0
+    node.checked = (flags & 4) != 0
+    node.is_open = (flags & 8) != 0
+    node.node_id = r.text()
+    node.role = r.text()
+    node.label = r.text()
+    node.name = r.text()
+    node.value = r.text()
+    node.number_value = r.sint()
+    node.href = r.text()
+    node.action = r.text()
+    node.method = r.text()
+    count = r.uint()
+    if count > VIEW_MAX_OPTIONS or count > r.left():
+        raise ValueError("view codec: too many options")
+    options: list[str] = []
+    i = 0
+    while i < count:
+        options.append(r.text())
+        i += 1
+    node.options = options
+    node.selected = r.sint()
+    node.minimum = r.sint()
+    node.maximum = r.sint()
+    node.total = r.sint()
+    _read_style(r, node.style)
+    node.on = r.text()
+    node.gap = r.sint()
+    node.columns = r.sint()
+    node.src = r.text()
+    node.width = r.sint()
+    node.height = r.sint()
+    children = r.uint()
+    if children > VIEW_MAX_NODES - r.nodes or children > r.left():
+        raise ValueError("view codec: too many nodes")
+    i = 0
+    while i < children:
+        node.children.append(_read_node(r, depth + 1))
+        i += 1
+    return node
+
+
+def view_encode_tree(root: DuiViewNode) -> list[u8]:
+    w = ViewWriter(VIEW_MAX_BYTES)
+    w.byte(VIEW_CODEC_VERSION)
+    _write_node(w, root, 1)
+    return w.data
+
+
+def view_decode_tree(data: list[u8]) -> DuiViewNode:
+    if len(data) > VIEW_MAX_BYTES:
+        raise ValueError("view codec: input exceeds the byte limit")
+    r = ViewReader(data)
+    if r.byte() != VIEW_CODEC_VERSION:
+        raise ValueError("view codec: unsupported version")
+    root = _read_node(r, 1)
+    r.done()
+    return root
+
+
+def view_encode_event(event: DuiEvent) -> list[u8]:
+    w = ViewWriter(VIEW_MAX_EVENT_BYTES)
+    w.byte(VIEW_CODEC_VERSION)
+    w.text(event.action)
+    w.text(event.value)
+    w.sint(event.x)
+    w.sint(event.y)
+    w.sint(event.phase)
+    w.text(event.node)
+    return w.data
+
+
+def view_decode_event(data: list[u8]) -> DuiEvent:
+    if len(data) > VIEW_MAX_EVENT_BYTES:
+        raise ValueError("view codec: event exceeds the byte limit")
+    r = ViewReader(data)
+    if r.byte() != VIEW_CODEC_VERSION:
+        raise ValueError("view codec: unsupported version")
+    action = r.text()
+    value = r.text()
+    x = r.sint()
+    y = r.sint()
+    phase = r.sint()
+    node = r.text()
+    r.done()
+    return DuiEvent(action, value, x, y, phase, node)

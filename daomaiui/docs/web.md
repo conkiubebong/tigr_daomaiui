@@ -183,6 +183,21 @@ this mode can be enabled after the application audits any custom scripts. Use
 the helpers for a
 baseline CSP, `nosniff`, `Referrer-Policy` and `Permissions-Policy` set.
 
+## Serving a DuiApp
+
+```tg
+from daomaiui.run_web import run_web
+run_web(MyApp(), 8080, "ws://127.0.0.1:9000/ws/preview")  # "" without video
+```
+
+Run with `daomai run --path . --path <tigr_net> main_web.tg` (Windows only for
+now). Each browser session gets `app.new_session()`; events are checked for
+same origin and replayed into `app.update`. Scripts are sent only for the
+interactions a page uses. A `ws://` video URL is relayed as `/video`.
+`DuiEvent.node` carries the emitting node's `node_id`. A session's app gets
+`close()` when it is evicted. MCP is off unless passed as the last argument
+([mcp](mcp.md)).
+
 ## Shared native/Web view
 
 For a small portable screen, build one semantic tree and choose the renderer:

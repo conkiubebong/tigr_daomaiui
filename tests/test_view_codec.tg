@@ -1,0 +1,128 @@
+"""Round trip of every field, the limits, and malformed input."""
+
+from daomaiui.view_model import DuiViewNode, DuiEvent, view_page, view_group, view_text, view_select, view_slider, view_video, view_add, view_set_id, view_set_role, view_style, view_on, view_column
+from daomaiui.view_codec import view_encode_tree, view_decode_tree, view_encode_event, view_decode_event, VIEW_MAX_DEPTH, VIEW_MAX_NODES, VIEW_MAX_BYTES
+
+
+def _rejects(data: list[u8]) -> bool:
+    try:
+        view_decode_tree(data)
+    except ValueError:
+        return True
+    return False
+
+
+def _encode_rejects(node: DuiViewNode) -> bool:
+    try:
+        view_encode_tree(node)
+    except ValueError:
+        return True
+    return False
+
+
+root = view_page("Xin chào — 📱")
+view_set_id(root, "root")
+view_set_role(root, "main")
+view_style(root, "#fff", "#20304a", 8, 1, 6, 16, 600)
+root.style.transition = "all 1s"
+root.style.animation = "a"
+root.style.transform = "scale(1)"
+root.style.opacity = "0.5"
+root.style.gap_px = 3
+root.style.display = "flex"
+root.style.width = "10px"
+root.style.height = "20px"
+root.style.class_name = "cls"
+node = view_on(view_select("role", ["Admin", "Viewer"], 1), "pick")
+node.value = "v"
+node.number_value = -2147483648
+node.href = "/h"
+node.action = "/a"
+node.method = "get"
+node.required = True
+node.submit = False
+node.checked = True
+node.minimum = -5
+node.maximum = 2147483647
+node.total = 7
+node.gap = 12
+node.columns = 4
+node.is_open = False
+node.src = "s"
+node.width = 1080
+node.height = 2400
+view_add(root, node)
+view_add(root, view_video("cam-1", 320, 640, "touch"))
+
+data = view_encode_tree(root)
+back = view_decode_tree(data)
+assert view_encode_tree(back) == data, "re-encoding changed the tree"
+assert back.label == "Xin chào — 📱" and back.node_id == "root" and back.role == "main"
+s = back.style
+assert s.color == "#fff" and s.background == "#20304a" and s.radius_px == 8 and s.border_px == 1
+assert s.padding_px == 6 and s.font_size_px == 16 and s.font_weight == 600 and s.gap_px == 3
+assert s.transition == "all 1s" and s.animation == "a" and s.transform == "scale(1)" and s.opacity == "0.5"
+assert s.display == "flex" and s.width == "10px" and s.height == "20px" and s.class_name == "cls"
+n = back.children[0]
+assert n.kind == node.kind and n.name == "role" and n.options == ["Admin", "Viewer"] and n.selected == 1
+assert n.on == "pick" and n.value == "v" and n.number_value == -2147483648 and n.href == "/h"
+assert n.action == "/a" and n.method == "get" and n.required and not n.submit and n.checked and not n.is_open
+assert n.minimum == -5 and n.maximum == 2147483647 and n.total == 7 and n.gap == 12 and n.columns == 4
+assert n.src == "s" and n.width == 1080 and n.height == 2400
+assert back.children[1].src == "cam-1" and back.children[1].on == "touch" and back.children[1].style.color == ""
+
+event = view_decode_event(view_encode_event(DuiEvent("touch", "Enter ✓", -3, 2400, 4)))
+assert event.action == "touch" and event.value == "Enter ✓" and event.x == -3 and event.y == 2400 and event.phase == 4
+
+# Every truncation, and a trailing byte, is refused.
+i = 0
+while i < len(data):
+    assert _rejects(data[0:i]), "truncated input accepted at " + str(i)
+    i += 1
+longer = data[0:len(data)]
+longer.append(u8(0))
+assert _rejects(longer)
+
+# Every single-byte change either decodes or raises ValueError; nothing crashes.
+accepted = 0
+for value in [0, 1, 0x7F, 0x80, 0xC0, 0xFF]:
+    i = 0
+    while i < len(data):
+        bad = data[0:len(data)]
+        bad[i] = u8(value)
+        if not _rejects(bad):
+            accepted += 1
+        i += 1
+
+assert _rejects([u8(9), u8(1)]), "unknown version"
+assert _rejects([u8(1), u8(200)]), "unknown kind"
+assert _rejects([u8(1), u8(1), u8(0), u8(2), u8(0xC0), u8(0x80)]), "overlong UTF-8"
+assert _rejects([u8(1), u8(1), u8(0), u8(255), u8(255), u8(255), u8(255), u8(15)]), "huge string length"
+
+deep = view_column()
+tip = deep
+i = 1
+while i < VIEW_MAX_DEPTH:
+    child = view_column()
+    view_add(tip, child)
+    tip = child
+    i += 1
+view_decode_tree(view_encode_tree(deep))
+view_add(tip, view_text("too deep"))
+assert _encode_rejects(deep)
+
+wide = view_group()
+i = 1
+while i < VIEW_MAX_NODES:
+    view_add(wide, view_text(""))
+    i += 1
+view_decode_tree(view_encode_tree(wide))
+view_add(wide, view_text(""))
+assert _encode_rejects(wide)
+
+assert _encode_rejects(view_text("x" * (VIEW_MAX_BYTES + 1)))
+assert _rejects([u8(1)] * (VIEW_MAX_BYTES + 1))
+loop = view_group()
+view_add(loop, loop)
+assert _encode_rejects(loop), "a cycle must stop at the depth limit"
+print("OK (" + str(len(data)) + " bytes, " + str(accepted) + " mutations still well formed)")

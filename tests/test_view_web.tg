@@ -1,0 +1,130 @@
+# Web renderer and run_web request handling, without sockets.
+# Needs tigr_net: daomai run --path . --path ..\tigr_net tests\test_view_web.tg
+
+from daomaiui import WebDocument
+from daomaiui.run_web import WebViewSessions
+from daomaiui.view_model import DuiApp, DuiViewNode, DuiEvent, view_page, view_text, view_input, view_button, view_checkbox, view_select, view_tabs, view_slider, view_row, view_column, view_grid, view_group, view_dialog, view_image, view_video, view_form, view_add, view_on
+from daomaiui.view_web import view_render_web
+from daomaiui.web.view_enhance import web_view_js
+
+
+def check(name: str, ok: bool) -> None:
+    assert ok, "FAIL: " + name
+    print("PASS: " + name)
+
+
+class Probe(DuiApp):
+    is_open: bool
+    last: str
+
+    def __init__(self):
+        self.is_open = False
+        self.last = "none"
+
+    def new_session(self) -> DuiApp:
+        return Probe()
+
+    def view(self) -> DuiViewNode:
+        page = view_page("Probe <&>")
+        view_add(page, view_text("last=" + self.last))
+        view_add(page, view_on(view_button("Open", False), "open"))
+        view_add(page, view_input("q", "a\"b"))
+        dialog = view_dialog("Screen", self.is_open, "close")
+        view_add(dialog, view_video("cam\"1", 320, 640, "screen"))
+        view_add(page, dialog)
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        if event.action == "open":
+            self.is_open = True
+        elif event.action == "close":
+            self.is_open = False
+        else:
+            self.last = event.action + ":" + event.value + ":" + str(event.x) + "," + str(event.y) + ":" + str(event.phase)
+
+
+tree = view_page("All")
+row = view_row(4)
+view_add(row, view_checkbox("on", "On", True))
+view_add(row, view_select("role", ["A", "B"], 1))
+view_add(row, view_tabs(["One", "Two"], 0))
+view_add(row, view_slider("vol", 5, -10, 10))
+view_add(tree, row)
+grid = view_grid(3, 6)
+card = view_group()
+view_add(card, view_image("/a.png", 10, 20, "<pic>"))
+view_add(grid, card)
+view_add(tree, grid)
+column = view_column(2)
+form = view_form("/save")
+view_add(form, view_button("Save", True))
+view_add(column, form)
+view_add(tree, column)
+view_add(tree, view_dialog("Hidden", False, "close"))
+
+doc = WebDocument("All")
+view_render_web(tree, doc)
+html = doc.render_html()
+check("static document has no script", html.find("<script") < 0)
+check("layout kinds", html.find("class=\"dui-row\"") >= 0 and html.find("class=\"dui-grid\"") >= 0 and html.find("class=\"dui-column\"") >= 0 and html.find("class=\"dui-group\"") >= 0 and html.find("gap:6px") >= 0)
+check("image", html.find("<img class=\"dui-media\" src=\"/a.png\" alt=\"&lt;pic&gt;\"") >= 0)
+check("closed dialog is absent", html.find("Hidden") < 0)
+check("hooks fall back to name and action", html.find("data-dui-change=\"on\"") >= 0 and html.find("data-dui-change=\"vol\"") >= 0 and html.find("data-dui-click=\"\"") < 0 and html.find("data-dui-submit=\"/save\"") >= 0)
+check("viewphone tokens", doc.render_css().find("--dui-accent:#e05a5a") >= 0 and doc.render_css().find("--dui-canvas:#f8efed") >= 0)
+check("only used features", "dui-change" in doc.enhancements and "dui-form" in doc.enhancements and "dui-video" not in doc.enhancements and "dui-pointer" not in doc.enhancements and "dui-dialog" not in doc.enhancements)
+check("script is per feature", web_view_js(["dui-click"]).find("WebSocket") < 0 and web_view_js(["dui-video"]).find("VideoDecoder") >= 0 and web_view_js(["nope"]) == "")
+
+
+web = WebViewSessions(Probe(), 8080, "ws://127.0.0.1:9000/ws/preview")
+
+
+def get(path: str, cookie: str = "", host: str = "127.0.0.1:8080") -> str:
+    head = "GET " + path + " HTTP/1.1\r\nHost: " + host
+    if cookie != "":
+        head = head + "\r\nCookie: " + cookie
+    return web.respond(head)
+
+
+def post(body: str, cookie: str, origin: str = "http://127.0.0.1:8080") -> str:
+    head = "POST /event HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nCookie: " + cookie
+    if origin != "":
+        head = head + "\r\nOrigin: " + origin
+    return web.respond(head, body)
+
+
+def cookie_of(response: str) -> str:
+    start = response.find("Set-Cookie: ") + len("Set-Cookie: ")
+    return response[start:response.find(";", start)]
+
+
+first = get("/")
+one = cookie_of(first)
+two = cookie_of(get("/"))
+check("session cookie", one.startswith("dui_sid_8080=") and one != two and first.find("HttpOnly; SameSite=Strict") >= 0)
+check("text is escaped", first.find("Probe &lt;&amp;&gt;") >= 0 and first.find("value=\"a&quot;b\"") >= 0)
+check("page asks only for its features", first.find("/view.js?f=dui-click,dui-change\"") >= 0)
+check("script is served", get("/view.js?f=dui-click").find("Content-Type: text/javascript") >= 0)
+check("foreign host refused", get("/", "", "evil.example:8080").startswith("HTTP/1.1 403"))
+check("foreign origin refused", post("a=open", one, "http://evil.example").startswith("HTTP/1.1 403") and post("a=open", one, "").startswith("HTTP/1.1 403"))
+check("unknown session refused", post("a=open", "dui_sid_8080=00").startswith("HTTP/1.1 409"))
+
+hidden = post("a=screen&x=1&y=2&p=1", one)
+check("action of a closed dialog ignored", hidden.find("last=none") >= 0)
+opened = post("a=open", one)
+check("click opens the dialog", opened.find("data-dui-dialog=\"close\"") >= 0 and opened.find("data-dui-video=\"cam&quot;1\"") >= 0)
+check("new features announced", opened.find("X-Dui-Js: dui-click,dui-change,dui-dialog,dui-video,dui-pointer\r\n") >= 0)
+check("sessions are separate", post("a=q&v=z", two).find("data-dui-video") < 0)
+moved = post("a=screen&v=cam%221&x=15&y=630&p=2", one)
+check("pointer event", moved.find("last=screen:cam\"1:15,630:2") >= 0)
+check("form decoding", post("a=q&v=a+b%26%3Cc%3E+%C3%A9&x=-3", one).find("last=q:a b&amp;&lt;c&gt; é:-3,0:0") >= 0)
+check("dialog close", post("a=close", one).find("data-dui-dialog") < 0)
+
+
+def upgrade(cookie: str, origin: str) -> str:
+    return web.video_request("GET /video HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: abc\r\nOrigin: " + origin + "\r\nCookie: " + cookie)
+
+
+relayed = upgrade(one + "; sid=7", "http://127.0.0.1:8080")
+check("video relay request", web.video_upstream() == "127.0.0.1:9000" and relayed.startswith("GET /ws/preview HTTP/1.1\r\nHost: 127.0.0.1:9000\r\n") and relayed.find("Cookie: sid=7\r\n") >= 0 and relayed.find("Origin") < 0 and relayed.find("dui_sid") < 0)
+check("video relay guarded", upgrade(one, "http://evil.example") == "" and upgrade("", "http://127.0.0.1:8080") == "")
+print("ALL WEB VIEW CHECKS PASSED")

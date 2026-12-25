@@ -1,0 +1,7 @@
+# daomai build examples/portable_app/main_native.tg --release -o portable_app.exe
+
+from app import PortableApp
+from daomaiui.run_native import run_native
+
+
+run_native(PortableApp(), "Portable app", 900, 720)

@@ -1,0 +1,145 @@
+"""The remote UI client without a window: a DuiApp whose tree comes from a
+DuiRemoteServer and whose events go back to it.
+
+    client = DuiRemoteClient("ws://127.0.0.1:8770", token)
+    client.connect()
+    each frame:  client.poll(); view_frame_native(client, ui); client.after_frame()
+
+Edits the server has not acknowledged yet stay on top of incoming trees, so a
+field never jumps back while the user types."""
+
+from tigr_net import dial, now_ms, now_us, Conn
+from daomaiui.view_codec import VIEW_MAX_BYTES
+from daomaiui.view_model import view_page
+from daomaiui.remote.ws import WsSocket, ws_accept_key, ws_base64, ws_frame, ws_bytes, WS_BINARY, WS_CLOSE, WS_PING, WS_PONG
+from daomaiui.remote.mirror import DuiRemoteMirror
+
+_MAX_UNSENT = 1048576
+_CONNECT_MS = 5000
+
+
+class DuiRemoteClient(DuiRemoteMirror):
+    url: str
+    token: str
+    ws: WsSocket
+    open_socket: bool
+    upgraded: bool
+    accept: str
+    deadline: int
+
+    def __init__(self, url: str, token: str = ""):
+        self.url = url
+        self.token = token
+        self.ws = WsSocket(Conn(-1, -1), False, VIEW_MAX_BYTES + 16)
+        self.open_socket = False
+        self.upgraded = False
+        self.accept = ""
+        self.deadline = 0
+        # Fields of a base class from another module must be assigned here:
+        # DaoMai 0.2.46 does not see them when only a base method sets them.
+        self.ready = False
+        self.error = ""
+        self.root = view_page("")
+        self.tree_bytes = []
+        self.version = 0
+        self.seq = 0
+        self.acked = 0
+        self.base = []
+        self.pending = []
+        self._status("Connecting...")
+
+    def _disconnect(self) -> None:
+        if self.open_socket:
+            self.ws.close()
+            self.open_socket = False
+
+    def _congested(self) -> bool:
+        return self.ws.pending_out() > _MAX_UNSENT
+
+    def _transmit(self, message: list[u8]) -> None:
+        self._send(WS_BINARY, message)
+        self.ws.flush()
+    def connect(self) -> bool:
+        """Dial and start the upgrade; `poll` finishes the handshake."""
+        address = self.url
+        if address.startswith("ws://"):
+            address = address[5:len(address)]
+        elif address.find("://") >= 0:
+            self._fail("only ws:// is supported")
+            return False
+        path = "/"
+        slash = address.find("/")
+        if slash >= 0:
+            path = address[slash:len(address)]
+            address = address[0:slash]
+        conn = dial(address, _CONNECT_MS)
+        if conn.err != 0:
+            self._fail("cannot connect to " + address)
+            return False
+        self.ws = WsSocket(conn, False, VIEW_MAX_BYTES + 16)
+        self.open_socket = True
+        seed: list[u8] = []
+        x = now_us()
+        i = 0
+        while i < 16:
+            x = (x * 1103515245 + 12345) & 0x7FFFFFFF
+            seed.append(u8((x >> 16) & 255))
+            i += 1
+        key = ws_base64(seed)
+        self.accept = ws_accept_key(key)
+        self.ws.queue(ws_bytes("GET " + path + " HTTP/1.1\r\nHost: " + address + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n\r\n"))
+        self.deadline = now_ms() + _CONNECT_MS
+        self.ws.flush()
+        return True
+
+    def _send(self, opcode: int, payload: list[u8]) -> None:
+        self.ws.queue(ws_frame(opcode, payload, (now_us() * 1103515245) & 0x7FFFFFFF))
+
+    def poll(self) -> bool:
+        """Process what has arrived without blocking; True when the tree may
+        have changed."""
+        if not self.open_socket:
+            return False
+        before = self.version
+        acked = self.acked
+        self.ws.flush()
+        self.ws.fill()
+        closed = self.ws.dead
+        self.ws.dead = False
+        if not self.upgraded:
+            head = self.ws.take_http_head(8192)
+            if head != "":
+                if not head.startswith("HTTP/1.1 101") or head.find(self.accept) < 0:
+                    self._fail("the server refused the connection")
+                    return True
+                self.upgraded = True
+                self._hello(self.token)
+            elif now_ms() > self.deadline:
+                closed = True
+        try:
+            while self.upgraded and self.open_socket:
+                op = self.ws.next_message()
+                if op < 0:
+                    break
+                if op == WS_BINARY:
+                    self._message(self.ws.message)
+                elif op == WS_PING:
+                    self._send(WS_PONG, self.ws.message)
+                elif op == WS_CLOSE:
+                    closed = True
+        except ValueError as error:
+            self._fail(str(error))
+            return True
+        self.ws.flush()
+        if closed or self.ws.dead:
+            self._fail("connection closed" if self.ready else "connection refused or bad token")
+            return True
+        return self.version != before or self.acked != acked
+
+    def close(self) -> None:
+        if self.open_socket:
+            self._send(WS_CLOSE, [])
+            self.ws.flush()
+            self.ws.close()
+            self.open_socket = False
+        self.ready = False

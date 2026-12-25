@@ -1,0 +1,68 @@
+# The Win32 window loop of a remote DuiApp. Build it (`daomai build`), a window
+# cannot run under `daomai run`.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.platform.win32 import UiWindow
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.text.font_registry_faces import dui_fonts_load_file
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_native import view_frame_native, view_native_images
+from daomaiui.remote.client import DuiRemoteClient
+from daomaiui.view_hook import DuiViewHost
+
+_POLL_MS = 15
+
+
+class DuiVideoHook:
+    """Video does not travel in the tree. Override `frame` to fetch or decode
+    the newest picture of a stream and hand it to
+    `view_native_set_frame(stream_id, width, height, rgba)`; it is called once
+    per stream of the current tree before each frame."""
+
+    def frame(self, stream_id: str) -> None:
+        pass
+
+
+def run_remote_native(url: str, token: str, title: str, width: int, height: int, video: DuiVideoHook = DuiVideoHook(), mcp: DuiViewHost = DuiViewHost()) -> None:
+    """Open a `width` x `height` point window showing the app served at `url`."""
+    win = UiWindow()
+    if not win.open(title, width, height):
+        print("run_remote_native: could not open the window")
+        return
+    ui = Ui()
+    ui.style = dui_viewphone_light()
+    regular = dui_fonts_load_file("C:\\Windows\\Fonts\\segoeui.ttf")
+    if regular != 0:
+        bold = dui_fonts_load_file("C:\\Windows\\Fonts\\seguisb.ttf")
+        if bold == 0:
+            bold = regular
+        ui.style.set_fonts_px(regular, bold, 14)
+    client = DuiRemoteClient(url, token)
+    client.connect()
+    inp = UiInput()
+    fb = UiFramebuffer()
+    images = view_native_images()
+    wait = 0
+    mcp.attach(client, "native")
+    while win.poll(inp, mcp.wait_ms(wait)):
+        if client.poll():
+            ui.out.request_repaint(0)
+        for stream_id in client.video_streams():
+            video.frame(stream_id)
+        ui.begin_frame(inp)
+        view_frame_native(client, ui)
+        client.after_frame()
+        ui.end_frame()
+        inp.frame_done()
+        win.apply(ui.out)
+        win.render_images_and_present(fb, ui.draw, images)
+        mcp.after_frame(fb)
+        mcp.poll()
+        # Never sleep past the next look at the socket.
+        wait = ui.out.repaint_after_ms
+        if wait < 0 or wait > _POLL_MS:
+            wait = _POLL_MS
+    mcp.close()
+    client.close()
+    win.close()

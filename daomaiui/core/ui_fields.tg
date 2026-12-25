@@ -400,7 +400,7 @@ class UiFields(UiScroll):
         vw = dui_text_width(value, self.font)
         if vw > 0:
             self.draw.text(tx - scroll, ty, vw, th, self.style.col_text, value, self.font)
-        elif hint != "":
+        elif hint != "" and not (focused and self.ime_composing):
             hw = dui_text_width(hint, self.font)
             hc = self.style.col_text_dim
             if kit:

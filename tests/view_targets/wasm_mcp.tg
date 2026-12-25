@@ -1,0 +1,6 @@
+from daomaiui.run_wasm import run_wasm
+from daomaiui.debug.view_mcp_wasm import dui_view_mcp_wasm
+from examples.portable_app.app import PortableApp
+
+
+run_wasm(PortableApp(), dui_view_mcp_wasm())

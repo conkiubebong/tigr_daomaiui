@@ -1,0 +1,307 @@
+# Progressive-enhancement runtimes of the portable view tree (served by daomaiui.run_web).
+#
+# The renderer records one `dui-*` enhancement per interaction a page uses;
+# `web_view_js` returns only those parts plus the small shared core.
+
+
+def _view_core_js() -> str:
+    return """
+var d=window.__dui;
+if(!d){
+d=window.__dui={have:{},chain:Promise.resolve(),open:null};
+d.send=function(a,v,x,y,p,el,from){
+  var job={a:a,v:v||'',x:x||0,y:y||0,p:p||0,n:(from&&from.getAttribute('data-dui-node'))||''};
+  var merge=p===2?'move':(el||null);
+  if(merge&&d.open&&d.open.merge===merge){d.open.job=job;return;}
+  var slot={merge:merge,job:job};
+  d.open=merge?slot:null;
+  if(el)el.duiPending=(el.duiPending||0)+1;
+  d.chain=d.chain.then(function(){
+    var body=new URLSearchParams(slot.job).toString();
+    if(d.open===slot)d.open=null;
+    return fetch('/event',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:body}).then(function(r){
+      if(r.status===409){location.reload();return;}
+      if(!r.ok)throw new Error('event '+r.status);
+      var need=r.headers.get('X-Dui-Js')||'';
+      return r.text().then(function(t){if(el)el.duiPending--;el=null;d.apply(t);d.load(need);});
+    });
+  }).catch(function(e){console.error(e);}).then(function(){if(el){el.duiPending--;el=null;}});
+};
+d.key=function(n){
+  if(n.nodeType!==1)return '';
+  return n.getAttribute('data-dui-key')||n.id||'';
+};
+d.morph=function(a,b){
+  if(a.nodeType!==b.nodeType||a.nodeName!==b.nodeName||d.key(a)!==d.key(b)){a.replaceWith(document.importNode(b,true));return;}
+  if(a.nodeType!==1){if(a.nodeValue!==b.nodeValue)a.nodeValue=b.nodeValue;return;}
+  var canvas=a.nodeName==='CANVAS',oldValue=a.getAttribute('value'),oldText=a.nodeName==='TEXTAREA'?a.textContent:'';
+  Array.from(a.attributes).forEach(function(t){if(!b.hasAttribute(t.name)&&!(canvas&&(t.name==='width'||t.name==='height'||t.name==='data-dui-frames')))a.removeAttribute(t.name);});
+  Array.from(b.attributes).forEach(function(t){
+    if(canvas&&(t.name==='width'||t.name==='height'))return;
+    if(a.getAttribute(t.name)!==t.value)a.setAttribute(t.name,t.value);
+  });
+  var mine=a.hasAttribute('data-dui-change')&&a!==document.activeElement;
+  if(a.nodeName==='INPUT'){
+    if(a.type==='checkbox')a.checked=b.hasAttribute('checked');
+    else if(!a.duiPending&&(mine||oldValue!==b.getAttribute('value')))a.value=b.getAttribute('value')||'';
+    return;
+  }
+  var i=0;
+  Array.from(b.childNodes).forEach(function(n){
+    var o=a.childNodes[i],k=d.key(n);
+    if(k){
+      var f=Array.from(a.childNodes).slice(i).find(function(c){return d.key(c)===k;});
+      if(f&&f!==o){a.insertBefore(f,o);o=f;}
+      else if(!f&&o){a.insertBefore(document.importNode(n,true),o);i++;return;}
+    }else if(o&&d.key(o)){a.insertBefore(document.importNode(n,true),o);i++;return;}
+    if(o)d.morph(o,n);else a.appendChild(document.importNode(n,true));
+    i++;
+  });
+  while(a.childNodes.length>b.childNodes.length)a.removeChild(a.lastChild);
+  if(a.nodeName==='TEXTAREA'&&!a.duiPending&&(mine||oldText!==b.textContent))a.value=b.textContent;
+  if(a.nodeName==='SELECT'){var s=b.querySelector('option[selected]');a.value=s?s.getAttribute('value'):'0';}
+};
+d.apply=function(text){
+  var doc=(new DOMParser()).parseFromString(text,'text/html');
+  var next=doc.getElementById('dui-root'),now=document.getElementById('dui-root');
+  if(next&&now){d.morph(now,next);document.dispatchEvent(new Event('dui:render'));}
+};
+d.load=function(need){
+  need.split(',').forEach(function(f){
+    if(!f||d.have[f])return;
+    d.have[f]=1;
+    var s=document.createElement('script');s.src='/view.js?f='+f;document.head.appendChild(s);
+  });
+};
+}
+"""
+
+
+def _view_click_js() -> str:
+    return """
+document.addEventListener('click',function(e){
+  var el=e.target.closest('[data-dui-click]');
+  if(!el)return;
+  e.preventDefault();
+  d.send(el.getAttribute('data-dui-click'),el.getAttribute('data-dui-value'),Number(el.getAttribute('data-dui-x')),0,null,el);
+});
+"""
+
+
+def _view_change_js() -> str:
+    return """
+function report(e){
+  var el=e.target.closest('[data-dui-change]');
+  if(!el)return;
+  var a=el.getAttribute('data-dui-change');
+  if(el.type==='checkbox')d.send(a,el.checked?'true':'false',el.checked?1:0,0,0,null,el);
+  else if(el.nodeName==='SELECT')d.send(a,el.options[el.selectedIndex].text,el.selectedIndex,0,0,null,el);
+  else d.send(a,el.value,el.type==='range'?Number(el.value):0,0,0,el,el);
+}
+function typed(el){return el.nodeName==='TEXTAREA'||(el.nodeName==='INPUT'&&el.type!=='checkbox');}
+document.addEventListener('input',function(e){if(typed(e.target))report(e);});
+document.addEventListener('change',function(e){if(!typed(e.target))report(e);});
+"""
+
+
+def _view_form_js() -> str:
+    return """
+document.addEventListener('submit',function(e){
+  e.preventDefault();
+  var a=e.target.getAttribute('data-dui-submit'),b=e.submitter;
+  if(a)d.send(a,b&&b.getAttribute('data-dui-value'),0,0,0,null,b||e.target);
+});
+document.addEventListener('keydown',function(e){
+  var el=e.target;
+  if(e.key!=='Enter'||e.isComposing||el.nodeName!=='INPUT'||el.type==='checkbox')return;
+  var form=el.closest('form[data-dui-submit]');
+  if(!form)return;
+  e.preventDefault();
+  d.send(form.getAttribute('data-dui-submit'),el.value,0,0,0,null,el);
+});
+"""
+
+def _view_dialog_js() -> str:
+    return """
+var pressed=null;
+function close(scrim){var a=scrim.getAttribute('data-dui-dialog');if(a)d.send(a,'',0,0,0,null,scrim);}
+document.addEventListener('pointerdown',function(e){pressed=e.target;});
+document.addEventListener('click',function(e){
+  var scrim=e.target.closest('[data-dui-dialog]');
+  if(!scrim)return;
+  if(e.target.closest('[data-dui-close]')||(e.target===scrim&&pressed===scrim))close(scrim);
+});
+document.addEventListener('keydown',function(e){
+  if(e.key!=='Escape'||(e.target.closest&&e.target.closest('[data-dui-pointer]')))return;
+  var all=document.querySelectorAll('[data-dui-dialog]');
+  if(all.length){e.preventDefault();close(all[all.length-1]);}
+},true);
+"""
+
+
+def _view_pointer_js() -> str:
+    return """
+var down=null;
+function surface(e){return e.target.closest?e.target.closest('[data-dui-pointer]'):null;}
+function send(el,e,phase){
+  var r=el.getBoundingClientRect();
+  var w=el.nodeName==='CANVAS'?el.width:(el.naturalWidth||Number(el.getAttribute('width')));
+  var h=el.nodeName==='CANVAS'?el.height:(el.naturalHeight||Number(el.getAttribute('height')));
+  var x=Math.max(0,Math.min(w-1,Math.floor((e.clientX-r.left)*w/r.width)));
+  var y=Math.max(0,Math.min(h-1,Math.floor((e.clientY-r.top)*h/r.height)));
+  d.send(el.getAttribute('data-dui-pointer'),el.getAttribute('data-dui-value'),x,y,phase,null,el);
+}
+document.addEventListener('pointerdown',function(e){
+  var el=surface(e);
+  if(!el||e.button!==0)return;
+  e.preventDefault();el.focus();
+  try{el.setPointerCapture(e.pointerId);}catch(x){}
+  down={el:el,id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  send(el,e,1);
+});
+document.addEventListener('pointermove',function(e){
+  if(!down||e.pointerId!==down.id)return;
+  if(Math.abs(e.clientX-down.x)+Math.abs(e.clientY-down.y)>8)down.moved=true;
+  if(down.moved)send(down.el,e,2);
+});
+function up(e){
+  if(!down||e.pointerId!==down.id)return;
+  var was=down;down=null;
+  send(was.el,e,3);
+  if(!was.moved&&e.type==='pointerup')send(was.el,e,0);
+}
+document.addEventListener('pointerup',up);
+document.addEventListener('pointercancel',up);
+document.addEventListener('keydown',function(e){
+  var el=surface(e);
+  if(!el||e.isComposing||e.metaKey||['Shift','Control','Alt','AltGraph','CapsLock','Dead'].indexOf(e.key)>=0)return;
+  var name=e.key;
+  if(name.length===1&&(e.ctrlKey||e.altKey)){
+    if(!/^[a-z0-9]$/i.test(name))return;
+    name=(e.ctrlKey?'Ctrl+':'Alt+')+name.toLowerCase();
+  }
+  e.preventDefault();
+  d.send(el.getAttribute('data-dui-pointer'),name,0,0,4,null,el);
+});
+"""
+
+
+def _view_video_js() -> str:
+    return """
+var meta=document.querySelector('meta[name="tigr-video"]');
+var url=meta?meta.content:'';
+if(url.charAt(0)==='/')url=(location.protocol==='https:'?'wss://':'ws://')+location.host+url;
+var ws=null,subscribed='',streams={},retry=500;
+function surfaces(){return Array.from(document.querySelectorAll('canvas[data-dui-video]'));}
+function ids(){return Array.from(new Set(surfaces().map(function(c){return c.getAttribute('data-dui-video');}))).sort();}
+function say(o){if(ws&&ws.readyState===1)ws.send(JSON.stringify(o));}
+function drop(s){
+  if(s.dec&&s.dec.state!=='closed')s.dec.close();
+  s.dec=null;s.needKey=true;
+}
+function idr(id,s){
+  if(Date.now()-s.asked<1000)return;
+  s.asked=Date.now();say({idr:id});
+}
+function codec(a){
+  for(var i=0;i+6<a.length;i++){
+    if(a[i]===0&&a[i+1]===0&&a[i+2]===1&&(a[i+3]&31)===7){
+      return 'avc1.'+[a[i+4],a[i+5],a[i+6]].map(function(v){return (v<16?'0':'')+v.toString(16);}).join('');
+    }
+  }
+  return '';
+}
+function paint(id,frame){
+  surfaces().forEach(function(c){
+    if(c.getAttribute('data-dui-video')!==id)return;
+    if(c.width!==frame.displayWidth||c.height!==frame.displayHeight){c.width=frame.displayWidth;c.height=frame.displayHeight;}
+    c.getContext('2d').drawImage(frame,0,0,c.width,c.height);
+    c.setAttribute('data-dui-frames',String(Number(c.getAttribute('data-dui-frames')||0)+1));
+  });
+  frame.close();
+}
+function feed(buf){
+  var a=new Uint8Array(buf);
+  if(a.length<1)return;
+  var n=a[0],head=1+n;
+  if(a.length<head+13)return;
+  var id=new TextDecoder().decode(a.subarray(1,head)),flags=a[head];
+  if(flags&2)return;
+  var view=new DataView(buf),gen=view.getUint32(head+1),pts=Number(view.getBigUint64(head+5));
+  var data=a.subarray(head+13),key=(flags&1)!==0;
+  var s=streams[id]||(streams[id]={dec:null,gen:gen,needKey:true,asked:0});
+  if(s.gen!==gen){drop(s);s.gen=gen;}
+  if(s.dec&&s.dec.decodeQueueSize>8)s.needKey=true;
+  if(s.needKey&&!key){idr(id,s);return;}
+  try{
+    if(key){
+      var c=codec(data);
+      if(c&&(!s.dec||s.codec!==c||s.dec.state!=='configured')){
+        drop(s);
+        s.codec=c;
+        s.dec=new VideoDecoder({output:function(f){paint(id,f);},error:function(x){console.warn(x);drop(s);idr(id,s);}});
+        s.dec.configure({codec:c,optimizeForLatency:true});
+      }
+    }
+    if(!s.dec){idr(id,s);return;}
+    s.needKey=false;
+    s.dec.decode(new EncodedVideoChunk({type:key?'key':'delta',timestamp:pts,data:data}));
+  }catch(x){console.warn(x);drop(s);idr(id,s);}
+}
+function subscribe(){
+  subscribed=ids().join(' ');
+  say({sub:ids(),reset:true});
+  surfaces().forEach(function(c){c.duiSeen=true;});
+}
+function stop(){
+  var old=ws;ws=null;subscribed='';
+  if(old){old.onclose=null;old.close();}
+  Object.keys(streams).forEach(function(id){drop(streams[id]);});
+  streams={};
+}
+function open(){
+  if(ws||!url||!ids().length)return;
+  if(!window.VideoDecoder){console.warn('WebCodecs needs https or a loopback address');return;}
+  ws=new WebSocket(url);ws.binaryType='arraybuffer';
+  ws.onopen=function(){retry=500;subscribe();};
+  ws.onmessage=function(e){if(typeof e.data!=='string')feed(e.data);};
+  ws.onclose=function(){ws=null;stop();setTimeout(open,retry);retry=Math.min(8000,retry*2);};
+}
+function sync(){
+  if(!ids().length){stop();return;}
+  if(!ws){open();return;}
+  var fresh=surfaces().some(function(c){return !c.duiSeen;});
+  if(subscribed!==ids().join(' ')||fresh)subscribe();
+}
+document.addEventListener('dui:render',sync);
+open();
+"""
+
+
+def web_view_js(names: list[str]) -> str:
+    """Return the script of the requested `dui-*` features, or "" for none."""
+    parts: list[str] = []
+    loaded: list[str] = []
+    for name in names:
+        code = ""
+        if name == "dui-click":
+            code = _view_click_js()
+        elif name == "dui-change":
+            code = _view_change_js()
+        elif name == "dui-form":
+            code = _view_form_js()
+        elif name == "dui-dialog":
+            code = _view_dialog_js()
+        elif name == "dui-pointer":
+            code = _view_pointer_js()
+        elif name == "dui-video":
+            code = _view_video_js()
+        if code != "" and name not in loaded:
+            loaded.append(name)
+            parts.append("(function(){" + code + "})();")
+    if len(loaded) == 0:
+        return ""
+    marks = ""
+    for name in loaded:
+        marks = marks + "d.have['" + name + "']=1;"
+    return "(function(){\"use strict\";" + _view_core_js() + marks + "".join(parts) + "})();"

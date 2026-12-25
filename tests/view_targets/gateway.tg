@@ -1,0 +1,7 @@
+# gateway.exe PORT TOKEN
+import sys
+from daomaiui.remote.server import serve_app
+from examples.portable_app.app import PortableApp
+
+
+serve_app(PortableApp(), "127.0.0.1:" + sys.argv[1], sys.argv[2])

@@ -1,0 +1,160 @@
+# DuiEvent.node from every producer, DuiApp.close when a session ends, and the
+# opt-in MCP hooks. Run:
+#   daomai run --path . --path ..\tigr_net --path ..\tigr_json tests\test_view_integration.tg
+
+from tigr_net import sleep_ms
+from daomaiui.view_model import DuiApp, DuiViewNode, DuiEvent, view_page, view_button, view_input, view_form, view_add, view_set_id, view_on
+from daomaiui.view_native import view_frame_native, view_native_rect
+from daomaiui.view_codec import view_encode_event, view_decode_event
+from daomaiui.view_hook import DuiViewHost
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY
+from daomaiui.run_web import WebViewSessions, WEB_VIEW_MAX_SESSIONS
+from daomaiui.remote.server import DuiRemoteServer
+from daomaiui.remote.client import DuiRemoteClient
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.view_mcp_host import dui_view_mcp
+
+
+class Log:
+    nodes: list[str]
+    closed: int
+    opened: int
+
+    def __init__(self):
+        self.nodes = []
+        self.closed = 0
+        self.opened = 0
+
+
+class App(DuiApp):
+    log: Log
+
+    def __init__(self, log: Log):
+        self.log = log
+
+    def view(self) -> DuiViewNode:
+        page = view_page("T")
+        view_add(page, view_set_id(view_on(view_button("Go", False), "go"), "go-button"))
+        form = view_set_id(view_form("save"), "form")
+        view_add(form, view_set_id(view_input("q", ""), "query"))
+        view_add(page, form)
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        self.log.nodes.append(event.action + ":" + event.node)
+
+    def new_session(self) -> DuiApp:
+        self.log.opened += 1
+        return App(self.log)
+
+    def close(self) -> None:
+        self.log.closed += 1
+
+
+log = Log()
+
+# Codec
+event = view_decode_event(view_encode_event(DuiEvent("a", "v", 1, 2, 3, "nút")))
+assert event.node == "nút" and event.phase == 3
+assert DuiEvent("a").node == ""
+
+# Native renderer
+app = App(log)
+ui = Ui()
+inp = UiInput()
+inp.screen_w = 480
+inp.screen_h = 320
+
+
+def frame() -> None:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+
+
+frame()
+frame()
+rect = view_native_rect("go-button")
+inp.pointer_move(rect[0] + 5, rect[1] + 5)
+inp.pointer_button(DUI_BTN_PRIMARY, True)
+frame()
+inp.pointer_button(DUI_BTN_PRIMARY, False)
+frame()
+assert log.nodes == ["go:go-button"], str(log.nodes)
+
+# MCP
+log.nodes = []
+inspector = DuiViewInspector(app, "native")
+assert inspector.call("view.click", '{"id":"go-button"}').find('"ok":true') >= 0
+assert inspector.call("view.key", '{"id":"query","key":"Enter"}').find('"ok":true') >= 0
+assert log.nodes == ["go:go-button", "save:query"], str(log.nodes)
+
+# Web: the page reports the id; one that is not in the tree is dropped.
+web = WebViewSessions(App(log), 8080)
+page = web.respond("GET / HTTP/1.1\r\nHost: 127.0.0.1:8080")
+assert page.find('data-dui-node="go-button"') >= 0 and page.find('data-dui-node="query"') >= 0 and page.find('data-dui-node="form"') >= 0
+cookie = page[page.find("dui_sid_"):page.find(";", page.find("dui_sid_"))]
+head = "POST /event HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nOrigin: http://127.0.0.1:8080\r\nContent-Type: application/x-www-form-urlencoded\r\nCookie: " + cookie
+log.nodes = []
+web.respond(head, "a=go&n=go-button")
+web.respond(head, "a=go&n=forged")
+assert log.nodes == ["go:go-button", "go:"], str(log.nodes)
+
+# Web: eviction closes the session's app.
+log.closed = 0
+i = 0
+while i < WEB_VIEW_MAX_SESSIONS:
+    web.respond("GET / HTTP/1.1\r\nHost: 127.0.0.1:8080")
+    i += 1
+assert log.closed == 1, str(log.closed)
+
+# Remote: the node travels, and a gone connection closes its app once.
+server = DuiRemoteServer(App(log), "127.0.0.1:0", "t")
+assert server.ok, server.error
+client = DuiRemoteClient("ws://127.0.0.1:" + str(server.port), "t")
+assert client.connect()
+
+
+def pump() -> None:
+    n = 0
+    while n < 100:
+        server.poll(0)
+        client.poll()
+        sleep_ms(1)
+        n += 1
+
+
+pump()
+log.nodes = []
+log.closed = 0
+client.update(DuiEvent("go", "", 0, 0, 0, "go-button"))
+pump()
+assert log.nodes == ["go:go-button"] and log.closed == 0, str(log.nodes)
+client.close()
+pump()
+assert log.closed == 1 and server.client_count() == 0, str(log.closed)
+server.close()
+assert log.closed == 1
+
+# Hooks: off by default, no server without a token, own session on a server.
+off = DuiViewHost()
+off.attach(app, "native")
+off.poll()
+assert off.wait_ms(1000) == 1000 and not off.take_changed()
+refused = dui_view_mcp(0, "")
+refused.attach(app, "native")
+assert not refused.server.ok and refused.wait_ms(1000) == 1000
+log.opened = 0
+log.closed = 0
+served = dui_view_mcp(0, "tok")
+served.attach(app, "web")
+assert served.server.ok and served.wait_ms(-1) == 20 and log.opened == 1
+served.close()
+assert log.closed == 1
+own = dui_view_mcp(0, "tok")
+own.attach(app, "native")
+own.close()
+assert log.opened == 1 and log.closed == 1, "the window's own app is not closed"
+print("ALL VIEW INTEGRATION CHECKS PASSED")

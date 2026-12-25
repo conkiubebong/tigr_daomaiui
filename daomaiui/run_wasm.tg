@@ -1,0 +1,255 @@
+# The browser loop of a portable DuiApp, built with `daomai build --wasm`. The
+# UI is rasterized here into a UiFramebuffer, exactly as on native, and the page
+# (daomaiui/web/wasm_host/) only blits the pixels and forwards input.
+#
+# A page cannot block, so `run_wasm` stores the app and leaves `_start`; the
+# host then enters the module through the `dui_wasm_*` exports below. `dui_wasm_frame`
+# runs one frame and returns the delay until the next one (-1: wait for input).
+
+import mem
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_EV_FOCUS
+from daomaiui.render.raster import UiFramebuffer, dui_render_images
+from daomaiui.text.font_registry_faces import dui_fonts_load_bytes
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_model import DuiApp
+from daomaiui.view_native import view_frame_native, view_native_images, view_native_set_frame
+from daomaiui.view_hook import DuiViewHost
+
+
+# ---------------------------------------------------------------- imports ---
+
+@extern("C", dll="tigr", name="dui_present")
+def _host_present(pixels: int, width: int, height: int) -> None:
+    pass
+
+@extern("C", dll="tigr", name="dui_output")
+def _host_output(cursor: int, ime_wanted: int, x: int, y: int, w: int, h: int) -> None:
+    pass
+
+@extern("C", dll="tigr", name="dui_copy")
+def _host_copy(text: str) -> None:
+    pass
+
+@extern("C", dll="tigr", name="dui_open_url")
+def _host_open_url(url: str) -> None:
+    pass
+
+
+@extern("C", dll="tigr", name="dui_suspend")
+def _host_suspend() -> None:
+    pass
+
+
+# ------------------------------------------------------------------ state ---
+
+class DuiWasmState:
+    app: DuiApp
+    ui: Ui
+    inp: UiInput
+    fb: UiFramebuffer
+    block: int               # packed u32 pixels handed to the host
+    block_len: int
+    font: int
+    host: DuiViewHost
+
+    def __init__(self):
+        self.host = DuiViewHost()
+        self.app = DuiApp()
+        self.ui = Ui()
+        self.ui.style = dui_viewphone_light()
+        self.inp = UiInput()
+        self.fb = UiFramebuffer()
+        self.block = 0
+        self.block_len = 0
+        self.font = 0
+
+
+_DUI_WASM = DuiWasmState()
+
+
+def run_wasm(app: DuiApp, host: DuiViewHost = DuiViewHost()) -> None:
+    """Make `app` the application of this page. Call it last: it does not
+    return, the host drives the frames from here on. MCP is off by default:
+    `daomaiui.debug.view_mcp_wasm.dui_view_mcp_wasm()`.
+
+    `_host_suspend` throws in the host and so unwinds out of `_start`. A
+    normal return would run the exit walk, which releases every module global
+    (this state, the fonts, the picture registry)."""
+    _DUI_WASM.app = app
+    _DUI_WASM.host = host
+    host.attach(app, "wasm")
+    _dui_wasm_keep()
+    _host_suspend()
+
+
+def _dui_wasm_bytes(ptr: int, n: int) -> list[u8]:
+    buf: list[u8] = bytearray(n)
+    i = 0
+    while i < n:
+        buf[i] = u8(mem.read_u8(ptr + i))
+        i += 1
+    return buf
+
+
+def _dui_wasm_str(ptr: int, n: int) -> str:
+    buf = _dui_wasm_bytes(ptr, n)
+    return buf.decode_utf8(n)
+
+
+# ---------------------------------------------------------------- exports ---
+# Text and bytes from the host are in a block it took from `tigr_alloc` and
+# frees itself after the call.
+
+@callback("C")
+def dui_wasm_font(regular_ptr: i32, regular_len: i32, bold_ptr: i32, bold_len: i32) -> i32:
+    """Register the TrueType faces the host fetched. 0 = the regular face was
+    not usable (the built-in bitmap font stays, without Vietnamese)."""
+    data: list[int] = []
+    n = int(regular_len)
+    at = int(regular_ptr)
+    i = 0
+    while i < n:
+        data.append(mem.read_u8(at + i))
+        i += 1
+    regular = dui_fonts_load_bytes(data)
+    if regular == 0:
+        return i32(0)
+    bold = 0
+    n2 = int(bold_len)
+    if n2 > 0:
+        data2: list[int] = []
+        at2 = int(bold_ptr)
+        j = 0
+        while j < n2:
+            data2.append(mem.read_u8(at2 + j))
+            j += 1
+        bold = dui_fonts_load_bytes(data2)
+    if bold == 0:
+        bold = regular
+    _DUI_WASM.ui.style.set_fonts_px(regular, bold, 14)
+    return i32(1)
+
+
+@callback("C")
+def dui_wasm_resize(width: i32, height: i32, scale_permille: i32) -> None:
+    _DUI_WASM.inp.screen_w = max(1, int(width))
+    _DUI_WASM.inp.screen_h = max(1, int(height))
+    _DUI_WASM.inp.scale_permille = max(250, int(scale_permille))
+
+
+@callback("C")
+def dui_wasm_move(x: i32, y: i32, mods: i32) -> None:
+    _DUI_WASM.inp.modifiers = int(mods)
+    _DUI_WASM.inp.pointer_move(int(x), int(y))
+
+
+@callback("C")
+def dui_wasm_button(button: i32, down: i32, mods: i32) -> None:
+    _DUI_WASM.inp.modifiers = int(mods)
+    _DUI_WASM.inp.pointer_button(int(button), int(down) != 0)
+
+
+@callback("C")
+def dui_wasm_leave() -> None:
+    _DUI_WASM.inp.pointer_leave()
+
+
+@callback("C")
+def dui_wasm_wheel(dx: i32, dy: i32, mods: i32) -> None:
+    """Pixels; positive dy moves further down a list."""
+    _DUI_WASM.inp.modifiers = int(mods)
+    _DUI_WASM.inp.wheel(int(dx), int(dy))
+
+
+@callback("C")
+def dui_wasm_key(key: i32, down: i32, mods: i32) -> None:
+    """`key` is a DUI_KEY_* code or the upper-case ASCII of a letter or digit."""
+    _DUI_WASM.inp.modifiers = int(mods)
+    _DUI_WASM.inp.key(int(key), int(down) != 0)
+
+
+@callback("C")
+def dui_wasm_text(ptr: i32, length: i32, ime: i32) -> None:
+    """Committed text (UTF-8): typed, pasted, or the end of an IME composition."""
+    s = _dui_wasm_str(int(ptr), int(length))
+    if int(ime) != 0:
+        _DUI_WASM.inp.ime_commit(s)
+    else:
+        _DUI_WASM.inp.text(s)
+
+
+@callback("C")
+def dui_wasm_composing(on: i32) -> None:
+    """The page shows an IME preedit over the focused field."""
+    _DUI_WASM.ui.ime_composing = int(on) != 0
+
+
+@callback("C")
+def dui_wasm_focus(focused: i32) -> None:
+    on = int(focused) != 0
+    _DUI_WASM.inp.focused = on
+    if not on:
+        _DUI_WASM.inp.modifiers = 0
+    _DUI_WASM.inp.push_event(DUI_EV_FOCUS, 1 if on else 0, 0, 0)
+
+
+@callback("C")
+def dui_wasm_video_frame(id_ptr: i32, id_len: i32, width: i32, height: i32, rgba_ptr: i32) -> i32:
+    """Show an RGBA picture on the video or image node with this stream id / src."""
+    stream = _dui_wasm_str(int(id_ptr), int(id_len))
+    w = int(width)
+    h = int(height)
+    rgba = _dui_wasm_bytes(int(rgba_ptr), max(0, w * h * 4))
+    if view_native_set_frame(stream, w, h, rgba):
+        return i32(1)
+    return i32(0)
+
+
+@callback("C")
+def dui_wasm_frame(time_ms: i32) -> i32:
+    """One frame: input, app.view() / app.update(), rasterize, present."""
+    _DUI_WASM.inp.time_ms = int(time_ms)
+    _DUI_WASM.ui.begin_frame(_DUI_WASM.inp)
+    view_frame_native(_DUI_WASM.app, _DUI_WASM.ui)
+    _DUI_WASM.host.after_frame(_DUI_WASM.fb)
+    _DUI_WASM.ui.end_frame()
+    _DUI_WASM.inp.frame_done()
+
+    w = _DUI_WASM.inp.screen_w
+    h = _DUI_WASM.inp.screen_h
+    if _DUI_WASM.fb.w != w or _DUI_WASM.fb.h != h:
+        _DUI_WASM.fb.resize(w, h)
+    dui_render_images(_DUI_WASM.fb, _DUI_WASM.ui.draw, view_native_images())
+
+    n = w * h
+    if _DUI_WASM.block_len != n:
+        if _DUI_WASM.block != 0:
+            mem.free(_DUI_WASM.block)
+        _DUI_WASM.block = mem.alloc(n * 4)
+        _DUI_WASM.block_len = n
+    at = _DUI_WASM.block
+    i = 0
+    while i < n:
+        mem.write_u32(at + i * 4, _DUI_WASM.fb.pix[i] & 0xFFFFFFFF)
+        i += 1
+    _host_present(at, w, h)
+
+    ime = 1 if _DUI_WASM.ui.out.ime_wanted else 0
+    _host_output(_DUI_WASM.ui.out.cursor, ime, _DUI_WASM.ui.out.ime_x, _DUI_WASM.ui.out.ime_y, _DUI_WASM.ui.out.ime_w, _DUI_WASM.ui.out.ime_h)
+    if _DUI_WASM.ui.out.copy_requested:
+        _host_copy(_DUI_WASM.ui.out.copy_text)
+    if _DUI_WASM.ui.out.open_url != "":
+        _host_open_url(_DUI_WASM.ui.out.open_url)
+    return i32(_DUI_WASM.ui.out.repaint_after_ms)
+
+
+def _dui_wasm_keep() -> None:
+    """An export is kept only when something takes its address."""
+    keep: list[int] = [callback_address(dui_wasm_font), callback_address(dui_wasm_resize),
+        callback_address(dui_wasm_move), callback_address(dui_wasm_button),
+        callback_address(dui_wasm_leave), callback_address(dui_wasm_wheel),
+        callback_address(dui_wasm_key), callback_address(dui_wasm_text),
+        callback_address(dui_wasm_focus), callback_address(dui_wasm_video_frame),
+        callback_address(dui_wasm_frame), callback_address(dui_wasm_composing)]
+    assert len(keep) == 12

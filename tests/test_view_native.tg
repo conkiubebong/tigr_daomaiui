@@ -1,0 +1,233 @@
+# Headless checks of the native view renderer: every node kind and every event.
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_KEY_ENTER, DUI_KEY_ESCAPE
+from daomaiui.render.raster import UiFramebuffer, dui_render_images
+from daomaiui.theme.viewphone import dui_viewphone_light, VP_LIGHT_CANVAS
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_text, view_link, view_form, view_input, view_button, view_checkbox, view_textarea, view_select, view_tabs, view_slider, view_progress, view_row, view_column, view_grid, view_group, view_dialog, view_image, view_video, view_add, view_set_id, view_on, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+from daomaiui.view_native import view_frame_native, view_native_rect, view_native_set_frame, view_native_images
+
+
+class Probe(DuiApp):
+    log: list[str]
+    name: str
+    agree: bool
+    role: int
+    tab: int
+    volume: int
+    dialog: bool
+
+    def __init__(self):
+        self.log = []
+        self.name = ""
+        self.agree = False
+        self.role = 0
+        self.tab = 0
+        self.volume = 10
+        self.dialog = False
+
+    def view(self) -> DuiViewNode:
+        page = view_page("Probe")
+        row = view_row(8)
+        view_add(row, view_set_id(view_on(view_button("Open", False), "open"), "open"))
+        view_add(row, view_set_id(view_on(view_link("Help", "/help"), "help"), "help"))
+        view_add(page, row)
+        form = view_form("save")
+        view_add(form, view_set_id(view_input("name", self.name), "name"))
+        view_add(form, view_set_id(view_button("Save"), "save"))
+        view_add(page, form)
+        view_add(page, view_set_id(view_checkbox("agree", "Agree", self.agree), "agree"))
+        view_add(page, view_textarea("notes", "n"))
+        view_add(page, view_set_id(view_select("role", ["Admin", "Viewer"], self.role), "role"))
+        view_add(page, view_set_id(view_tabs(["One", "Two"], self.tab), "tabs"))
+        view_on(page.children[len(page.children) - 1], "tab")
+        view_add(page, view_set_id(view_slider("volume", self.volume, 0, 100), "volume"))
+        view_add(page, view_progress(40))
+        view_add(page, view_set_id(view_video("cam", 200, 100, "cam"), "video"))
+        view_add(page, view_set_id(view_on(view_image("logo", 40, 40), "logo"), "image"))
+        grid = view_grid(3, 10)
+        i = 0
+        while i < 3:
+            card = view_set_id(view_group(), "cell" + str(i))
+            view_add(card, view_text("Device"))
+            view_add(card, view_on(view_button("Pick", False), "pick" + str(i)))
+            view_add(grid, card)
+            i += 1
+        view_add(page, grid)
+        dialog = view_set_id(view_dialog("Title", self.dialog, "close"), "dialog")
+        column = view_column(4)
+        view_add(column, view_text("Body"))
+        view_add(dialog, column)
+        view_add(page, dialog)
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        self.log.append(event.action + "|" + event.value + "|" + str(event.x) + "|" + str(event.y) + "|" + str(event.phase))
+        if event.action == "open":
+            self.dialog = True
+        elif event.action == "close":
+            self.dialog = False
+        elif event.action == "name":
+            self.name = event.value
+        elif event.action == "agree":
+            self.agree = event.value == "true"
+        elif event.action == "role":
+            self.role = event.x
+        elif event.action == "tab":
+            self.tab = event.x
+        elif event.action == "volume":
+            self.volume = event.x
+
+
+def frame(ui: Ui, inp: UiInput, app: Probe):
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += 1000
+
+
+def settle(ui: Ui, inp: UiInput, app: Probe):
+    frame(ui, inp, app)
+    frame(ui, inp, app)
+
+
+def click_at(ui: Ui, inp: UiInput, app: Probe, x: int, y: int):
+    inp.pointer_move(x, y)
+    frame(ui, inp, app)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    frame(ui, inp, app)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    frame(ui, inp, app)
+    settle(ui, inp, app)
+
+
+def click(ui: Ui, inp: UiInput, app: Probe, node_id: str):
+    r = view_native_rect(node_id)
+    assert len(r) == 4, "node was not drawn: " + node_id
+    # Near the left edge: fields and check boxes are narrower than their row.
+    click_at(ui, inp, app, r[0] + 8, r[1] + r[3] // 2)
+
+
+def take(app: Probe) -> list[str]:
+    got = app.log
+    empty: list[str] = []
+    app.log = empty
+    return got
+
+
+app = Probe()
+ui = Ui()
+ui.style = dui_viewphone_light()
+inp = UiInput()
+inp.screen_w = 800
+inp.screen_h = 1400
+settle(ui, inp, app)
+assert ui.id_clashes == 0, "widget ids clash"
+assert len(take(app)) == 0, "events without input"
+
+# Grid: three equal cells side by side; one per line when the window is narrow.
+a = view_native_rect("cell0")
+b = view_native_rect("cell1")
+c = view_native_rect("cell2")
+assert a[1] == b[1] and b[1] == c[1] and a[2] == b[2] and b[0] >= a[0] + a[2], "grid cells are not in one line"
+inp.screen_w = 300
+settle(ui, inp, app)
+a = view_native_rect("cell0")
+b = view_native_rect("cell1")
+assert a[0] == b[0] and b[1] >= a[1] + a[3], "narrow grid did not drop to one column"
+inp.screen_w = 800
+settle(ui, inp, app)
+print("grid ok")
+
+click(ui, inp, app, "help")
+assert take(app) == ["help|/help|0|0|0"], "link"
+click(ui, inp, app, "agree")
+assert take(app) == ["agree|true|1|0|0"] and app.agree, "checkbox"
+click(ui, inp, app, "save")
+assert take(app) == ["save||0|0|0"], "form submit"
+click(ui, inp, app, "name")
+inp.text("Ada")
+settle(ui, inp, app)
+assert take(app) == ["name|Ada|0|0|0"] and app.name == "Ada", "input"
+inp.key(DUI_KEY_ENTER, True)
+settle(ui, inp, app)
+assert take(app) == ["save|Ada|0|0|0"], "enter submits the form"
+print("form ok")
+
+r = view_native_rect("volume")
+click_at(ui, inp, app, r[0] + ui.px(ui.style.slider_w_pt) - 2, r[1] + r[3] // 2)
+assert take(app) == ["volume|100|100|0|0"], "slider"
+r = view_native_rect("tabs")
+click_at(ui, inp, app, r[0] + r[2] - 8, r[1] + r[3] // 2)
+assert take(app) == ["tab|Two|1|0|0"] and app.tab == 1, "tabs"
+click(ui, inp, app, "role")
+r = view_native_rect("role")
+# The second item of the open list lies under the box.
+click_at(ui, inp, app, r[0] + 8, r[1] + r[3] + ui.px(ui.style.menu_row_h_pt) * 3 // 2 + ui.px(ui.style.menu_margin_pt))
+assert take(app) == ["role|Viewer|1|0|0"] and app.role == 1, "select"
+print("controls ok")
+
+# Video: coordinates arrive in source pixels; down, move, up, click and keys.
+r = view_native_rect("video")
+assert r[2] == 200 and r[3] == 100, "video size"
+inp.pointer_move(r[0] + 20, r[1] + 30)
+frame(ui, inp, app)
+inp.pointer_button(DUI_BTN_PRIMARY, True)
+frame(ui, inp, app)
+assert take(app) == ["cam|cam|20|30|1"], "video down"
+inp.pointer_move(r[0] + 60, r[1] + 70)
+frame(ui, inp, app)
+assert take(app) == ["cam|cam|60|70|2"], "video move"
+inp.pointer_button(DUI_BTN_PRIMARY, False)
+frame(ui, inp, app)
+assert take(app) == ["cam|cam|60|70|3"], "video drag release is not a click"
+click_at(ui, inp, app, r[0] + 10, r[1] + 15)
+assert take(app) == ["cam|cam|10|15|1", "cam|cam|10|15|3", "cam|cam|10|15|0"], "video click"
+inp.text("q")
+inp.key(DUI_KEY_ENTER, True)
+settle(ui, inp, app)
+assert take(app) == ["cam|q|0|0|4", "cam|Enter|0|0|4"], "video keys"
+click(ui, inp, app, "image")
+got = take(app)
+assert len(got) == 3 and got[2].startswith("logo|logo|"), "image input"
+print("surfaces ok")
+
+# A frame handed over by stream id is what gets drawn.
+rgba: list[u8] = []
+i = 0
+while i < 4:
+    rgba.append(10)
+    rgba.append(200)
+    rgba.append(30)
+    rgba.append(255)
+    i += 1
+assert view_native_set_frame("cam", 2, 2, rgba), "frame refused"
+assert not view_native_set_frame("cam", 4, 4, rgba), "short frame accepted"
+inp.pointer_leave()
+settle(ui, inp, app)
+fb = UiFramebuffer()
+fb.resize(inp.screen_w, inp.screen_h)
+dui_render_images(fb, ui.draw, view_native_images())
+r = view_native_rect("video")
+assert fb.pixel(r[0] + r[2] // 2, r[1] + r[3] // 2) == 0xFF0AC81E, "frame pixels"
+assert fb.pixel(2, inp.screen_h - 2) == VP_LIGHT_CANVAS, "theme background"
+print("frame ok")
+
+# Dialog: opened by the app, dismissed by Escape, the scrim and its button.
+take(app)
+click(ui, inp, app, "open")
+assert take(app) == ["open||0|0|0"] and app.dialog, "button"
+assert len(view_native_rect("dialog")) == 4, "dialog not drawn"
+inp.key(DUI_KEY_ESCAPE, True)
+settle(ui, inp, app)
+assert take(app) == ["close||0|0|0"] and not app.dialog, "escape"
+click(ui, inp, app, "open")
+click_at(ui, inp, app, 3, 3)
+assert take(app) == ["open||0|0|0", "close||0|0|0"], "scrim"
+click(ui, inp, app, "open")
+r = view_native_rect("dialog")
+assert app.dialog and len(r) == 4, "dialog did not reopen"
+click_at(ui, inp, app, r[0] + ui.px(ui.style.margin_pt) + 8, r[1] + r[3] - ui.px(ui.style.margin_pt) - 8)
+assert take(app) == ["open||0|0|0", "close||0|0|0"] and not app.dialog, "close button"
+print("ALL NATIVE VIEW CHECKS PASSED")

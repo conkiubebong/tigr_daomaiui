@@ -1,0 +1,14 @@
+"""Node rectangles of the native and WASM renderer. No sockets."""
+
+from daomaiui.view_native import view_native_rect
+from daomaiui.debug.view_mcp import DuiViewInspector
+
+
+def dui_view_mcp_bounds(inspector: DuiViewInspector) -> None:
+    """Copy the rectangles of the last view_frame_native. Only nodes with an
+    explicit node_id have one."""
+    inspector.clear_bounds()
+    for ident in inspector.node_ids():
+        rect = view_native_rect(ident)
+        if len(rect) == 4:
+            inspector.set_bounds(ident, rect[0], rect[1], rect[2], rect[3])

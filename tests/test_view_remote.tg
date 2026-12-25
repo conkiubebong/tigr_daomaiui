@@ -1,0 +1,199 @@
+"""Server and headless client over loopback; the last part renders the client
+with view_frame_native."""
+
+from tigr_net import dial, sleep_ms
+from daomaiui.view_model import DuiApp, DuiViewNode, DuiEvent, view_page, view_text, view_input, view_checkbox, view_video, view_add, view_set_id, view_on
+from daomaiui.view_native import view_frame_native, view_native_rect
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.remote.server import DuiRemoteServer, remote_host_is_loopback
+from daomaiui.remote.client import DuiRemoteClient
+
+
+class Shared:
+    title: str
+    events: list[str]
+    sessions: int
+
+    def __init__(self):
+        self.title = "Phone"
+        self.events = []
+        self.sessions = 0
+
+
+class Demo(DuiApp):
+    shared: Shared
+    name: str
+    flag: bool
+
+    def __init__(self, shared: Shared):
+        self.shared = shared
+        self.name = ""
+        self.flag = False
+
+    def view(self) -> DuiViewNode:
+        page = view_page(self.shared.title)
+        field = view_input("name", self.name)
+        view_set_id(field, "name")
+        view_add(page, field)
+        view_add(page, view_checkbox("flag", "Flag", self.flag))
+        view_add(page, view_text("Hello " + self.name))
+        view_add(page, view_video("cam", 90, 160, "touch"))
+        return page
+
+    def update(self, event: DuiEvent) -> None:
+        self.shared.events.append(event.action + "=" + event.value)
+        if event.action == "name" and len(event.value) <= 8:
+            self.name = event.value
+        elif event.action == "flag":
+            self.flag = event.value == "true"
+
+    def new_session(self) -> DuiApp:
+        self.shared.sessions += 1
+        return Demo(self.shared)
+
+
+def _pump(server: DuiRemoteServer, client: DuiRemoteClient, turns: int) -> None:
+    i = 0
+    while i < turns:
+        server.poll(0)
+        client.poll()
+        sleep_ms(1)
+        i += 1
+
+
+def _raw_status(server: DuiRemoteServer, request: str) -> str:
+    conn = dial("127.0.0.1:" + str(server.port), 2000)
+    assert conn.err == 0
+    conn.write_text(request)
+    data: list[u8] = []
+    buf: list[u8] = [u8(0)] * 512
+    i = 0
+    while i < 200:
+        server.poll(0)
+        if conn.wait_readable(2) == 1:
+            got = conn.try_read(buf, 0, 512)
+            if got <= 0:
+                break
+            k = 0
+            while k < got:
+                data.append(buf[k])
+                k += 1
+        i += 1
+    conn.close()
+    data.append(u8(0))
+    return data.decode_utf8()
+
+
+shared = Shared()
+assert remote_host_is_loopback("127.0.0.1") and remote_host_is_loopback("localhost")
+assert not remote_host_is_loopback("0.0.0.0") and not remote_host_is_loopback("127.evil.example")
+open_server = DuiRemoteServer(Demo(shared), "0.0.0.0:0")
+assert not open_server.ok and open_server.error.find("token") >= 0, "unauthenticated public listener"
+
+server = DuiRemoteServer(Demo(shared), "127.0.0.1:0", "s3cret")
+assert server.ok, server.error
+url = "ws://127.0.0.1:" + str(server.port)
+
+wrong = DuiRemoteClient(url, "nope")
+assert wrong.connect()
+_pump(server, wrong, 100)
+assert not wrong.ready and wrong.error != "" and wrong.version == 0 and shared.sessions == 0
+
+client = DuiRemoteClient(url, "s3cret")
+assert client.connect()
+_pump(server, client, 100)
+assert client.ready and client.version == 1 and shared.sessions == 1, client.error
+assert client.view().label == "Phone" and client.video_streams() == ["cam"]
+
+# An unchanged view is not sent again; a backend change is.
+server.invalidate()
+_pump(server, client, 30)
+assert client.version == 1
+shared.title = "Phone 2"
+server.invalidate()
+_pump(server, client, 50)
+assert client.version == 2 and client.view().label == "Phone 2"
+
+# A local edit stays while a tree sent before the server saw it arrives.
+client.view().children[0].value = "ab"
+client.update(DuiEvent("name", "ab"))
+client.after_frame()
+assert len(client.pending) == 1
+_pump(server, client, 50)
+assert len(client.pending) == 0 and client.view().children[2].label == "Hello ab"
+client.view().children[0].value = "abc"
+client.seq += 1                     # an event still on its way
+client.after_frame()
+shared.title = "Phone 3"
+server.invalidate()
+_pump(server, client, 50)
+assert client.view().label == "Phone 3" and client.view().children[0].value == "abc"
+client.seq -= 1
+
+# A rejected edit returns to the server's value once acknowledged.
+client.update(DuiEvent("noop"))
+_pump(server, client, 50)
+client.view().children[0].value = "much too long"
+client.update(DuiEvent("name", "much too long"))
+client.after_frame()
+_pump(server, client, 50)
+assert client.view().children[0].value == "ab" and len(client.pending) == 0
+
+# Through the real renderer: click the field, type, the echo is immediate.
+ui = Ui()
+inp = UiInput()
+inp.screen_w = 480
+inp.screen_h = 640
+
+
+def _frame() -> None:
+    ui.begin_frame(inp)
+    view_frame_native(client, ui)
+    client.after_frame()
+    ui.end_frame()
+    inp.frame_done()
+
+
+_frame()
+_frame()
+rect = view_native_rect("name")
+assert len(rect) == 4, "the input was not drawn"
+inp.pointer_move(rect[0] + 10, rect[1] + rect[3] // 2)
+inp.pointer_button(0, True)
+_frame()
+inp.pointer_button(0, False)
+_frame()
+inp.text("z")
+_frame()
+typed = client.view().children[0].value
+assert typed.find("z") >= 0 and len(typed) == 3, "no local echo before the server replied: " + typed
+_pump(server, client, 50)
+assert client.view().children[0].value == typed and shared.events[len(shared.events) - 1] == "name=" + typed
+
+# Bad input on the wire ends only that connection.
+bad = DuiRemoteClient(url, "s3cret")
+bad.connect()
+_pump(server, bad, 100)
+assert server.client_count() == 2
+bad.ws.queue([u8(0x82), u8(0x81), u8(0), u8(0), u8(0), u8(0), u8(99)])
+_pump(server, bad, 100)
+assert server.client_count() == 1 and bad.error != ""
+assert _raw_status(server, "GET / HTTP/1.1\r\nHost: x\r\n\r\n").startswith("HTTP/1.1 400")
+
+client.close()
+i = 0
+while i < 100:
+    server.poll(1)
+    i += 1
+assert server.client_count() == 0
+server.close()
+
+# Without a token a foreign web page is refused.
+plain = DuiRemoteServer(Demo(shared), "127.0.0.1:0")
+upgrade = "GET / HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"
+assert _raw_status(plain, upgrade + "Origin: http://evil.example\r\n\r\n").startswith("HTTP/1.1 403")
+good = _raw_status(plain, upgrade + "Origin: http://localhost:3000\r\n\r\n")
+assert good.startswith("HTTP/1.1 101") and good.find("s3pPLMBiTxaQ9kYGzzhZRbK+xOo=") >= 0, "RFC 6455 accept key"
+plain.close()
+print("OK")

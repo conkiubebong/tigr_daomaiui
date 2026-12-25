@@ -1,0 +1,5 @@
+from daomaiui.run_wasm_remote import run_wasm_remote
+from daomaiui.debug.view_mcp_wasm import dui_view_mcp_wasm
+
+
+run_wasm_remote(dui_view_mcp_wasm())

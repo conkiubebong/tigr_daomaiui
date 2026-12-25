@@ -1,0 +1,215 @@
+"""Loopback HTTP endpoint of the view MCP tools (needs `tigr_net`, `tigr_json`).
+
+    mcp = DuiViewMcpServer(DuiViewInspector(app, "web"), 8790, token)
+    ...
+    mcp.poll()            # once per loop turn; never blocks
+
+`POST /mcp` with `Authorization: Bearer <token>` and the body
+{"tool": "view.click", "arguments": {"id": "save"}} answers one envelope. It
+listens on 127.0.0.1 only, checks Host, refuses browser Origins and does not
+start without a token."""
+
+from tigr_net import listen, now_ms, Listener, Conn
+from daomaiui.debug.view_mcp import DuiViewInspector, view_mcp_error
+
+
+_MAX_HEAD = 8192
+_MAX_BODY = 65536
+_MAX_CLIENTS = 8
+_IO_MS = 5000
+
+
+class _Client:
+    conn: Conn
+    data: list[u8]
+    body: str                 # a view.wait_for still waiting
+    reply: list[u8]
+    sent: int
+    since: int
+    deadline: int
+
+    def __init__(self, conn: Conn):
+        self.conn = conn
+        self.data = []
+        self.body = ""
+        self.reply = []
+        self.sent = 0
+        self.since = now_ms()
+        self.deadline = now_ms() + _IO_MS
+
+
+def _http(status: str, body: str) -> list[u8]:
+    raw: list[u8] = body.encode_utf8z()
+    size = len(raw) - 1
+    head = "HTTP/1.1 " + status + "\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + str(size) + "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+    out: list[u8] = head.encode_utf8z()
+    out.pop()
+    i = 0
+    while i < size:
+        out.append(raw[i])
+        i += 1
+    return out
+
+
+def _slice_text(data: list[u8], start: int, end: int) -> str:
+    part: list[u8] = data[start:end]
+    part.append(u8(0))
+    return part.decode_utf8()
+
+
+class DuiViewMcpServer:
+    inspector: DuiViewInspector
+    listener: Listener
+    token: str
+    port: int                 # the bound port (useful with port 0)
+    ok: bool
+    clients: list[_Client]
+
+    def __init__(self, inspector: DuiViewInspector, port: int = 8790, token: str = ""):
+        self.inspector = inspector
+        self.token = token
+        self.clients = []
+        self.port = 0
+        self.ok = False
+        if token == "":
+            self.listener = Listener(-1, -1)
+            return
+        self.listener = listen("127.0.0.1:" + str(port), 8)
+        if self.listener.err == 0:
+            self.ok = True
+            self.port = self.listener.addr().port
+
+    def accept(self) -> bool:
+        """Take waiting connections. True when any request is open, so a host
+        can refresh bounds and the frame only when someone will read them."""
+        if not self.ok:
+            return False
+        while len(self.clients) < _MAX_CLIENTS:
+            conn = self.listener.try_accept()
+            if conn.err != 0:
+                break
+            self.clients.append(_Client(conn))
+        return len(self.clients) > 0
+
+    def _refuse(self, client: _Client, status: str, code: str, message: str) -> None:
+        client.reply = _http(status, view_mcp_error("", self.inspector.target, code, message))
+
+    def _parse(self, client: _Client) -> None:
+        """Fill client.body or client.reply once the request is complete."""
+        n = len(client.data)
+        end = -1
+        i = 0
+        while i + 4 <= n:
+            if int(client.data[i]) == 13 and int(client.data[i + 1]) == 10 and int(client.data[i + 2]) == 13 and int(client.data[i + 3]) == 10:
+                end = i
+                break
+            i += 1
+        if end < 0:
+            if n > _MAX_HEAD:
+                self._refuse(client, "400 Bad Request", "TOO_LARGE", "request head is too long")
+            return
+        lines = _slice_text(client.data, 0, end).split("\r\n")
+        first = lines[0].split(" ")
+        host = ""
+        auth = ""
+        origin = ""
+        length = ""
+        i = 1
+        while i < len(lines):
+            colon = lines[i].find(":", 0)
+            if colon > 0:
+                name = lines[i][0:colon].lower()
+                value = lines[i][colon + 1:len(lines[i])].strip()
+                if name == "host":
+                    host = value
+                elif name == "authorization":
+                    auth = value
+                elif name == "origin":
+                    origin = value
+                elif name == "content-length":
+                    length = value
+            i += 1
+        if (host != "127.0.0.1:" + str(self.port) and host != "localhost:" + str(self.port)) or origin != "":
+            self._refuse(client, "403 Forbidden", "UNAUTHORIZED", "only a local non-browser client may connect")
+            return
+        if auth != "Bearer " + self.token:
+            self._refuse(client, "401 Unauthorized", "UNAUTHORIZED", "missing or wrong token")
+            return
+        if len(first) != 3 or first[0] != "POST" or first[1] != "/mcp":
+            self._refuse(client, "404 Not Found", "BAD_REQUEST", "only POST /mcp")
+            return
+        size = 0
+        i = 0
+        while i < len(length) and size <= _MAX_BODY:
+            ch = length[i:i + 1]
+            if ch < "0" or ch > "9":
+                size = _MAX_BODY + 1
+                break
+            size = size * 10 + (ord(ch) - ord("0"))
+            i += 1
+        if size < 1 or size > _MAX_BODY:
+            self._refuse(client, "400 Bad Request", "TOO_LARGE", "body must be 1 to 65536 bytes")
+            return
+        if n < end + 4 + size:
+            return
+        client.since = now_ms()
+        client.body = _slice_text(client.data, end + 4, end + 4 + size)
+
+    def _step(self, client: _Client) -> bool:
+        """Advance one connection; False when it is finished."""
+        if now_ms() > client.deadline:
+            return False
+        if len(client.reply) == 0 and client.body == "":
+            buf: list[u8] = []
+            i = 0
+            while i < 4096:
+                buf.append(u8(0))
+                i += 1
+            got = client.conn.try_read(buf, 0, 4096)
+            if got == 0:
+                return False
+            if got < 0:
+                return client.conn.wait_readable(0) == 0
+            i = 0
+            while i < got:
+                client.data.append(buf[i])
+                i += 1
+            if len(client.data) > _MAX_HEAD + _MAX_BODY:
+                return False
+            try:
+                self._parse(client)
+            except ValueError:
+                self._refuse(client, "400 Bad Request", "BAD_REQUEST", "request is not UTF-8")
+        if len(client.reply) == 0 and client.body != "":
+            envelope = self.inspector.request(client.body, now_ms() - client.since)
+            if envelope == "":
+                client.deadline = now_ms() + _IO_MS       # still waiting
+                return True
+            client.reply = _http("200 OK", envelope)
+            client.deadline = now_ms() + _IO_MS
+        if len(client.reply) == 0:
+            return True
+        sent = client.conn.try_write(client.reply, client.sent, len(client.reply) - client.sent)
+        if sent > 0:
+            client.sent += sent
+        return client.sent < len(client.reply)
+
+    def poll(self) -> None:
+        if not self.accept():
+            return
+        keep: list[_Client] = []
+        for client in self.clients:
+            if self._step(client):
+                keep.append(client)
+            else:
+                client.conn.close()
+        self.clients = keep
+
+    def close(self) -> None:
+        for client in self.clients:
+            client.conn.close()
+        empty: list[_Client] = []
+        self.clients = empty
+        if self.ok:
+            self.listener.close()
+            self.ok = False

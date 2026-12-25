@@ -1,0 +1,298 @@
+# Backend-neutral view model: nodes, events and the application interface.
+# Renderers live in view_native.tg and view_web.tg; import from daomaiui.view.
+
+from daomaiui.web.server import WebStyle
+
+VIEW_PAGE = 1
+VIEW_GROUP = 2
+VIEW_TEXT = 3
+VIEW_LINK = 4
+VIEW_FORM = 5
+VIEW_INPUT = 6
+VIEW_BUTTON = 7
+VIEW_CHECKBOX = 8
+VIEW_TEXTAREA = 9
+VIEW_SELECT = 10
+VIEW_TABS = 11
+VIEW_SLIDER = 12
+VIEW_PROGRESS = 13
+VIEW_ROW = 14
+VIEW_COLUMN = 15
+VIEW_GRID = 16
+VIEW_DIALOG = 17
+VIEW_IMAGE = 18
+VIEW_VIDEO = 19
+
+# DuiEvent.phase for pointer events on image and video nodes.
+PHASE_CLICK = 0
+PHASE_DOWN = 1
+PHASE_MOVE = 2
+PHASE_UP = 3
+PHASE_KEY = 4
+
+
+class DuiViewNode:
+    kind: int
+    node_id: str
+    role: str
+    label: str
+    name: str
+    value: str
+    number_value: int
+    href: str
+    action: str
+    method: str
+    required: bool
+    submit: bool
+    checked: bool
+    options: list[str]
+    selected: int
+    minimum: int
+    maximum: int
+    total: int
+    children: list[DuiViewNode]
+    style: WebStyle
+    on: str
+    gap: int
+    columns: int
+    is_open: bool
+    src: str
+    width: int
+    height: int
+
+    def __init__(self, kind: int, label: str = ""):
+        self.kind = kind
+        self.node_id = ""
+        self.role = ""
+        self.label = label
+        self.name = ""
+        self.value = ""
+        self.number_value = 0
+        self.href = ""
+        self.action = ""
+        self.method = "post"
+        self.required = False
+        self.submit = True
+        self.checked = False
+        self.options = []
+        self.selected = 0
+        self.minimum = 0
+        self.maximum = 100
+        self.total = 100
+        self.children = []
+        self.style = WebStyle()
+        self.on = ""
+        self.gap = 8
+        self.columns = 1
+        self.is_open = True
+        self.src = ""
+        self.width = 0
+        self.height = 0
+
+
+def view_page(title: str) -> DuiViewNode:
+    return DuiViewNode(VIEW_PAGE, title)
+
+
+def view_group() -> DuiViewNode:
+    return DuiViewNode(VIEW_GROUP)
+
+
+def view_text(text: str) -> DuiViewNode:
+    return DuiViewNode(VIEW_TEXT, text)
+
+
+def view_link(label: str, href: str) -> DuiViewNode:
+    node = DuiViewNode(VIEW_LINK, label)
+    node.href = href
+    return node
+
+
+def view_form(action: str, method: str = "post") -> DuiViewNode:
+    node = DuiViewNode(VIEW_FORM)
+    node.action = action
+    node.method = method
+    return node
+
+
+def view_input(name: str, value: str = "", required: bool = False) -> DuiViewNode:
+    node = DuiViewNode(VIEW_INPUT)
+    node.name = name
+    node.value = value
+    node.required = required
+    return node
+
+
+def view_button(label: str, submit: bool = True) -> DuiViewNode:
+    node = DuiViewNode(VIEW_BUTTON, label)
+    node.submit = submit
+    return node
+
+
+def view_checkbox(name: str, label: str, checked: bool = False) -> DuiViewNode:
+    node = DuiViewNode(VIEW_CHECKBOX, label)
+    node.name = name
+    node.checked = checked
+    return node
+
+
+def view_textarea(name: str, value: str = "") -> DuiViewNode:
+    node = DuiViewNode(VIEW_TEXTAREA)
+    node.name = name
+    node.value = value
+    return node
+
+
+def view_select(name: str, options: list[str], selected: int = 0) -> DuiViewNode:
+    node = DuiViewNode(VIEW_SELECT)
+    node.name = name
+    node.options = options
+    node.selected = selected
+    return node
+
+
+def view_tabs(items: list[str], selected: int = 0) -> DuiViewNode:
+    node = DuiViewNode(VIEW_TABS)
+    node.options = items
+    node.selected = selected
+    return node
+
+
+def view_slider(name: str, value: int, lo: int = 0, hi: int = 100) -> DuiViewNode:
+    node = DuiViewNode(VIEW_SLIDER, name)
+    node.name = name
+    node.value = str(value)
+    node.number_value = value
+    node.minimum = lo
+    node.maximum = hi
+    return node
+
+
+def view_progress(value: int, total: int = 100, label: str = "Progress") -> DuiViewNode:
+    node = DuiViewNode(VIEW_PROGRESS, label)
+    node.value = str(value)
+    node.number_value = value
+    node.total = total
+    return node
+
+
+def view_add(parent: DuiViewNode, child: DuiViewNode) -> None:
+    parent.children.append(child)
+
+
+def view_set_id(node: DuiViewNode, node_id: str) -> DuiViewNode:
+    node.node_id = node_id
+    return node
+
+
+def view_set_role(node: DuiViewNode, role: str) -> DuiViewNode:
+    node.role = role
+    return node
+
+
+def view_style(node: DuiViewNode, color: str = "", background: str = "", radius: int = 0, border: int = 0, padding: int = 0, font_size: int = 0, font_weight: int = 0) -> DuiViewNode:
+    """Set portable style tokens shared by native and Web rendering.
+
+    `color` and `background` accept CSS colours (for example `#fff` or
+    `#112233`). Dimensions are device-independent points on native and pixels
+    in the server-rendered Web fallback. The same semantic node can therefore
+    be styled once before either renderer is selected.
+    """
+    node.style.color = color
+    node.style.background = background
+    node.style.radius_px = max(0, min(256, radius))
+    node.style.border_px = max(0, min(32, border))
+    node.style.padding_px = max(0, min(512, padding))
+    node.style.font_size_px = max(0, min(512, font_size))
+    node.style.font_weight = max(0, min(1000, font_weight))
+    return node
+
+
+def view_row(gap: int = 8) -> DuiViewNode:
+    node = DuiViewNode(VIEW_ROW)
+    node.gap = gap
+    return node
+
+
+def view_column(gap: int = 8) -> DuiViewNode:
+    node = DuiViewNode(VIEW_COLUMN)
+    node.gap = gap
+    return node
+
+
+def view_grid(columns: int, gap: int = 8) -> DuiViewNode:
+    """A grid of equal cells; `columns` is the upper bound, narrow windows use fewer."""
+    node = DuiViewNode(VIEW_GRID)
+    node.columns = max(1, columns)
+    node.gap = gap
+    return node
+
+
+def view_dialog(title: str, is_open: bool, close_action: str = "") -> DuiViewNode:
+    """A modal. `close_action` is emitted when the user dismisses it."""
+    node = DuiViewNode(VIEW_DIALOG, title)
+    node.is_open = is_open
+    node.on = close_action
+    return node
+
+
+def view_image(src: str, width: int, height: int, label: str = "") -> DuiViewNode:
+    node = DuiViewNode(VIEW_IMAGE, label)
+    node.src = src
+    node.width = width
+    node.height = height
+    return node
+
+
+def view_video(stream_id: str, width: int, height: int, action: str = "") -> DuiViewNode:
+    """A live video surface. Pointer and key input on it is emitted as `action`
+    with x and y in video pixels and value = stream_id (or the key name)."""
+    node = DuiViewNode(VIEW_VIDEO, stream_id)
+    node.src = stream_id
+    node.width = width
+    node.height = height
+    node.on = action
+    return node
+
+
+def view_on(node: DuiViewNode, action: str) -> DuiViewNode:
+    """Name the event this node emits when clicked, submitted or changed."""
+    node.on = action
+    return node
+
+
+class DuiEvent:
+    action: str
+    value: str
+    x: int
+    y: int
+    phase: int
+    node: str                 # node_id of the node that emitted it, "" if none
+
+    def __init__(self, action: str, value: str = "", x: int = 0, y: int = 0, phase: int = 0, node: str = ""):
+        self.action = action
+        self.value = value
+        self.x = x
+        self.y = y
+        self.phase = phase
+        self.node = node
+
+
+class DuiApp:
+    """An application written once for native, Web and WASM: override both methods."""
+
+    def view(self) -> DuiViewNode:
+        return view_page("")
+
+    def update(self, event: DuiEvent) -> None:
+        pass
+
+    def new_session(self) -> DuiApp:
+        """State for one connected user. A server calls this once per session;
+        override it to return a fresh object that shares the backend data."""
+        return self
+
+    def close(self) -> None:
+        """A server calls this on the result of `new_session` when that session
+        ends (also when `new_session` returned self)."""
+        pass
