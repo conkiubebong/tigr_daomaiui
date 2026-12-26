@@ -1,0 +1,128 @@
+"""Gestures of VIEW_BOX trees on the native renderer (also the WASM one): held
+keys, context menu, double click, rubber band, drag and drop, keys, scroll."""
+
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY, DUI_BTN_SECONDARY, DUI_MOD_CTRL, DUI_KEY_ESCAPE
+from daomaiui.view import view_box, view_add, view_set_id, view_frame_native, DuiViewNode, DuiEvent, DuiApp, DUI_VIEW_RESIZE, PHASE_CLICK, PHASE_KEY, PHASE_CONTEXT, PHASE_DOUBLE, PHASE_BAND, PHASE_DROP, PHASE_SCROLL
+
+
+class GestureApp(DuiApp):
+    width: int
+    seen: list[DuiEvent]
+
+    def __init__(self):
+        self.width = 0
+        self.seen = []
+
+    def view(self) -> DuiViewNode:
+        root = view_box("background:#ffffff")
+        root.width = self.width
+        root.height = 300 if self.width > 0 else 0
+        area = view_set_id(view_box("left:0px;top:0px;width:400px;height:200px;overflow:auto;--band:1;--scroll-report:1", "unpick"), "area")
+        a = view_set_id(view_box("left:10px;top:10px;width:60px;height:60px;--context:1;--double:1;--drag:1;--drop:1", "pick", "a"), "a")
+        b = view_set_id(view_box("left:100px;top:10px;width:60px;height:60px;--drag:1;--drop:1", "pick", "b"), "b")
+        view_add(area, a)
+        view_add(area, b)
+        view_add(area, view_box("left:0px;top:600px;width:1px;height:1px"))
+        view_add(root, area)
+        view_add(root, view_set_id(view_box("left:0px;top:0px;width:0px;height:0px;--keys:1", "keys"), "keys"))
+        return root
+
+    def update(self, event: DuiEvent) -> None:
+        if event.action == DUI_VIEW_RESIZE:
+            self.width = event.x
+        else:
+            self.seen.append(event)
+
+
+def _frame(ui: Ui, inp: UiInput, app: GestureApp, step: int = 1000) -> None:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += step
+
+
+def _press(ui: Ui, inp: UiInput, app: GestureApp, button: int, step: int = 1000) -> None:
+    inp.pointer_button(button, True)
+    _frame(ui, inp, app, step)
+    inp.pointer_button(button, False)
+    _frame(ui, inp, app, step)
+    _frame(ui, inp, app, step)
+
+
+def _move(ui: Ui, inp: UiInput, app: GestureApp, x: int, y: int, step: int = 1000) -> None:
+    inp.pointer_move(x, y)
+    _frame(ui, inp, app, step)
+
+
+def _drag(ui: Ui, inp: UiInput, app: GestureApp, x0: int, y0: int, x1: int, y1: int) -> None:
+    _move(ui, inp, app, x0, y0)
+    inp.pointer_button(DUI_BTN_PRIMARY, True)
+    _frame(ui, inp, app)
+    _move(ui, inp, app, (x0 + x1) // 2, (y0 + y1) // 2)
+    _move(ui, inp, app, x1, y1)
+    inp.pointer_button(DUI_BTN_PRIMARY, False)
+    _frame(ui, inp, app)
+    _frame(ui, inp, app)
+
+
+def _take(app: GestureApp) -> list[str]:
+    out: list[str] = [e.action + ":" + e.value + ":" + str(e.phase) for e in app.seen]
+    app.seen = []
+    return out
+
+
+def test_native() -> None:
+    app = GestureApp()
+    ui = Ui()
+    inp = UiInput()
+    inp.screen_w = 400
+    inp.screen_h = 300
+    for i in range(3):
+        _frame(ui, inp, app)
+    _move(ui, inp, app, 40, 40)
+    _press(ui, inp, app, DUI_BTN_PRIMARY)
+    assert _take(app) == ["pick:a:0"]
+    inp.modifiers = DUI_MOD_CTRL
+    _press(ui, inp, app, DUI_BTN_PRIMARY)
+    assert app.seen[0].mods == DUI_MOD_CTRL
+    _take(app)
+    inp.modifiers = 0
+    _press(ui, inp, app, DUI_BTN_SECONDARY)
+    assert app.seen[0].x == 40 and app.seen[0].y == 40
+    assert _take(app) == ["pick:a:" + str(PHASE_CONTEXT)]
+    _frame(ui, inp, app)
+    _press(ui, inp, app, DUI_BTN_PRIMARY, 40)
+    _press(ui, inp, app, DUI_BTN_PRIMARY, 40)
+    got = _take(app)
+    assert got == ["pick:a:0", "pick:a:0", "pick:a:" + str(PHASE_DOUBLE)], str(got)
+    _frame(ui, inp, app)
+    _drag(ui, inp, app, 200, 100, 5, 5)
+    assert app.seen[0].phase == PHASE_BAND and app.seen[0].value == "5,5,200,100", str(app.seen[0].value)
+    assert len(_take(app)) == 1
+    _move(ui, inp, app, 300, 150)
+    _press(ui, inp, app, DUI_BTN_PRIMARY)
+    assert _take(app) == ["unpick::0"]
+    _drag(ui, inp, app, 40, 40, 130, 40)
+    got = _take(app)
+    assert got == ["pick:b:" + str(PHASE_DROP)], str(got)
+    inp.key(DUI_KEY_ESCAPE, True)
+    _frame(ui, inp, app)
+    inp.key(DUI_KEY_ESCAPE, False)
+    _frame(ui, inp, app)
+    got = _take(app)
+    assert got == ["keys:Escape:" + str(PHASE_KEY)], str(got)
+    _move(ui, inp, app, 300, 150)
+    inp.wheel(0, -120)
+    _frame(ui, inp, app)
+    _frame(ui, inp, app)
+    scrolled = [e for e in app.seen if e.phase == PHASE_SCROLL]
+    assert len(scrolled) == 1 and scrolled[0].y > 0, str(_take(app))
+
+
+def main() -> None:
+    test_native()
+    print("gesture tests passed")
+
+main()

@@ -1,0 +1,142 @@
+# Gestures a box asks for in its css, on the native renderer (and so in WASM):
+# --context:1, --double:1, --band:1, --drag:1 / --drop:1, --keys:1,
+# --scroll-report:1. The browser renderer does the same in web/view_enhance.tg.
+
+from daomaiui.core.context import Ui
+from daomaiui.view_native_surface import view_native_emit, view_native_key_name
+from daomaiui.view_model import DuiViewNode, DuiEvent, PHASE_CLICK, PHASE_KEY, PHASE_CONTEXT, PHASE_DOUBLE, PHASE_BAND, PHASE_DROP, PHASE_SCROLL
+
+_MEM_DOUBLE = 77
+_MEM_SCROLLED = 78
+_MEM_BAND_X = 79
+_MEM_BAND_Y = 80
+
+
+class _Gestures:
+    drop_ids: list[str]     # drop targets painted this frame
+    drop_rects: list[int]
+    last_ids: list[str]     # and in the frame before: what the pointer saw
+    last_rects: list[int]
+    band: list[int]         # surface rectangle being dragged, empty when none
+
+    def __init__(self):
+        self.drop_ids = []
+        self.drop_rects = []
+        self.last_ids = []
+        self.last_rects = []
+        self.band = []
+
+
+_G = _Gestures()
+
+
+def view_gesture_frame() -> None:
+    _G.last_ids = _G.drop_ids
+    _G.last_rects = _G.drop_rects
+    ids: list[str] = []
+    rects: list[int] = []
+    _G.drop_ids = ids
+    _G.drop_rects = rects
+
+
+def _css(ui: Ui, px: int) -> int:
+    return px * 1000 // ui.px(1000)
+
+
+def view_gesture_mods(events: list[DuiEvent], ui: Ui) -> None:
+    """Put the held keys on the click just emitted."""
+    if len(events) > 0:
+        events[len(events) - 1].mods = ui.modifiers & 15
+
+
+def view_gesture_box(node: DuiViewNode, ui: Ui, events: list[DuiEvent], drags: bool) -> None:
+    """After `ui.interact` of a clickable box."""
+    wid = ui.make_id("##box")
+    if node.css.find("--context:1") >= 0 and ui.last.secondary_clicked:
+        view_native_emit(events, node, node.on, node.value, max(0, _css(ui, ui.pointer_x)), max(0, _css(ui, ui.pointer_y)), PHASE_CONTEXT)
+        view_gesture_mods(events, ui)
+    if node.css.find("--double:1") >= 0:
+        if ui.last.double_clicked:
+            ui.mem_set(wid, _MEM_DOUBLE, 1)
+        if ui.last.clicked and ui.mem_get(wid, _MEM_DOUBLE, 0) == 1:
+            ui.mem_set(wid, _MEM_DOUBLE, 0)
+            view_native_emit(events, node, node.on, node.value, 0, 0, PHASE_DOUBLE)
+    if drags and ui.last.drag_released:
+        px = ui.press_x + ui.last.drag_total_x
+        py = ui.press_y + ui.last.drag_total_y
+        i = len(_G.last_ids) - 1
+        while i >= 0:
+            r = i * 4
+            if px >= _G.last_rects[r] and py >= _G.last_rects[r + 1] and px < _G.last_rects[r] + _G.last_rects[r + 2] and py < _G.last_rects[r + 1] + _G.last_rects[r + 3]:
+                if _G.last_ids[i] != node.node_id:
+                    view_native_emit(events, node, node.on, _G.last_ids[i], max(0, _css(ui, px)), max(0, _css(ui, py)), PHASE_DROP)
+                return
+            i -= 1
+
+
+def view_gesture_target(ident: str, x: int, y: int, w: int, h: int) -> None:
+    _G.drop_ids.append(ident)
+    _G.drop_rects.append(x)
+    _G.drop_rects.append(y)
+    _G.drop_rects.append(w)
+    _G.drop_rects.append(h)
+
+
+def view_gesture_keys(node: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> None:
+    """Ctrl+a, Escape and Delete while no field or surface has the focus."""
+    if ui.focus_id != 0:
+        return
+    i = 0
+    while i + 2 < len(ui.key_ev):
+        if ui.key_ev[i] == 1:
+            name = view_native_key_name(ui.key_ev[i + 1], ui.key_ev[i + 2])
+            if name == "Ctrl+a" or name == "Escape" or name == "Delete":
+                view_native_emit(events, node, node.on, name, 0, 0, PHASE_KEY)
+        i += 3
+
+
+def view_gesture_band(node: DuiViewNode, ui: Ui, events: list[DuiEvent], x: int, y: int, offset: int) -> None:
+    """After `ui.interact` of the scroll area of a --band box: a drag over its
+    bare parts draws a rectangle, a plain click is the box's own click."""
+    wid = ui.make_id("##scroll")
+    if ui.last.press_began:
+        ui.mem_set(wid, _MEM_BAND_X, ui.press_x - x)
+        ui.mem_set(wid, _MEM_BAND_Y, ui.press_y - y + offset)
+    none: list[int] = []
+    _G.band = none
+    x0 = ui.mem_get(wid, _MEM_BAND_X, 0)
+    y0 = ui.mem_get(wid, _MEM_BAND_Y, 0)
+    if ui.last.pressed:
+        x1 = ui.pointer_x - x
+        y1 = ui.pointer_y - y + offset
+        if abs(x1 - x0) + abs(y1 - y0) > 6:
+            band: list[int] = [x + min(x0, x1), y - offset + min(y0, y1), abs(x1 - x0), abs(y1 - y0)]
+            _G.band = band
+        ui.request_repaint(0)
+    if not ui.last.released:
+        return
+    if ui.last.drag_released:
+        x1 = ui.press_x + ui.last.drag_total_x - x
+        y1 = ui.press_y + ui.last.drag_total_y - y + offset
+        value = (str(max(0, _css(ui, min(x0, x1)))) + "," + str(max(0, _css(ui, min(y0, y1)))) + ","
+            + str(max(0, _css(ui, max(x0, x1)))) + "," + str(max(0, _css(ui, max(y0, y1)))))
+        view_native_emit(events, node, node.on, value, 0, 0, PHASE_BAND)
+        view_gesture_mods(events, ui)
+    elif ui.last.clicked and node.on != "":
+        view_native_emit(events, node, node.on, node.value, max(0, _css(ui, ui.pointer_x - x)), max(0, _css(ui, ui.pointer_y - y)), PHASE_CLICK)
+        view_gesture_mods(events, ui)
+
+
+def view_gesture_band_paint(ui: Ui) -> None:
+    if len(_G.band) != 4:
+        return
+    ui.paint_rrect(_G.band[0] * 256, _G.band[1] * 256, _G.band[2] * 256, _G.band[3] * 256, 0, 0x28E05A5A)
+
+
+def view_gesture_scrolled(node: DuiViewNode, ui: Ui, events: list[DuiEvent], wid: int, offset: int) -> None:
+    at = _css(ui, offset)
+    told = ui.mem_get(wid, _MEM_SCROLLED, 0)
+    if at == told or (abs(at - told) < 24 and at != 0):
+        return
+    ui.mem_set(wid, _MEM_SCROLLED, at)
+    view_native_emit(events, node, node.on, node.value, 0, at, PHASE_SCROLL)

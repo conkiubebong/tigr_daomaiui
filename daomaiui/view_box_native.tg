@@ -17,6 +17,7 @@ from daomaiui.inputs.text_area_document import DinTextDoc
 from daomaiui.view_focus_request import view_focus_take
 from daomaiui.view_box_css import BoxStyle, box_style, box_style_over
 from daomaiui.view_native_surface import _VIEW_NATIVE, view_native_emit, view_native_surface_input
+from daomaiui.view_native_gesture import view_gesture_frame, view_gesture_mods, view_gesture_box, view_gesture_target, view_gesture_keys, view_gesture_band, view_gesture_band_paint, view_gesture_scrolled
 from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, PHASE_CLICK, DUI_VIEW_RESIZE
 
 # mem keys of a scrolling box and of the resize report
@@ -366,7 +367,11 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
     clickable = kind == VIEW_BOX and node.on != ""
     if clickable or (kind == VIEW_BOX and (style.modal or node.hover_css != "" or node.tip != "")):
         wid = ui.make_id("##box")
-        ui.interact(wid, x, y, w, h, DUI_SENSE_CLICK if clickable else DUI_SENSE_HOVER, "button" if clickable else "")
+        sense = DUI_SENSE_CLICK if clickable else DUI_SENSE_HOVER
+        drags = clickable and node.css.find("--drag:1") >= 0
+        if drags:
+            sense = DUI_SENSE_CLICK_DRAG
+        ui.interact(wid, x, y, w, h, sense, "button" if clickable else "")
         clicked = clickable and ui.last.clicked
         if ui.last.hovered and node.hover_css != "":
             box_style_over(style, node.hover_css)
@@ -374,6 +379,13 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
             rx = (ui.pointer_x - x) * 1000 // ui.px(1000)
             ry = (ui.pointer_y - y) * 1000 // ui.px(1000)
             view_native_emit(events, node, node.on, node.value, max(0, rx), max(0, ry), PHASE_CLICK)
+            view_gesture_mods(events, ui)
+        if clickable:
+            view_gesture_box(node, ui, events, drags)
+    if kind == VIEW_BOX and node.node_id != "" and node.css.find("--drop:1") >= 0:
+        view_gesture_target(node.node_id, x, y, w, h)
+    if kind == VIEW_BOX and node.css.find("--keys:1") >= 0:
+        view_gesture_keys(node, ui, events)
     framed = kind == VIEW_BOX and (style.focus_border != 0 or len(style.focus_shadows) > 0)
     fid = 0
     focused = False
@@ -414,8 +426,11 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
         limit = max(0, _box_extent(ui, node) - h)
         offset = ui.mem_get(sid, _BOX_MEM_OFFSET, 0)
         offset -= ui.wheel_at(x, y, w, h)
-        ui.interact(sid, x, y, w, h, DUI_SENSE_CLICK_DRAG | DUI_SENSE_DRAG_THROUGH, "scroll_area")
-        if ui.last.pressed:
+        band = node.css.find("--band:1") >= 0
+        ui.interact(sid, x, y, w, h, DUI_SENSE_CLICK_DRAG if band else (DUI_SENSE_CLICK_DRAG | DUI_SENSE_DRAG_THROUGH), "scroll_area")
+        if band:
+            view_gesture_band(node, ui, events, x, y, offset)
+        if ui.last.pressed and not band:
             last = ui.mem_get(sid, _BOX_MEM_DRAG, ui.pointer_y)
             offset -= ui.pointer_y - last
             ui.mem_set(sid, _BOX_MEM_DRAG, ui.pointer_y)
@@ -423,18 +438,25 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
             ui.mem_set(sid, _BOX_MEM_DRAG, ui.pointer_y)
         offset = max(0, min(limit, offset))
         ui.mem_set(sid, _BOX_MEM_OFFSET, offset)
+        if node.css.find("--scroll-report:1") >= 0:
+            view_gesture_scrolled(node, ui, events, sid, offset)
     i = 0
+    over = ui.pointer_present and ui.pointer_x >= x and ui.pointer_y >= y and ui.pointer_x < x + w and ui.pointer_y < y + h
     for child in node.children:
         key = child.node_id
         if key == "":
             key = "#" + str(i)
         i += 1
+        if not over and child.css.find("--reveal:1") >= 0:
+            continue
         ui.push_id_str(key)
         if _box_node(child, ui, events, text, inner_x, inner_y - offset, w, h, style.opacity):
             focused = True
         ui.pop_id()
     if style.clip:
         ui.pop_clip()
+    if node.css.find("--band:1") >= 0:
+        view_gesture_band_paint(ui)
     if framed and ui.mem_get(fid, _BOX_MEM_FOCUS, 0) != (1 if focused else 0):
         ui.mem_set(fid, _BOX_MEM_FOCUS, 1 if focused else 0)
         ui.request_repaint(0)
@@ -443,6 +465,7 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
 
 def view_box_render(root: DuiViewNode, ui: Ui, events: list[DuiEvent]) -> None:
     """Paint a box tree over the whole surface and collect its events."""
+    view_gesture_frame()
     _box_node(root, ui, events, _Text(), 0, 0, ui.screen_w, ui.screen_h, 255)
 
 

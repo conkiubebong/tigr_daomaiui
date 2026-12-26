@@ -35,6 +35,13 @@ PHASE_DOWN = 1
 PHASE_MOVE = 2
 PHASE_UP = 3
 PHASE_KEY = 4
+# Gestures a box asks for in its css (docs/box.md): --context:1, --double:1,
+# --band:1 (rubber band), --drag:1 onto --drop:1, --scroll-report:1.
+PHASE_CONTEXT = 5    # secondary button; x, y = viewport CSS pixels
+PHASE_DOUBLE = 6     # double click, after the two clicks
+PHASE_BAND = 7       # value "x0,y0,x1,y1" in the box's content
+PHASE_DROP = 8       # node = the dragged box, value = the node it was dropped on
+PHASE_SCROLL = 9     # y = scroll offset in CSS pixels
 
 
 class DuiViewNode:
@@ -310,8 +317,10 @@ class DuiEvent:
     y: int
     phase: int
     node: str                 # node_id of the node that emitted it, "" if none
+    mods: int                 # held keys of a click: 1 Shift, 2 Ctrl, 4 Alt, 8 Cmd
 
-    def __init__(self, action: str, value: str = "", x: int = 0, y: int = 0, phase: int = 0, node: str = ""):
+    def __init__(self, action: str, value: str = "", x: int = 0, y: int = 0, phase: int = 0, node: str = "", mods: int = 0):
+        self.mods = mods
         self.action = action
         self.value = value
         self.x = x

@@ -15,7 +15,7 @@ from daomaiui.web.server_markup import web_escape_attr, web_safe_url
 from daomaiui.web.view_enhance import web_view_js
 from daomaiui.view_hook import DuiViewHost
 from daomaiui.view_web import view_render_web
-from daomaiui.view_model import DuiViewNode, DuiApp, DuiEvent, view_page, view_add, VIEW_PAGE, VIEW_DIALOG, VIEW_FORM, VIEW_VIDEO, PHASE_CLICK, PHASE_KEY
+from daomaiui.view_model import DuiViewNode, DuiApp, DuiEvent, view_page, view_add, VIEW_PAGE, VIEW_DIALOG, VIEW_FORM, VIEW_VIDEO, PHASE_CLICK, PHASE_SCROLL
 
 WEB_VIEW_MAX_REQUEST = 65536
 WEB_VIEW_MAX_SESSIONS = 256
@@ -261,7 +261,7 @@ class WebViewSessions:
         app = self.apps[sid]
         action = _form_value(body, "a")
         phase = _small_int(_form_value(body, "p"))
-        if action == "" or phase < PHASE_CLICK or phase > PHASE_KEY:
+        if action == "" or phase < PHASE_CLICK or phase > PHASE_SCROLL:
             return _plain("400 Bad Request")
         # A stale page may send an action that is gone: skip it and re-render.
         tree = app.view()
@@ -269,7 +269,7 @@ class WebViewSessions:
             source = _form_value(body, "n")
             if source != "" and not _has_node(tree, source):
                 source = ""
-            app.update(DuiEvent(action, _form_value(body, "v"), _signed_int(_form_value(body, "x")), _signed_int(_form_value(body, "y")), phase, source))
+            app.update(DuiEvent(action, _form_value(body, "v"), _signed_int(_form_value(body, "x")), _signed_int(_form_value(body, "y")), phase, source, _signed_int(_form_value(body, "m"))))
         doc = self._render(app.view())
         return _reply("200 OK", "text/html; charset=utf-8", "".join(doc.body), "X-Dui-Js: " + ",".join(doc.enhancements) + "\r\n")
 

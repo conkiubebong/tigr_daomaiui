@@ -32,7 +32,7 @@ function duiTree(){
   if(k==='text')label=e.textContent;
   if(k==='image'){label=e.getAttribute('alt')||'';state={src:e.getAttribute('src'),width:e.naturalWidth,height:e.naturalHeight}}
   if(k==='video')state={src:e.getAttribute('data-dui-video'),width:e.width,height:e.height};
-  if(k==='box'){value=e.getAttribute('data-dui-value')||'';if(on)actions=['click']}
+  if(k==='box'){value=e.getAttribute('data-dui-value')||'';if(on)actions=(e.getAttribute('style')||'').indexOf('--keys:1')>=0?['click','key']:['click']}
   if(k==='input'||k==='textarea'){label=e.placeholder;value=e.type==='password'?'':e.value;state={required:e.required};
    actions=enter?['type','key']:['type']}
   if((k==='image'||k==='video')&&ptr)actions=['click','key','pointer'];
@@ -94,6 +94,12 @@ class DuiViewBrowser(DuiViewPage):
         self.cdp.send("Input.dispatchMouseEvent", "{\"type\":\"" + kind + "\",\"x\":" + str(x) + ",\"y\":" + str(y) + extra + "}")
 
     def _key_press(self, name: str) -> None:
+        if len(name) == 6 and name.startswith("Ctrl+"):
+            letter: str = name[5:6]
+            chord: str = "\"key\":" + dui_debug_json_str(letter) + ",\"modifiers\":2,\"windowsVirtualKeyCode\":" + str(ord(letter.upper()))
+            self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"rawKeyDown\"," + chord + "}")
+            self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\"," + chord + "}")
+            return
         codes: list[str] = ["Enter", "Escape", "Backspace", "Delete", "Tab", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "Home", "End", "PageUp", "PageDown"]
         numbers: list[int] = [13, 27, 8, 46, 9, 37, 38, 39, 40, 36, 35, 33, 34]
         extra: str = ""
@@ -104,7 +110,57 @@ class DuiViewBrowser(DuiViewPage):
         self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"keyDown\",\"key\":" + dui_debug_json_str(name) + extra + "}")
         self.cdp.send("Input.dispatchKeyEvent", "{\"type\":\"keyUp\",\"key\":" + dui_debug_json_str(name) + "}")
 
+    def _button(self, kind: str, x: int, y: int, button: str, count: int, mods: int) -> None:
+        # CDP modifier bits: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift.
+        held: int = (8 if mods % 2 == 1 else 0) + (2 if mods // 2 % 2 == 1 else 0) + (1 if mods // 4 % 2 == 1 else 0) + (4 if mods // 8 % 2 == 1 else 0)
+        down: int = 0 if kind == "mouseReleased" else (2 if button == "right" else (1 if button == "left" else 0))
+        self.cdp.send("Input.dispatchMouseEvent", "{\"type\":\"" + kind + "\",\"x\":" + str(x) + ",\"y\":" + str(y) + ",\"button\":\"" + button
+            + "\",\"buttons\":" + str(down) + ",\"clickCount\":" + str(count) + ",\"modifiers\":" + str(held) + "}")
+
+    def _gesture(self, args: JsonObject) -> str:
+        """Real mouse input: a click with held keys, right button, double
+        click, a rubber band, a drag onto another node, or a wheel scroll."""
+        ident: str = args.text("id", "")
+        name: str = args.text("gesture", "click")
+        mods: int = args.integer("mods", 0)
+        parts: list[str] = self._element(ident, "click").split("\n")
+        left: int = int(parts[0])
+        top: int = int(parts[1])
+        x: int = left + int(parts[2]) // 2
+        y: int = top + int(parts[3]) // 2
+        if name == "band":
+            values: list[str] = args.text("value", "").split(",")
+            if len(values) != 4: raise ValueError("BAD_REQUEST|band takes value x0,y0,x1,y1")
+            self._button("mouseMoved", left + int(values[0]), top + int(values[1]), "none", 0, mods)
+            self._button("mousePressed", left + int(values[0]), top + int(values[1]), "left", 1, mods)
+            self._button("mouseMoved", left + int(values[2]), top + int(values[3]), "left", 0, mods)
+            self._button("mouseReleased", left + int(values[2]), top + int(values[3]), "left", 1, mods)
+        elif name == "drop":
+            to: list[str] = self._element(args.text("to", ""), "click").split("\n")
+            tx: int = int(to[0]) + int(to[2]) // 2
+            ty: int = int(to[1]) + int(to[3]) // 2
+            self._button("mouseMoved", x, y, "none", 0, mods)
+            self._button("mousePressed", x, y, "left", 1, mods)
+            self._button("mouseMoved", tx, ty, "left", 0, mods)
+            self._button("mouseReleased", tx, ty, "left", 1, mods)
+        elif name == "scroll":
+            self._eval("duiFind(" + dui_debug_json_str(ident) + ").element.scrollTop=" + str(args.integer("y", 0)) + ";return '")
+        else:
+            if args.has("x"): x = left + args.integer("x", 0)
+            if args.has("y"): y = top + args.integer("y", 0)
+            button: str = "right" if name == "context" else "left"
+            self._button("mouseMoved", x, y, "none", 0, mods)
+            self._button("mousePressed", x, y, button, 1, mods)
+            self._button("mouseReleased", x, y, button, 1, mods)
+            if name == "double":
+                self._button("mousePressed", x, y, button, 2, mods)
+                self._button("mouseReleased", x, y, button, 2, mods)
+        self.cdp.wait(500)
+        phase: str = "click" if name == "click" else name
+        return self._events(ident, parts[4], parts[8], 0, 0, phase)
+
     def _click(self, args: JsonObject) -> str:
+        if args.has("gesture") or args.has("mods"): return self._gesture(args)
         ident: str = args.text("id", "")
         parts: list[str] = self._element(ident, "click").split("\n")
         w: int = int(parts[2])

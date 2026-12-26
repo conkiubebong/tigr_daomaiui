@@ -11,6 +11,7 @@ if(!d){
 d=window.__dui={have:{},chain:Promise.resolve(),open:null};
 d.send=function(a,v,x,y,p,el,from){
   var job={a:a,v:v||'',x:x||0,y:y||0,p:p||0,n:(from&&from.getAttribute('data-dui-node'))||''};
+  if(d.mods){job.m=d.mods;d.mods=0;}
   var merge=p===2?'move':(el||null);
   if(merge&&d.open&&d.open.merge===merge){d.open.job=job;return;}
   var slot={merge:merge,job:job};
@@ -86,6 +87,7 @@ document.addEventListener('click',function(e){
   e.preventDefault();
   var x=Number(el.getAttribute('data-dui-x')),y=0;
   if(el.hasAttribute('data-dui-xy')){var r=el.getBoundingClientRect();x=Math.max(0,Math.round(e.clientX-r.left));y=Math.max(0,Math.round(e.clientY-r.top));}
+  d.mods=(e.shiftKey?1:0)|(e.ctrlKey?2:0)|(e.altKey?4:0)|(e.metaKey?8:0);
   d.send(el.getAttribute('data-dui-click'),el.getAttribute('data-dui-value'),x,y,0,null,el);
 });
 """
@@ -186,6 +188,73 @@ document.addEventListener('keydown',function(e){
   e.preventDefault();
   d.send(el.getAttribute('data-dui-pointer'),name,0,0,4,null,el);
 });
+"""
+
+
+def _view_gesture_js() -> str:
+    return """
+var from=null,mark=null,swallow=0;
+function flagged(t,f){return t.closest?t.closest('[style*="'+f+':1"]'):null;}
+function mods(e){return (e.shiftKey?1:0)|(e.ctrlKey?2:0)|(e.altKey?4:0)|(e.metaKey?8:0);}
+function emit(el,value,x,y,p,e){d.mods=e?mods(e):0;d.send(el.getAttribute('data-dui-click'),value,Math.max(0,Math.round(x)),Math.max(0,Math.round(y)),p,null,el);}
+document.addEventListener('contextmenu',function(e){
+  var el=flagged(e.target,'--context');
+  if(!el)return;
+  e.preventDefault();emit(el,el.getAttribute('data-dui-value'),e.clientX,e.clientY,5,e);
+});
+document.addEventListener('dblclick',function(e){
+  var el=flagged(e.target,'--double');
+  if(el)emit(el,el.getAttribute('data-dui-value'),e.clientX,e.clientY,6,e);
+});
+document.addEventListener('pointerdown',function(e){
+  if(e.button!==0||e.pointerType==='touch'||!e.target.closest||e.target.closest('input,textarea,[data-dui-pointer]'))return;
+  var drag=flagged(e.target,'--drag'),band=flagged(e.target,'--band');
+  if(!drag&&!(band&&e.target.closest('[data-dui-click]')===band))return;
+  e.preventDefault();
+  from={el:drag||band,drag:!!drag,x:e.clientX,y:e.clientY,moved:false,id:e.pointerId};
+});
+function at(el,x,y){var r=el.getBoundingClientRect();return [Math.max(0,Math.round(x-r.left+el.scrollLeft)),Math.max(0,Math.round(y-r.top+el.scrollTop))];}
+document.addEventListener('pointermove',function(e){
+  if(!from||e.pointerId!==from.id)return;
+  if(Math.abs(e.clientX-from.x)+Math.abs(e.clientY-from.y)>6)from.moved=true;
+  if(!from.moved||from.drag)return;
+  if(!mark){mark=document.createElement('div');mark.className='dxband';document.body.appendChild(mark);}
+  mark.style.left=Math.min(from.x,e.clientX)+'px';mark.style.top=Math.min(from.y,e.clientY)+'px';
+  mark.style.width=Math.abs(e.clientX-from.x)+'px';mark.style.height=Math.abs(e.clientY-from.y)+'px';
+});
+document.addEventListener('pointerup',function(e){
+  if(!from||e.pointerId!==from.id)return;
+  var was=from;from=null;
+  if(mark){mark.remove();mark=null;}
+  if(!was.moved)return;
+  swallow=Date.now();
+  if(was.drag){
+    var under=document.elementFromPoint(e.clientX,e.clientY),to=under&&flagged(under,'--drop');
+    if(to&&to!==was.el)emit(was.el,to.id,e.clientX,e.clientY,8,e);
+    return;
+  }
+  var a=at(was.el,was.x,was.y),b=at(was.el,e.clientX,e.clientY);
+  emit(was.el,[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])].join(','),0,0,7,e);
+});
+document.addEventListener('click',function(e){
+  if(swallow&&Date.now()-swallow<400){swallow=0;e.stopImmediatePropagation();e.preventDefault();}
+},true);
+document.addEventListener('keydown',function(e){
+  var t=e.target;
+  if(e.isComposing||(t.closest&&t.closest('input,textarea,[data-dui-pointer]')))return;
+  var name=e.key;
+  if((e.ctrlKey||e.metaKey)&&name.toLowerCase()==='a')name='Ctrl+a';
+  else if(name!=='Escape'&&name!=='Delete')return;
+  var el=document.querySelector('[style*="--keys:1"]');
+  if(!el)return;
+  e.preventDefault();emit(el,name,0,0,4,null);
+});
+document.addEventListener('scroll',function(e){
+  var el=e.target;
+  if(!el.getAttribute||(el.getAttribute('style')||'').indexOf('--scroll-report:1')<0)return;
+  clearTimeout(el.duiScroll);
+  el.duiScroll=setTimeout(function(){emit(el,el.getAttribute('data-dui-value'),0,el.scrollTop,9,null);},60);
+},true);
 """
 
 
@@ -316,6 +385,8 @@ def web_view_js(names: list[str]) -> str:
             code = _view_form_js()
         elif name == "dui-dialog":
             code = _view_dialog_js()
+        elif name == "dui-gesture":
+            code = _view_gesture_js()
         elif name == "dui-pointer":
             code = _view_pointer_js()
         elif name == "dui-video":

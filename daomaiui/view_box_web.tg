@@ -46,6 +46,8 @@ def _box_web_base() -> str:
     css = css + ".dx[style*='--focus-border']:focus-within{border-color:var(--focus-border)!important}.dx[style*='--focus-shadow']:focus-within{box-shadow:var(--focus-shadow)!important}"
     css = css + "canvas.dx[data-dui-pointer]{touch-action:none;cursor:pointer;outline:0}"
     css = css + ".dxhb:hover{background:var(--hb)!important}.dxhc:hover{color:var(--hc)!important}.dxhs:hover{box-shadow:var(--hs)!important}.dxhr:hover{border-color:var(--hr)!important}"
+    css = css + ".dx[style*='--reveal:1']{visibility:hidden}@media (hover:hover){.dx:hover>.dx[style*='--reveal:1']{visibility:visible}}"
+    css = css + ".dxband{position:fixed;z-index:9999;border:1px solid #e05a5a;background:rgba(224,90,90,.16);pointer-events:none}"
     return css
 
 
@@ -119,6 +121,13 @@ def _box_web_textarea(node: DuiViewNode, doc: WebDocument, css: str, classes: st
     head = head + "\" data-dui-change=\"" + web_escape_attr(action) + "\" data-dui-node=\"" + web_escape_attr(node.node_id) + "\""
     doc.body.append(head + auto + " style=\"" + web_escape_attr(css) + "\">" + body + "</textarea>")
 
+def _box_web_gestures(css: str) -> bool:
+    for flag in ["--context:1", "--double:1", "--band:1", "--drag:1", "--keys:1", "--scroll-report:1"]:
+        if css.find(flag) >= 0:
+            return True
+    return False
+
+
 def _box_web_node(node: DuiViewNode, doc: WebDocument, root: bool) -> None:
     css = _box_web_css(node.css)
     classes = "dx"
@@ -144,6 +153,8 @@ def _box_web_node(node: DuiViewNode, doc: WebDocument, root: bool) -> None:
         classes = classes + hover[0]
         css = css + hover[1]
     if node.kind == VIEW_BOX:
+        if _box_web_gestures(css):
+            doc.enhance("dui-gesture")
         if node.on != "":
             doc.enhance("dui-click")
             attrs = (attrs + " data-dui-click=\"" + web_escape_attr(node.on) + "\" data-dui-xy data-dui-value=\""

@@ -360,6 +360,8 @@ def view_encode_event(event: DuiEvent) -> list[u8]:
     w.sint(event.y)
     w.sint(event.phase)
     w.text(event.node)
+    if event.mods != 0:
+        w.sint(event.mods)
     return w.data
 
 
@@ -375,5 +377,8 @@ def view_decode_event(data: list[u8]) -> DuiEvent:
     y = r.sint()
     phase = r.sint()
     node = r.text()
+    mods = 0
+    if r.pos < len(r.data):
+        mods = r.sint()
     r.done()
-    return DuiEvent(action, value, x, y, phase, node)
+    return DuiEvent(action, value, x, y, phase, node, mods)

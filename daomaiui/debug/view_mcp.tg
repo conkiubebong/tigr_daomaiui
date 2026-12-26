@@ -13,7 +13,7 @@ from tigr_json import parse_object, JsonObject
 from daomaiui.view_focus_request import view_focus_request
 from daomaiui.render.raster import UiFramebuffer, dui_fb_to_ppm_region
 from daomaiui.debug.snapshot import dui_debug_json_str
-from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX, VIEW_ICON, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX, VIEW_ICON, PHASE_CLICK, PHASE_DOWN, PHASE_MOVE, PHASE_UP, PHASE_KEY, PHASE_CONTEXT, PHASE_DOUBLE, PHASE_BAND, PHASE_DROP, PHASE_SCROLL
 
 
 VIEW_MCP_SCHEMA = "daomai-view-mcp/1"
@@ -141,6 +141,8 @@ def _actions(entry: _Entry) -> list[str]:
     elif kind == VIEW_BOX or kind == VIEW_ICON:
         if node.on != "":
             out.append("click")
+            if node.css.find("--keys:1") >= 0:
+                out.append("key")
     return out
 
 
@@ -370,7 +372,7 @@ class DuiViewInspector:
             events.append(DuiEvent(action, value, x, y, phase, self._entries[at].node.node_id))
 
     def _dispatch(self, events: list[DuiEvent], ident: str) -> str:
-        phases = ["click", "down", "move", "up", "key"]
+        phases = ["click", "down", "move", "up", "key", "context", "double", "band", "drop", "scroll"]
         sent: list[str] = []
         for event in events:
             sent.append('{"node":' + dui_debug_json_str(ident) + ',"action":' + _cut(event.action) + ',"value":' + _cut(event.value)
@@ -405,6 +407,8 @@ class DuiViewInspector:
         node = entry.node
         kind = node.kind
         surface = kind == VIEW_IMAGE or kind == VIEW_VIDEO
+        if args.has("gesture") or args.has("mods"):
+            return self._gesture(at, args)
         if not surface and (args.has("x") or args.has("y")):
             _fail("BAD_REQUEST", "x and y apply to image and video nodes")
         events: list[DuiEvent] = []
@@ -426,6 +430,43 @@ class DuiViewInspector:
         else:
             value = node.value if kind == VIEW_BOX else ""
             self._emit(events, at, node.on, value, 0, 0, PHASE_CLICK)
+        return self._dispatch(events, entry.id)
+
+    def _gesture(self, at: int, args: JsonObject) -> str:
+        """A click with held keys, or a gesture the box asks for in its css."""
+        entry = self._entries[at]
+        node = entry.node
+        name = args.text("gesture", "click")
+        names = ["click", "context", "double", "band", "drop", "scroll"]
+        flags = ["", "--context:1", "--double:1", "--band:1", "--drag:1", "--scroll-report:1"]
+        if node.kind != VIEW_BOX or name not in names:
+            _fail("BAD_REQUEST", "gesture must be click, context, double, band, drop or scroll on a box")
+        events: list[DuiEvent] = []
+        mods = _integer(args, "mods", 0)
+        for i in range(len(names)):
+            if names[i] == name and flags[i] != "" and node.css.find(flags[i]) < 0:
+                _fail("NOT_ACTIONABLE", "node " + entry.id + " does not take " + name)
+        x = max(0, _integer(args, "x", 0))
+        y = max(0, _integer(args, "y", 0))
+        if name == "click":
+            self._emit(events, at, node.on, node.value, x, y, PHASE_CLICK)
+        elif name == "context":
+            self._emit(events, at, node.on, node.value, x, y, PHASE_CONTEXT)
+        elif name == "double":
+            self._emit(events, at, node.on, node.value, 0, 0, PHASE_CLICK)
+            self._emit(events, at, node.on, node.value, 0, 0, PHASE_CLICK)
+            self._emit(events, at, node.on, node.value, 0, 0, PHASE_DOUBLE)
+        elif name == "band":
+            self._emit(events, at, node.on, args.text("value", ""), 0, 0, PHASE_BAND)
+        elif name == "scroll":
+            self._emit(events, at, node.on, node.value, 0, y, PHASE_SCROLL)
+        else:
+            target = self._find(args.text("to", ""))
+            if target < 0 or self._entries[target].node.css.find("--drop:1") < 0:
+                _fail("NOT_FOUND", "to must name a drop target")
+            self._emit(events, at, node.on, self._entries[target].node.node_id, x, y, PHASE_DROP)
+        for event in events:
+            event.mods = mods
         return self._dispatch(events, entry.id)
 
     def _type(self, args: JsonObject) -> str:
@@ -489,6 +530,8 @@ class DuiViewInspector:
         node = entry.node
         if node.kind == VIEW_IMAGE or node.kind == VIEW_VIDEO:
             self._emit(events, at, _action_of(node), key, 0, 0, PHASE_KEY)
+        elif node.kind == VIEW_BOX and node.css.find("--keys:1") >= 0:
+            self._emit(events, at, node.on, key, 0, 0, PHASE_KEY)
         elif node.kind == VIEW_DIALOG and key == "Escape":
             self._emit(events, at, node.on, "", 0, 0, PHASE_CLICK)
         elif node.kind == VIEW_INPUT and key == "Enter":
@@ -610,7 +653,7 @@ class DuiViewInspector:
             _allow(args, ["id", "max_nodes"])
             return self._inspect(args)
         if tool == "view.click":
-            _allow(args, ["id", "x", "y"])
+            _allow(args, ["id", "x", "y", "gesture", "mods", "to", "value"])
             return self._click(args)
         if tool == "view.type":
             _allow(args, ["id", "text", "submit"])
@@ -668,7 +711,7 @@ class DuiViewInspector:
 
 def _allow(args: JsonObject, names: list[str]) -> None:
     """Refuse unknown members and members of the wrong JSON type."""
-    strings = ["id", "text", "key", "phase", "option", "label", "value"]
+    strings = ["id", "text", "key", "phase", "option", "label", "value", "gesture", "to"]
     flags = ["submit", "checked", "absent"]
     for key in args.values:
         if key not in names:
