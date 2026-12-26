@@ -265,7 +265,8 @@ class WebViewSessions:
             return _plain("400 Bad Request")
         # A stale page may send an action that is gone: skip it and re-render.
         tree = app.view()
-        if _offers(tree, action):
+        # "video-bars" comes from the video renderer, not from a node of the tree.
+        if _offers(tree, action) or action == "video-bars":
             source = _form_value(body, "n")
             if source != "" and not _has_node(tree, source):
                 source = ""

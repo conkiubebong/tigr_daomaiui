@@ -191,6 +191,7 @@ def _box_web_node(node: DuiViewNode, doc: WebDocument, root: bool) -> None:
         stream = web_escape_attr(node.src)
         doc.body.append("<canvas class=\"" + classes + "\"" + attrs + " data-dui-video=\"" + stream + "\" data-dui-key=\"video:" + stream
             + "\" width=\"" + str(max(1, node.width)) + "\" height=\"" + str(max(1, node.height)) + "\"" + _box_web_pointer(doc, node)
+            + " data-dui-w=\"" + str(max(0, node.width)) + "\" data-dui-h=\"" + str(max(0, node.height)) + "\""
             + " style=\"" + web_escape_attr(css) + "\"></canvas>")
     elif node.kind == VIEW_INPUT:
         doc.enhance("dui-change")

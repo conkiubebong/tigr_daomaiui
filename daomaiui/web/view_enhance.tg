@@ -150,8 +150,10 @@ var down=null;
 function surface(e){return e.target.closest?e.target.closest('[data-dui-pointer]'):null;}
 function send(el,e,phase){
   var r=el.getBoundingClientRect();
-  var w=el.nodeName==='CANVAS'?el.width:(el.naturalWidth||Number(el.getAttribute('width')));
-  var h=el.nodeName==='CANVAS'?el.height:(el.naturalHeight||Number(el.getAttribute('height')));
+  // A video reports in the node's own size, as the native renderer does; the
+  // canvas is resized to whatever the stream carries.
+  var w=Number(el.getAttribute('data-dui-w'))||(el.nodeName==='CANVAS'?el.width:(el.naturalWidth||Number(el.getAttribute('width'))));
+  var h=Number(el.getAttribute('data-dui-h'))||(el.nodeName==='CANVAS'?el.height:(el.naturalHeight||Number(el.getAttribute('height'))));
   var x=Math.max(0,Math.min(w-1,Math.floor((e.clientX-r.left)*w/r.width)));
   var y=Math.max(0,Math.min(h-1,Math.floor((e.clientY-r.top)*h/r.height)));
   d.send(el.getAttribute('data-dui-pointer'),el.getAttribute('data-dui-value'),x,y,phase,null,el);
@@ -304,11 +306,65 @@ function codec(a){
   }
   return '';
 }
+var probe=null;
+function strip(frame,w,h){
+  probe=probe||document.createElement('canvas').getContext('2d',{willReadFrequently:true});
+  probe.canvas.width=w;probe.canvas.height=h;
+  probe.drawImage(frame,0,0,w,h);
+  return probe.getImageData(0,0,w,h).data;
+}
+function black(d,i){return d[i]<=6&&d[i+1]<=6&&d[i+2]<=6;}
+// Padding round the picture: [top,bottom,left,right] (docs/box.md, --crop-bars).
+function measure(frame,w,h){
+  var S=24,v=strip(frame,S,h),t=0,b=0,l=0,r=0;
+  function row(y){for(var x=0;x<S;x++)if(!black(v,(y*S+x)*4))return false;return true;}
+  var capY=Math.floor(h*0.05);
+  while(t<capY&&row(t))t++;
+  while(b<capY&&row(h-1-b))b++;
+  if(Math.abs(t-b)>2)t=b=Math.min(t,b);
+  var c=strip(frame,w,S);
+  function col(x){for(var y=0;y<S;y++)if(!black(c,(y*w+x)*4))return false;return true;}
+  var side=Math.floor(w*0.12),cap=Math.floor(w*0.05);
+  while(l<side&&col(l))l++;
+  while(r<side&&col(w-1-r))r++;
+  if(!l||!r||Math.abs(l-r)>2){
+    if(l&&r)l=r=Math.min(l,r);
+    l=Math.min(l,cap);r=Math.min(r,cap);
+  }
+  return [t,b,l,r];
+}
+// The smallest padding seen since the last size change wins.
+function bars(id,frame,w,h){
+  var s=streams[id];
+  if(!s)return [0,0,0,0];
+  if(s.w!==w||s.h!==h){s.w=w;s.h=h;s.seen=0;s.cut=null;}
+  if(s.seen<30||s.seen%30===0){
+    var found=measure(frame,w,h);
+    s.cut=s.cut?s.cut.map(function(v,i){return Math.min(v,found[i]);}):found;
+  }
+  s.seen++;
+  return s.cut;
+}
+// The app lays the frame out from what was cut ("video-bars": docs/box.md).
+function report(id,c,w,h,k){
+  var s=streams[id];
+  if(!s)return;
+  var x=Math.floor((k[2]+k[3])*10000/w),y=Math.floor((k[0]+k[1])*10000/h),turn=w>h?' wide':' tall';
+  var said=x+' '+y+turn;
+  if(said===s.told&&Date.now()-s.toldAt<3000)return;
+  s.told=said;s.toldAt=Date.now();
+  d.send('video-bars',id+turn,x,y,0,null,c);
+}
 function paint(id,frame){
+  var w=frame.displayWidth,h=frame.displayHeight,cut=null;
   surfaces().forEach(function(c){
     if(c.getAttribute('data-dui-video')!==id)return;
-    if(c.width!==frame.displayWidth||c.height!==frame.displayHeight){c.width=frame.displayWidth;c.height=frame.displayHeight;}
-    c.getContext('2d').drawImage(frame,0,0,c.width,c.height);
+    var crop=c.style.getPropertyValue('--crop-bars').trim()==='1';
+    if(crop&&!cut)cut=bars(id,frame,w,h);
+    var k=crop?cut:[0,0,0,0],cw=w-k[2]-k[3],ch=h-k[0]-k[1];
+    if(c.width!==cw||c.height!==ch){c.width=cw;c.height=ch;}
+    c.getContext('2d').drawImage(frame,k[2],k[0],cw,ch,0,0,cw,ch);
+    if(crop)report(id,c,w,h,k);
     c.setAttribute('data-dui-frames',String(Number(c.getAttribute('data-dui-frames')||0)+1));
   });
   frame.close();

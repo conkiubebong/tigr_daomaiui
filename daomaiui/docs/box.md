@@ -21,6 +21,18 @@ Inputs emit `on` (or `name`) with the text, and `href` on Enter;
 While the root's `width`/`height` differ from the real viewport the renderer
 sends `view.resize` (`x`, `y` = CSS pixels). Store them and lay out again.
 
+## Video padding
+
+A `video` node with `--crop-bars:1` in its CSS is drawn without the black
+padding of its stream on the Web: a pixel is black up to level 6, top and bottom
+match (at most 5 % each), two equal side bars may take 12 % each, the smallest
+padding seen since a size change wins. The renderer then sends `video-bars`
+(`value` = stream id + `wide` or `tall`, `x`/`y` = the cut in 1/10000 of the
+width and height) so the application can give the node the picture's shape.
+Pointer events on a video are reported in the node's `width`/`height`. Native
+and WASM draw what the application hands them: crop there before the pixels are
+set.
+
 ## CSS subset
 
 `left top width height` (px, relative to the parent; no width/height = the rest

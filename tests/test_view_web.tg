@@ -128,3 +128,15 @@ relayed = upgrade(one + "; sid=7", "http://127.0.0.1:8080")
 check("video relay request", web.video_upstream() == "127.0.0.1:9000" and relayed.startswith("GET /ws/preview HTTP/1.1\r\nHost: 127.0.0.1:9000\r\n") and relayed.find("Cookie: sid=7\r\n") >= 0 and relayed.find("Origin") < 0 and relayed.find("dui_sid") < 0)
 check("video relay guarded", upgrade(one, "http://evil.example") == "" and upgrade("", "http://127.0.0.1:8080") == "")
 print("ALL WEB VIEW CHECKS PASSED")
+
+# A video reports pointers in its node's size, whatever size the canvas takes.
+from daomaiui.view_model import view_box, view_css
+from daomaiui.view_box_web import view_box_render_web
+frame = view_box("background:#000000")
+view_add(frame, view_css(view_video("cam", 590, 1280, "screen"), "left:0;top:0;width:295px;height:640px;--crop-bars:1"))
+page = WebDocument("Bars")
+view_box_render_web(frame, page)
+markup: str = "".join(page.body)
+assert "data-dui-w=\"590\" data-dui-h=\"1280\"" in markup and "--crop-bars:1" in markup
+assert "video-bars" in web_view_js(page.enhancements)
+print("video bars: ok")
