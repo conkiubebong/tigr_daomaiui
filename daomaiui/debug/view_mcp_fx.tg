@@ -1,0 +1,34 @@
+"""The click animation of the view MCP on native and WASM (docs/mcp.md,
+"Watching the actions"): the same animal pointer as `debug.driver`, painted
+over the view. The inspector asks for a run and performs the action when the
+painter reports the press."""
+
+from daomaiui.core.context import Ui
+from daomaiui.view_overlay import DuiViewOverlay
+from daomaiui.debug.view_mcp import DuiViewInspector
+from daomaiui.debug.pointer_fx import DuiPointerFx, dui_fx_start, dui_fx_update, dui_fx_draw, dui_fx_visible
+
+
+class DuiViewFxPainter(DuiViewOverlay):
+    inspector: DuiViewInspector
+    fx: DuiPointerFx
+    started: int              # the last request taken
+
+    def __init__(self, inspector: DuiViewInspector) -> None:
+        self.inspector = inspector
+        self.fx = DuiPointerFx()
+        self.started = 0
+
+    def paint(self, ui: Ui) -> None:
+        now = ui.time_ms
+        if self.inspector.fx_serial != self.started:
+            self.started = self.inspector.fx_serial
+            r = self.inspector.fx_rect
+            dui_fx_start(self.fx, now, ui.screen_w, ui.screen_h, r[0] + r[2] // 2, r[1] + r[3] // 2,
+                         self.inspector.fx_label, r[0], r[1], r[2], r[3])
+        if not dui_fx_visible(self.fx, now):
+            return
+        if dui_fx_update(self.fx, now) == 2:
+            self.inspector.fx_done = self.started
+        dui_fx_draw(ui, self.fx, now, ui.screen_w, ui.screen_h)
+        ui.out.request_repaint(16)

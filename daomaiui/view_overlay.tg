@@ -1,0 +1,37 @@
+"""Things painted on top of a portable view, after the app's own tree.
+
+`view_frame_native` calls `view_overlay_paint` last, so native, remote and WASM
+runners all show them. Opt-in companions register one (the view MCP click
+animation: debug/view_mcp_fx.tg); without one this costs an empty loop."""
+
+from daomaiui.core.context import Ui
+
+
+class DuiViewOverlay:
+    def paint(self, ui: Ui) -> None:
+        """Draw between the app's widgets and `end_frame`."""
+        pass
+
+
+class _Overlays:
+    items: list[DuiViewOverlay]
+
+    def __init__(self) -> None:
+        self.items = []
+
+
+_VIEW_OVERLAYS = _Overlays()
+
+
+def view_overlay_add(overlay: DuiViewOverlay) -> None:
+    _VIEW_OVERLAYS.items.append(overlay)
+
+
+def view_overlay_clear() -> None:
+    empty: list[DuiViewOverlay] = []
+    _VIEW_OVERLAYS.items = empty
+
+
+def view_overlay_paint(ui: Ui) -> None:
+    for overlay in _VIEW_OVERLAYS.items:
+        overlay.paint(ui)

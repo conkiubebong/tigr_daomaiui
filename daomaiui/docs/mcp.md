@@ -153,6 +153,23 @@ up key`. `node` is the id the tool acted on; `DuiEvent.node` is that node's
 The reply of an action means `update` has returned. The screen may repaint
 later: use `view.wait_for`, and take a screenshot after it.
 
+## Watching the actions (click animation)
+
+A cartoon animal runs to the node, outlines it, leaves a ripple and shows a
+label such as "Bấm: Save"; the action happens when it arrives.
+
+- Native, remote-native and WASM: on by default in `dui_view_mcp` and
+  `dui_view_mcp_wasm`; pass `fx=False` to turn it off. The reply comes after the
+  press is painted (or after 2.5 s when no frame is drawn).
+- Web in a real browser: on by default; `--no-fx` turns it off. The overlay is
+  removed before `view.screenshot`.
+- One call: `"fx": false` or `"fx": true` on `view.click`, `view.type`,
+  `view.key` and `view.pointer`.
+- The server-rendered Web inspector and `remote` sessions have no pixels and
+  never animate. A `DuiViewInspector` you build yourself has `fx = False`.
+
+Use `"fx": false` for stress runs and pixel comparisons.
+
 ## Limits
 
 1000 nodes and 262,144 characters of tree per reply (`truncated`), 1024
@@ -196,7 +213,7 @@ the DevTools Protocol. Windows with Edge; pages of box trees only.
 
 ```
 daomai build daomaiui/debug/mcp/browser_main.tg --release -o daomaiui-view-browser.exe
-daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure]
+daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure] [--no-fx]
 ```
 
 Build with `--path` to `tigr_net`, `tigr_json`, `tigr_image`, `tigr_sha256` and

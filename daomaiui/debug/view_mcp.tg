@@ -28,7 +28,7 @@ VIEW_MCP_MAX_WAIT_MS = 30000
 _SCAN_NODES = 5000
 _SCAN_DEPTH = 32
 
-VIEW_MCP_TOOLS = '{"tools":[{"name":"view.inspect","description":"Return the view tree: node ids, roles, labels, values, state, actions.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"max_nodes":{"type":"integer","minimum":1,"maximum":1000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.click","description":"Click a button, link, checkbox, image, video or dialog by node id. x and y are source pixels on image and video.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id"],"additionalProperties":false}},{"name":"view.type","description":"Replace the text of an input or textarea, or set a slider number. submit also submits the form of an input.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string","maxLength":4096},"submit":{"type":"boolean"}},"required":["id","text"],"additionalProperties":false}},{"name":"view.key","description":"Send one key (browser KeyboardEvent.key name). id may be omitted for Escape on the open dialog.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"key":{"type":"string","maxLength":32}},"required":["key"],"additionalProperties":false}},{"name":"view.pointer","description":"Pointer input on an image or video node, in source pixels.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"phase":{"type":"string","enum":["click","down","move","up"]},"x":{"type":"integer"},"y":{"type":"integer"}},"required":["id","phase","x","y"],"additionalProperties":false}},{"name":"view.focus","description":"Give an input the keyboard focus (native and WASM box trees).","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}},{"name":"view.select","description":"Choose an option of a select or tabs node, by text or by index.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"option":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}},{"name":"view.wait_for","description":"Wait until a node matches (or, with absent, no node matches).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"value":{"type":"string"},"checked":{"type":"boolean"},"absent":{"type":"boolean"},"timeout_ms":{"type":"integer","minimum":0,"maximum":30000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.screenshot","description":"PPM crop of the last rendered frame (native and WASM only; at most 307200 pixels).","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
+VIEW_MCP_TOOLS = '{"tools":[{"name":"view.inspect","description":"Return the view tree: node ids, roles, labels, values, state, actions.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"max_nodes":{"type":"integer","minimum":1,"maximum":1000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.click","description":"Click a button, link, checkbox, image, video or dialog by node id. x and y are source pixels on image and video.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"x":{"type":"integer"},"y":{"type":"integer"},"fx":{"type":"boolean"}},"required":["id"],"additionalProperties":false}},{"name":"view.type","description":"Replace the text of an input or textarea, or set a slider number. submit also submits the form of an input.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string","maxLength":4096},"submit":{"type":"boolean"},"fx":{"type":"boolean"}},"required":["id","text"],"additionalProperties":false}},{"name":"view.key","description":"Send one key (browser KeyboardEvent.key name). id may be omitted for Escape on the open dialog.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"key":{"type":"string","maxLength":32},"fx":{"type":"boolean"}},"required":["key"],"additionalProperties":false}},{"name":"view.pointer","description":"Pointer input on an image or video node, in source pixels.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"phase":{"type":"string","enum":["click","down","move","up"]},"x":{"type":"integer"},"y":{"type":"integer"},"fx":{"type":"boolean"}},"required":["id","phase","x","y"],"additionalProperties":false}},{"name":"view.focus","description":"Give an input the keyboard focus (native and WASM box trees).","inputSchema":{"type":"object","properties":{"id":{"type":"string"}},"required":["id"],"additionalProperties":false}},{"name":"view.select","description":"Choose an option of a select or tabs node, by text or by index.","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"option":{"type":"string"},"index":{"type":"integer","minimum":0}},"required":["id"],"additionalProperties":false}},{"name":"view.wait_for","description":"Wait until a node matches (or, with absent, no node matches).","inputSchema":{"type":"object","properties":{"id":{"type":"string"},"label":{"type":"string"},"value":{"type":"string"},"checked":{"type":"boolean"},"absent":{"type":"boolean"},"timeout_ms":{"type":"integer","minimum":0,"maximum":30000}},"additionalProperties":false},"annotations":{"readOnlyHint":true}},{"name":"view.screenshot","description":"PPM crop of the last rendered frame (native and WASM only; at most 307200 pixels).","inputSchema":{"type":"object","properties":{"x":{"type":"integer"},"y":{"type":"integer"},"w":{"type":"integer"},"h":{"type":"integer"}},"additionalProperties":false},"annotations":{"readOnlyHint":true}}]}'
 
 
 def view_mcp_error(tool: str, target: str, code: str, message: str) -> str:
@@ -212,6 +212,13 @@ class DuiViewInspector:
     frame: UiFramebuffer
     has_frame: bool
     bounds: dict[str, str]    # node id -> JSON rectangle, this target's pixels
+    rects: dict[str, list[int]]    # the same rectangles as numbers
+    fx: bool                  # animate actions unless a call says "fx": false
+    fx_serial: int            # animation requests made (debug/view_mcp_fx.tg)
+    fx_done: int              # the last request whose press was shown
+    fx_rect: list[int]
+    fx_label: str
+    _fx_key: str
     _entries: list[_Entry]
     _used: dict[str, int]
 
@@ -225,6 +232,13 @@ class DuiViewInspector:
         self.frame = UiFramebuffer()
         self.has_frame = False
         self.bounds = {}
+        self.rects = {}
+        self.fx = False
+        self.fx_serial = 0
+        self.fx_done = 0
+        self.fx_rect = [0, 0, 0, 0]
+        self.fx_label = ""
+        self._fx_key = ""
         self._entries = []
         self._used = {}
 
@@ -237,8 +251,10 @@ class DuiViewInspector:
 
     def clear_bounds(self) -> None:
         self.bounds = {}
+        self.rects = {}
 
     def set_bounds(self, ident: str, x: int, y: int, w: int, h: int) -> None:
+        self.rects[ident] = [x, y, w, h]
         self.bounds[ident] = '{"x":' + str(x) + ',"y":' + str(y) + ',"w":' + str(w) + ',"h":' + str(h) + "}"
 
     def node_ids(self) -> list[str]:
@@ -653,19 +669,19 @@ class DuiViewInspector:
             _allow(args, ["id", "max_nodes"])
             return self._inspect(args)
         if tool == "view.click":
-            _allow(args, ["id", "x", "y", "gesture", "mods", "to", "value"])
+            _allow(args, ["id", "x", "y", "gesture", "mods", "to", "value", "fx"])
             return self._click(args)
         if tool == "view.type":
-            _allow(args, ["id", "text", "submit"])
+            _allow(args, ["id", "text", "submit", "fx"])
             return self._type(args)
         if tool == "view.focus":
             _allow(args, ["id"])
             return self._focus(args)
         if tool == "view.key":
-            _allow(args, ["id", "key"])
+            _allow(args, ["id", "key", "fx"])
             return self._key(args)
         if tool == "view.pointer":
-            _allow(args, ["id", "phase", "x", "y"])
+            _allow(args, ["id", "phase", "x", "y", "fx"])
             return self._pointer(args)
         if tool == "view.select":
             _allow(args, ["id", "option", "index"])
@@ -679,8 +695,48 @@ class DuiViewInspector:
         _fail("UNKNOWN_TOOL", "no such tool")
         return ""
 
+    def _fx_waiting(self, tool: str, args: JsonObject, arguments: str, elapsed_ms: int) -> bool:
+        """True while the pointer animation is still on its way to the node the
+        action names. Only a target with pixels and a painter waits."""
+        if self.target != "native" and self.target != "wasm":
+            return False
+        if tool != "view.click" and tool != "view.type" and tool != "view.key" and tool != "view.pointer":
+            return False
+        if not args.boolean("fx", self.fx):
+            return False
+        phase = args.text("phase", "")
+        if tool == "view.pointer" and phase != "click" and phase != "down":
+            return False
+        ident = args.text("id", "")
+        if ident not in self.rects:
+            return False
+        key = tool + arguments
+        if self._fx_key != key:
+            self._fx_key = key
+            self.fx_rect = self.rects[ident]
+            verb = "Bấm: "
+            if tool == "view.type":
+                verb = "Gõ: "
+            elif tool == "view.key":
+                verb = "Phím " + args.text("key", "") + ": "
+            self.fx_label = verb + self._fx_name(ident)
+            self.fx_serial += 1
+        # No frame for 2.5 s (hidden window or page): act without the animation.
+        if self.fx_done == self.fx_serial or elapsed_ms >= 2500:
+            self._fx_key = ""
+            return False
+        return True
+
+    def _fx_name(self, ident: str) -> str:
+        self._scan()
+        at = self._find(ident)
+        if at >= 0 and self._entries[at].node.label != "":
+            return self._entries[at].node.label[0:40]
+        return ident[0:40]
+
     def call(self, tool: str, arguments: str = "{}", elapsed_ms: int = 0) -> str:
-        """Run one tool. Returns the envelope, or "" while view.wait_for waits."""
+        """Run one tool. Returns the envelope, or "" while view.wait_for or the
+        pointer animation waits: call again with a larger `elapsed_ms`."""
         if len(arguments) > VIEW_MCP_MAX_ARGS:
             return view_mcp_error(tool, self.target, "TOO_LARGE", "arguments are too long")
         args = parse_object(arguments, VIEW_MCP_MAX_ARGS * 4, 8)
@@ -689,6 +745,8 @@ class DuiViewInspector:
         try:
             if self.has_page:
                 result = self.page.run(tool, args)
+            elif self._fx_waiting(tool, args, arguments, elapsed_ms):
+                return ""
             else:
                 result = self._run(tool, args, elapsed_ms)
         except ValueError as error:
@@ -712,7 +770,7 @@ class DuiViewInspector:
 def _allow(args: JsonObject, names: list[str]) -> None:
     """Refuse unknown members and members of the wrong JSON type."""
     strings = ["id", "text", "key", "phase", "option", "label", "value", "gesture", "to"]
-    flags = ["submit", "checked", "absent"]
+    flags = ["submit", "checked", "absent", "fx"]
     for key in args.values:
         if key not in names:
             _fail("BAD_REQUEST", "unknown argument " + key[0:64])

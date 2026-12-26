@@ -155,6 +155,7 @@ display is available.
 - `daomaiui/debug/view_mcp.tg`
 - `daomaiui/debug/view_mcp_bounds.tg`
 - `daomaiui/debug/view_mcp_client.tg`
+- `daomaiui/debug/view_mcp_fx.tg`
 - `daomaiui/debug/view_mcp_host.tg`
 - `daomaiui/debug/view_mcp_server.tg`
 - `daomaiui/debug/view_mcp_wasm.tg`
@@ -435,6 +436,7 @@ display is available.
 - `daomaiui/view.tg`
 - `daomaiui/view_codec.tg`
 - `daomaiui/view_hook.tg`
+- `daomaiui/view_overlay.tg`
 - `daomaiui/view_model.tg`
 - `daomaiui/view_native.tg`
 - `daomaiui/view_web.tg`
@@ -1952,6 +1954,7 @@ Docs: [web](docs/web.md), [remote](docs/remote.md), [mcp](docs/mcp.md). `view_mo
 - `daomaiui/view_web.tg` — `view_render_web(node, doc)`
 - `daomaiui/view_codec.tg` — `view_encode_tree`, `view_decode_tree`, `view_encode_event`, `view_decode_event`
 - `daomaiui/view_hook.tg` — `DuiViewHost`: the no-op base of runner companions
+- `daomaiui/view_overlay.tg` — `DuiViewOverlay`: paints over the view (view MCP click animation)
 - `daomaiui/run_native.tg` — `run_native(app, title, width, height, mcp)`
 - `daomaiui/run_web.tg` — `run_web(app, port, video_url, host, mcp)`, `WebViewSessions`
 - `daomaiui/run_wasm.tg` — `run_wasm(app, host)`; page: `daomaiui/web/wasm_host/`

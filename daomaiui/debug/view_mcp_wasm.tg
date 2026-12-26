@@ -13,6 +13,8 @@ from daomaiui.view_hook import DuiViewHost
 from daomaiui.render.raster import UiFramebuffer
 from daomaiui.debug.view_mcp import DuiViewInspector
 from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
+from daomaiui.debug.view_mcp_fx import DuiViewFxPainter
+from daomaiui.view_overlay import view_overlay_add, view_overlay_clear
 
 
 @extern("C", dll="tigr", name="dui_mcp_reply")
@@ -43,7 +45,15 @@ def dui_wasm_mcp(ptr: i32, length: i32, elapsed_ms: i32) -> None:
 
 
 class DuiViewMcpWasmHost(DuiViewHost):
+    fx: bool                  # show the pointer animation
+
+    def __init__(self, fx: bool = True) -> None:
+        self.fx = fx
+
     def attach(self, app: DuiApp, target: str) -> None:
+        _DUI_VIEW_MCP.fx = self.fx
+        view_overlay_clear()
+        view_overlay_add(DuiViewFxPainter(_DUI_VIEW_MCP))
         _DUI_VIEW_MCP.app = app
         _DUI_VIEW_MCP.target = target
         _DUI_VIEW_MCP.max_reply = 30000      # the bridge carries 64 KiB
@@ -54,5 +64,5 @@ class DuiViewMcpWasmHost(DuiViewHost):
         _DUI_VIEW_MCP.set_frame(framebuffer)
 
 
-def dui_view_mcp_wasm() -> DuiViewMcpWasmHost:
-    return DuiViewMcpWasmHost()
+def dui_view_mcp_wasm(fx: bool = True) -> DuiViewMcpWasmHost:
+    return DuiViewMcpWasmHost(fx)

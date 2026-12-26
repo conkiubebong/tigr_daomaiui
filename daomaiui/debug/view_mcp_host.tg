@@ -12,6 +12,8 @@ from daomaiui.render.raster import UiFramebuffer
 from daomaiui.debug.view_mcp import DuiViewInspector
 from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
 from daomaiui.debug.view_mcp_server import DuiViewMcpServer
+from daomaiui.debug.view_mcp_fx import DuiViewFxPainter
+from daomaiui.view_overlay import view_overlay_add, view_overlay_clear
 
 
 class DuiViewMcpHost(DuiViewHost):
@@ -22,8 +24,10 @@ class DuiViewMcpHost(DuiViewHost):
     server: DuiViewMcpServer
     session: DuiApp
     owns_session: bool
+    fx: bool                  # show the pointer animation (native)
 
-    def __init__(self, port: int, token: str):
+    def __init__(self, port: int, token: str, fx: bool = True):
+        self.fx = fx
         self.mcp_port = port
         self.token = token
         self.session = DuiApp()
@@ -36,6 +40,10 @@ class DuiViewMcpHost(DuiViewHost):
         self.server = DuiViewMcpServer(DuiViewInspector(self.session, target), self.mcp_port, self.token)
         if not self.server.ok:
             print("view mcp: not started (needs a token and a free port)")
+        elif target == "native":
+            self.server.inspector.fx = self.fx
+            view_overlay_clear()
+            view_overlay_add(DuiViewFxPainter(self.server.inspector))
 
     def after_frame(self, framebuffer: UiFramebuffer) -> None:
         if not self.server.accept():
@@ -61,11 +69,14 @@ class DuiViewMcpHost(DuiViewHost):
         return changed
 
     def close(self) -> None:
+        view_overlay_clear()
         self.server.close()
         if self.owns_session:
             self.session.close()
             self.owns_session = False
 
 
-def dui_view_mcp(port: int, token: str) -> DuiViewMcpHost:
-    return DuiViewMcpHost(port, token)
+def dui_view_mcp(port: int, token: str, fx: bool = True) -> DuiViewMcpHost:
+    """`fx=False` turns the click animation off for every call that does not ask
+    for it."""
+    return DuiViewMcpHost(port, token, fx)

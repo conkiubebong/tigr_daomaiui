@@ -55,12 +55,51 @@ function duiFind(id){var t=duiTree();if(!t)return null;for(var i=0;i<t.list.leng
 """
 
 
+# The animated pointer drawn over the page before a real input event. It lives
+# outside .dxroot (the tree tools never see it) and takes no pointer events.
+_FX_JS: str = """
+function duiFx(x,y,rx,ry,rw,rh,label,ms){
+ var d=document,root=d.getElementById('dui-fx');
+ if(!root){root=d.createElement('div');root.id='dui-fx';
+  root.style.cssText='position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none';
+  d.documentElement.appendChild(root)}
+ var from=window.__duiFxAt||[innerWidth-60,innerHeight-60];window.__duiFxAt=[x,y];
+ clearTimeout(window.__duiFxTimer);root.textContent='';
+ function add(css,text){var e=d.createElement('div');e.style.cssText='position:fixed;pointer-events:none;box-sizing:border-box;'+css;if(text)e.textContent=text;root.appendChild(e);return e}
+ var pets=[128045,128049,128054,128048,129418,128060].map(function(c){return String.fromCodePoint(c)});
+ window.__duiFxN=(window.__duiFxN||0)+1;
+ add('left:'+(rx-3)+'px;top:'+(ry-3)+'px;width:'+(rw+6)+'px;height:'+(rh+6)+'px;border:2px solid #e0413d;border-radius:8px');
+ var pet=add('left:-14px;top:-30px;font:28px/32px sans-serif',pets[window.__duiFxN%pets.length]);
+ var tag=add('left:0;top:0;padding:2px 8px;border-radius:11px;background:rgba(32,30,28,.86);color:#fff;font:12px/18px sans-serif;white-space:nowrap',label);
+ var tx=x+22+tag.offsetWidth>innerWidth?x-22-tag.offsetWidth:x+22,ty=Math.max(4,Math.min(y-8,innerHeight-28));
+ var go={duration:ms,easing:'ease-in-out',fill:'forwards'};
+ pet.animate([{transform:'translate('+from[0]+'px,'+from[1]+'px)'},{transform:'translate('+x+'px,'+y+'px)'}],go);
+ tag.animate([{transform:'translate('+from[0]+'px,'+from[1]+'px)'},{transform:'translate('+tx+'px,'+ty+'px)'}],go);
+ var ring=add('left:'+(x-40)+'px;top:'+(y-40)+'px;width:80px;height:80px;border:3px solid #e0413d;border-radius:50%;opacity:0');
+ ring.animate([{transform:'scale(.15)',opacity:.9},{transform:'scale(1)',opacity:0}],{duration:520,delay:ms,easing:'ease-out'});
+ window.__duiFxTimer=setTimeout(function(){root.textContent=''},ms+2600)}
+"""
+
+_FX_MOVE_MS: int = 620
+
+
 class DuiViewBrowser(DuiViewPage):
     """The page `cdp` is attached to; navigate it before the first tool."""
     cdp: Cdp
+    fx: bool                  # animate actions unless a call says "fx": false
 
-    def __init__(self, cdp: Cdp) -> None:
+    def __init__(self, cdp: Cdp, fx: bool = True) -> None:
         self.cdp = cdp
+        self.fx = fx
+
+    def _animate(self, args: JsonObject, verb: str, parts: list[str], x: int, y: int) -> None:
+        """Run the pointer to (x, y) over the element of `parts` and wait for it
+        to arrive."""
+        if not args.boolean("fx", self.fx): return
+        ident: str = args.text("id", "")
+        self.cdp.evaluate("(function(){" + _FX_JS + "duiFx(" + str(x) + "," + str(y) + "," + parts[0] + "," + parts[1] + "," + parts[2] + "," + parts[3]
+            + "," + dui_debug_json_str(verb + ident[0:40]) + "," + str(_FX_MOVE_MS) + ");return ''})()")
+        self.cdp.wait(_FX_MOVE_MS + 120)
 
     def _eval(self, expression: str) -> str:
         return self.cdp.evaluate("(function(){" + _TREE_JS + expression + "})()")
@@ -128,6 +167,7 @@ class DuiViewBrowser(DuiViewPage):
         top: int = int(parts[1])
         x: int = left + int(parts[2]) // 2
         y: int = top + int(parts[3]) // 2
+        self._animate(args, "Kéo: " if name == "band" or name == "drop" else "Bấm: ", parts, x, y)
         if name == "band":
             values: list[str] = args.text("value", "").split(",")
             if len(values) != 4: raise ValueError("BAD_REQUEST|band takes value x0,y0,x1,y1")
@@ -144,7 +184,7 @@ class DuiViewBrowser(DuiViewPage):
             self._button("mouseMoved", tx, ty, "left", 0, mods)
             self._button("mouseReleased", tx, ty, "left", 1, mods)
         elif name == "scroll":
-            self._eval("duiFind(" + dui_debug_json_str(ident) + ").element.scrollTop=" + str(args.integer("y", 0)) + ";return '")
+            self._eval("duiFind(" + dui_debug_json_str(ident) + ").element.scrollTop=" + str(args.integer("y", 0)) + ";return ''")
         else:
             if args.has("x"): x = left + args.integer("x", 0)
             if args.has("y"): y = top + args.integer("y", 0)
@@ -171,6 +211,7 @@ class DuiViewBrowser(DuiViewPage):
         at_y: int = int(parts[1]) + h // 2
         if x >= 0 and int(parts[6]) > 0: at_x = int(parts[0]) + x * w // int(parts[6])
         if y >= 0 and int(parts[7]) > 0: at_y = int(parts[1]) + y * h // int(parts[7])
+        self._animate(args, "Bấm: ", parts, at_x, at_y)
         self._mouse("mouseMoved", at_x, at_y)
         self._mouse("mousePressed", at_x, at_y)
         self._mouse("mouseReleased", at_x, at_y)
@@ -187,6 +228,7 @@ class DuiViewBrowser(DuiViewPage):
         y: int = args.integer("y", 0)
         at_x: int = int(parts[0]) + (x * int(parts[2]) // max(1, int(parts[6])))
         at_y: int = int(parts[1]) + (y * int(parts[3]) // max(1, int(parts[7])))
+        if phase == "down" or phase == "click": self._animate(args, "Bấm: ", parts, at_x, at_y)
         if phase == "down" or phase == "click": self._mouse("mousePressed", at_x, at_y)
         if phase == "move": self.cdp.send("Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"button\":\"left\",\"buttons\":1,\"x\":" + str(at_x) + ",\"y\":" + str(at_y) + "}")
         if phase == "up" or phase == "click": self._mouse("mouseReleased", at_x, at_y)
@@ -200,6 +242,7 @@ class DuiViewBrowser(DuiViewPage):
         parts: list[str] = self._element(ident, "type").split("\n")
         submit: bool = args.boolean("submit", False)
         if submit and parts[5] == "": raise ValueError("NOT_ACTIONABLE|only an input with an Enter event can submit")
+        self._animate(args, "Gõ: ", parts, int(parts[0]) + int(parts[2]) // 2, int(parts[1]) + int(parts[3]) // 2)
         self._eval("var e=duiFind(" + dui_debug_json_str(ident) + ").element;e.focus();e.select();return ''")
         if text == "": self._key_press("Delete")
         else: self.cdp.send("Input.insertText", "{\"text\":" + dui_debug_json_str(text) + "}")
@@ -221,7 +264,9 @@ class DuiViewBrowser(DuiViewPage):
         ident: str = args.text("id", "")
         action: str = ""
         if ident != "":
-            action = self._element(ident, "key").split("\n")[4]
+            parts: list[str] = self._element(ident, "key").split("\n")
+            action = parts[4]
+            self._animate(args, "Phím " + key + ": ", parts, int(parts[0]) + int(parts[2]) // 2, int(parts[1]) + int(parts[3]) // 2)
             self._eval("duiFind(" + dui_debug_json_str(ident) + ").element.focus();return ''")
         self._key_press(key)
         self.cdp.wait(300)
@@ -256,6 +301,8 @@ class DuiViewBrowser(DuiViewPage):
         h: int = args.integer("h", min(480, height - y))
         if x < 0 or y < 0 or w <= 0 or h <= 0 or x + w > width or y + h > height or w * h > 307200:
             raise ValueError("INVALID_VALUE|crop outside the page or over 307200 pixels")
+        # The pointer overlay is not part of the app: keep it out of the picture.
+        self.cdp.evaluate("(function(){var e=document.getElementById('dui-fx');if(e)e.textContent='';return ''})()")
         reply: str = self.cdp.send("Page.captureScreenshot", "{\"format\":\"png\",\"clip\":{\"x\":" + str(x) + ",\"y\":" + str(y) + ",\"width\":" + str(w) + ",\"height\":" + str(h) + ",\"scale\":1}}")
         start: int = reply.find("\"data\":\"")
         if start < 0: raise ValueError("UNAVAILABLE|the browser gave no screenshot")

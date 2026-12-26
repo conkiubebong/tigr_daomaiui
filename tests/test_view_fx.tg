@@ -1,0 +1,123 @@
+"""The click animation of the view MCP: native painter and, with Edge, the
+browser overlay. Writes work/view-fx-native.ppm and work/view-fx-browser.png."""
+import sys
+import tigrfs_windows as fs
+from tigr_net import sleep_ms
+from tigr_json import parse_object
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_render_images, dui_fb_to_ppm_region
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_button, view_input, view_form, view_add, view_set_id
+from daomaiui.view_native import view_frame_native, view_native_images
+from daomaiui.view_overlay import view_overlay_add, view_overlay_clear
+from daomaiui.debug.view_mcp import DuiViewInspector, VIEW_MCP_TOOLS
+from daomaiui.debug.view_mcp_bounds import dui_view_mcp_bounds
+from daomaiui.debug.view_mcp_fx import DuiViewFxPainter
+from daomaiui.debug.view_cdp import Cdp, Pump
+from daomaiui.debug.view_mcp_browser import DuiViewBrowser
+
+
+class Probe(DuiApp):
+    seen: list[DuiEvent]
+
+    def __init__(self) -> None:
+        self.seen = []
+
+    def view(self) -> DuiViewNode:
+        root = view_page("fx")
+        save = view_set_id(view_button("Save", False), "save")
+        save.name = "save"
+        view_add(root, save)
+        form = view_form("send", "send")
+        view_add(form, view_set_id(view_input("q", ""), "q"))
+        view_add(root, form)
+        return root
+
+    def update(self, event: DuiEvent) -> None:
+        self.seen.append(event)
+
+
+app = Probe()
+ui = Ui()
+ui.style = dui_viewphone_light()
+inp = UiInput()
+inp.screen_w = 640
+inp.screen_h = 400
+
+
+def frame() -> None:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += 50
+
+
+mcp = DuiViewInspector(app, "native")
+painter = DuiViewFxPainter(mcp)
+mcp.fx = True
+view_overlay_clear()
+view_overlay_add(painter)
+frame()
+frame()
+dui_view_mcp_bounds(mcp)
+
+# The click waits for the pointer, then reaches the app once.
+elapsed = 0
+reply = mcp.call("view.click", '{"id":"save"}', elapsed)
+assert reply == "", "no wait: " + reply
+assert len(app.seen) == 0
+while reply == "":
+    frame()
+    elapsed += 50
+    reply = mcp.call("view.click", '{"id":"save"}', elapsed)
+assert '"ok":true' in reply, reply
+assert len(app.seen) == 1 and app.seen[0].action == "save"
+assert elapsed >= 300 and elapsed < 2500, "elapsed " + str(elapsed)
+assert painter.fx.shown
+
+# A picture during the ripple.
+frame()
+fb = UiFramebuffer()
+fb.resize(inp.screen_w, inp.screen_h)
+dui_render_images(fb, ui.draw, view_native_images())
+fs.write_text("work/view-fx-native.ppm", dui_fb_to_ppm_region(fb, 0, 0, inp.screen_w, inp.screen_h))
+
+# "fx": false and a host that never draws.
+assert '"ok":true' in mcp.call("view.click", '{"id":"save","fx":false}')
+view_overlay_clear()
+assert mcp.call("view.type", '{"id":"q","text":"a"}', 0) == ""
+assert '"ok":true' in mcp.call("view.type", '{"id":"q","text":"a"}', 2600)
+# Targets without pixels never wait.
+assert '"ok":true' in DuiViewInspector(app, "web").call("view.click", '{"id":"save"}')
+plain = DuiViewInspector(app, "native")
+assert '"ok":true' in plain.call("view.click", '{"id":"save"}')
+assert '"fx":{"type":"boolean"}' in VIEW_MCP_TOOLS
+print("native fx ok, waited", elapsed, "ms")
+
+# The browser overlay: a box page of its own, real input.
+_PAGE = '<!DOCTYPE html><meta charset="utf-8"><body style="margin:0"><div class="dxroot" data-k="box" id="root" style="width:600px;height:360px;position:relative">' \
+    + '<div data-k="box" id="go" data-dui-click="go" style="position:absolute;left:200px;top:150px;width:140px;height:40px;background:#eee" onclick="window.hits=(window.hits||0)+1"></div></div>'
+cdp = Cdp(Pump())
+if not cdp.start(9347, "work/view-fx-profile"):
+    print("browser fx skipped: no Edge")
+    sys.exit(0)
+cdp.viewport(640, 400, False)
+fs.write_text("work/view-fx.html", _PAGE)
+cdp.navigate("file:///" + sys.argv[1].replace("\\", "/") + "/work/view-fx.html")
+browser = DuiViewBrowser(cdp)
+probe = "var e=document.getElementById('dui-fx');return (window.hits||0)+','+(e?e.children.length:0)"
+args = parse_object('{"id":"go"}', 4096, 8)
+browser.run("view.click", args)
+state = cdp.evaluate("(function(){" + probe + "})()")
+assert state == "1,4", "browser overlay: " + state
+shot = cdp.send("Page.captureScreenshot", '{"format":"png"}')
+start = shot.find('"data":"') + 8
+fs.write_text("work/view-fx-browser.b64", shot[start:shot.find('"', start)])
+browser.run("view.screenshot", parse_object('{"w":4,"h":4}', 4096, 8))
+assert cdp.evaluate("(function(){" + probe + "})()") == "1,0", "overlay left in the screenshot"
+browser.run("view.click", parse_object('{"id":"go","fx":false}', 4096, 8))
+assert cdp.evaluate("(function(){" + probe + "})()") == "2,0"
+cdp.close()
+print("browser fx ok")

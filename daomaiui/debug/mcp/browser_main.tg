@@ -1,12 +1,13 @@
 """View MCP endpoint of a web page in a real browser (docs/mcp.md). Windows.
 
     daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT]
-                           [--insecure]
+                           [--insecure] [--no-fx]
 
 Starts Edge headless on URL and serves `POST /mcp` on 127.0.0.1:PORT, the same
 endpoint as the native window: use `daomaiui-view-mcp PORT TOKEN` or
 DuiViewMcpClient with it. A width below 700 also emulates a touch screen.
-`--insecure` accepts a self-signed certificate (a test gateway). Needs `tigr_net`, `tigr_json`, `tigr_image`,
+`--insecure` accepts a self-signed certificate (a test gateway). `--no-fx` turns
+the click animation off. Needs `tigr_net`, `tigr_json`, `tigr_image`,
 `tigr_sha256` and `tigr_base64`. Ctrl+C ends it.
 """
 import sys
@@ -25,6 +26,7 @@ def _main() -> int:
     profile: str = "dui-view-browser"
     cdp_port: int = 9333
     insecure: bool = False
+    fx: bool = True
     i: int = 1
     while i < len(sys.argv):
         if sys.argv[i] == "--size" and i + 1 < len(sys.argv):
@@ -45,10 +47,14 @@ def _main() -> int:
             insecure = True
             i += 1
             continue
+        if sys.argv[i] == "--no-fx":
+            fx = False
+            i += 1
+            continue
         plain.append(sys.argv[i])
         i += 1
     if len(plain) != 3 or plain[1] == "":
-        print("usage: daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure]")
+        print("usage: daomaiui-view-browser PORT TOKEN URL [--size WxH] [--profile DIR] [--cdp PORT] [--insecure] [--no-fx]")
         return 2
     cdp = Cdp(Pump())
     if not cdp.start(cdp_port, profile):
@@ -58,7 +64,7 @@ def _main() -> int:
     cdp.viewport(width, height, width < 700)
     cdp.navigate(plain[2])
     inspector = DuiViewInspector(DuiApp(), "web")
-    inspector.page = DuiViewBrowser(cdp)
+    inspector.page = DuiViewBrowser(cdp, fx)
     inspector.has_page = True
     server = DuiViewMcpServer(inspector, parse_port(plain[0]), plain[1])
     if not server.ok:
