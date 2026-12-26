@@ -1,0 +1,48 @@
+"""The ripple under a real press on native and WASM. The Web draws the same one
+from its own script (web/view_enhance.tg)."""
+
+from daomaiui.core.context import Ui
+from daomaiui.render.paint import DUI_STROKE_INSIDE
+
+_RIPPLE_MS: int = 450
+
+
+class _Ripple:
+    x: int
+    y: int
+    t0: int
+    live: bool
+
+    def __init__(self) -> None:
+        self.x = 0
+        self.y = 0
+        self.t0 = 0
+        self.live = False
+
+
+_RIPPLE = _Ripple()
+
+
+def view_ripple_paint(ui: Ui) -> None:
+    """Call once a frame, after the view; it asks for frames only while it runs."""
+    if ui.press_started:
+        _RIPPLE.x = ui.press_x
+        _RIPPLE.y = ui.press_y
+        _RIPPLE.t0 = ui.time_ms
+        _RIPPLE.live = True
+    if not _RIPPLE.live:
+        return
+    t: int = (ui.time_ms - _RIPPLE.t0) * 1000 // _RIPPLE_MS
+    if t < 0 or t >= 1000:
+        _RIPPLE.live = False
+        ui.out.request_repaint(0)
+        return
+    ease: int = 1000 - (1000 - t) * (1000 - t) // 1000
+    r: int = ui.px(22) * (200 + 800 * ease // 1000) // 1000
+    fade: int = 1000 - t
+    rgb: int = ui.style.col_accent & 0xFFFFFF
+    x: int = (_RIPPLE.x - r) * 256
+    y: int = (_RIPPLE.y - r) * 256
+    ui.paint_circle(_RIPPLE.x * 256, _RIPPLE.y * 256, r * 256, ((56 * fade // 1000) << 24) | rgb)
+    ui.paint_stroke(x, y, 2 * r * 256, 2 * r * 256, r * 256, 512, DUI_STROKE_INSIDE, ((255 * fade // 1000) << 24) | rgb)
+    ui.out.request_repaint(16)

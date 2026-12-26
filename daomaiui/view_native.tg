@@ -13,6 +13,7 @@ from daomaiui.text.layout import DUI_ALIGN_LEFT
 from daomaiui.theme.viewphone import dui_viewphone_light
 from daomaiui.widgets.link import dcl_link
 from daomaiui.view_overlay import view_overlay_paint
+from daomaiui.view_ripple import view_ripple_paint
 from daomaiui.view_native_surface import _VIEW_NATIVE, view_native_emit, view_native_surface_input
 from daomaiui.view_box_native import view_box_render, view_box_resize, view_box_set_font
 from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, VIEW_BOX
@@ -532,4 +533,5 @@ def view_frame_native(app: DuiApp, ui: Ui) -> None:
         app.update(event)
     if len(events) > 0:
         ui.out.request_repaint(0)
+    view_ripple_paint(ui)
     view_overlay_paint(ui)

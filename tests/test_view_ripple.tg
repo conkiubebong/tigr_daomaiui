@@ -1,0 +1,58 @@
+"""A real press leaves a ripple on native and WASM, and it goes away."""
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_render_images, dui_fb_to_ppm_region
+from daomaiui.theme.viewphone import dui_viewphone_light
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, view_page, view_box, view_add
+from daomaiui.view_native import view_frame_native, view_native_images
+
+
+class Probe(DuiApp):
+    boxed: bool
+
+    def __init__(self, boxed: bool) -> None:
+        self.boxed = boxed
+
+    def view(self) -> DuiViewNode:
+        if not self.boxed:
+            return view_page("ripple")
+        root = view_box("background:#ffffff")
+        root.width = 320
+        root.height = 200
+        view_add(root, view_box("left:0px;top:0px;width:320px;height:200px;background:#ffffff"))
+        return root
+
+    def update(self, event: DuiEvent) -> None:
+        pass
+
+
+def shot(app: Probe, ui: Ui, inp: UiInput) -> str:
+    ui.begin_frame(inp)
+    view_frame_native(app, ui)
+    ui.end_frame()
+    inp.frame_done()
+    inp.time_ms += 100
+    fb = UiFramebuffer()
+    fb.resize(inp.screen_w, inp.screen_h)
+    dui_render_images(fb, ui.draw, view_native_images())
+    return dui_fb_to_ppm_region(fb, 138, 78, 44, 44)
+
+
+for boxed in [False, True]:
+    app = Probe(boxed)
+    ui = Ui()
+    ui.style = dui_viewphone_light()
+    inp = UiInput()
+    inp.screen_w = 320
+    inp.screen_h = 200
+    shot(app, ui, inp)
+    still = shot(app, ui, inp)
+    inp.pointer_move(160, 100)
+    inp.pointer_button(0, True)
+    shot(app, ui, inp)
+    inp.pointer_button(0, False)
+    assert shot(app, ui, inp) != still, "no ripple, boxed " + str(boxed)
+    for i in range(6):
+        shot(app, ui, inp)
+    assert shot(app, ui, inp) == still, "ripple stays, boxed " + str(boxed)
+print("ripple ok")

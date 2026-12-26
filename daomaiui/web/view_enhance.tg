@@ -8,6 +8,14 @@ def _view_core_js() -> str:
     return """
 var d=window.__dui;
 if(!d){
+// The ripple under a press; view_ripple.tg draws the same on native and WASM.
+document.addEventListener('pointerdown',function(e){
+  if(e.button!==0||!document.documentElement.animate||(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches))return;
+  var r=document.createElement('div');
+  r.style.cssText='position:fixed;left:'+(e.clientX-22)+'px;top:'+(e.clientY-22)+'px;width:44px;height:44px;box-sizing:border-box;border-radius:50%;border:2px solid #e0413d;background:rgba(224,65,61,.22);pointer-events:none;z-index:2147483646';
+  document.documentElement.appendChild(r);
+  r.animate([{transform:'scale(.2)',opacity:1},{transform:'scale(1)',opacity:0}],{duration:450,easing:'ease-out'}).onfinish=function(){r.remove();};
+},true);
 d=window.__dui={have:{},chain:Promise.resolve(),open:null};
 d.send=function(a,v,x,y,p,el,from){
   var job={a:a,v:v||'',x:x||0,y:y||0,p:p||0,n:(from&&from.getAttribute('data-dui-node'))||''};

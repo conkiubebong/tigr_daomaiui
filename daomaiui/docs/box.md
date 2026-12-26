@@ -33,6 +33,12 @@ Pointer events on a video are reported in the node's `width`/`height`. Native
 and WASM draw what the application hands them: crop there before the pixels are
 set.
 
+## Press feedback
+
+Every real press leaves a short ripple under the pointer, the same on native,
+WASM and the Web; the Web skips it under `prefers-reduced-motion`. It is not the
+view MCP's animal pointer, which only automated actions show.
+
 ## CSS subset
 
 `left top width height` (px, relative to the parent; no width/height = the rest
