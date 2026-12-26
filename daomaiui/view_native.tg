@@ -52,6 +52,15 @@ def view_native_set_frame(stream_id: str, width: int, height: int, rgba: list[u8
     return True
 
 
+def view_native_set_pixels(stream_id: str, width: int, height: int, pixels: list[int]) -> bool:
+    """view_native_set_frame for pixels already packed as 0xAARRGGBB, one per
+    int: what a video decoder produces, without a pass through bytes."""
+    if width <= 0 or height <= 0 or len(pixels) != width * height:
+        return False
+    _VIEW_NATIVE.put(stream_id, width, height, pixels)
+    return True
+
+
 def view_native_rect(node_id: str) -> list[int]:
     """[x, y, w, h] in surface pixels of the node with this node_id as drawn by
     the last `view_frame_native`; empty when it was not drawn. For tests."""
