@@ -87,10 +87,41 @@ def test_native() -> None:
     assert event.action == "open" and event.value == "p1" and event.x == 30 and event.y == 30
 
 
+class ScrollApp(DuiApp):
+    def view(self) -> DuiViewNode:
+        root = view_box("background:#ffffff")
+        root.width = 400
+        root.height = 200
+        page = view_box("left:0;top:0;width:200px;height:100px;overflow:auto")
+        view_add(page, view_set_id(view_css(view_text("far"), "left:0;top:300px;width:100px;height:20px"), "far"))
+        view_add(root, page)
+        return root
+
+
+def test_wheel() -> None:
+    app = ScrollApp()
+    ui = Ui()
+    inp = UiInput()
+    inp.screen_w = 400
+    inp.screen_h = 200
+    inp.pointer_move(50, 50)
+    _frame(ui, inp, app)
+    # Positive dy moves further down the content (docs: the content goes up).
+    inp.wheel(0, 40)
+    _frame(ui, inp, app)
+    _frame(ui, inp, app)
+    assert view_native_rect("far")[1] == 260, "wheel down: " + str(view_native_rect("far")[1])
+    inp.wheel(0, -30)
+    _frame(ui, inp, app)
+    _frame(ui, inp, app)
+    assert view_native_rect("far")[1] == 290, "wheel up: " + str(view_native_rect("far")[1])
+
+
 def main() -> None:
     test_css()
     test_web()
     test_native()
+    test_wheel()
     print("box tests passed")
 
 main()
