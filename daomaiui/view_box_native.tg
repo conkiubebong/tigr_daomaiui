@@ -425,7 +425,7 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
         sid = ui.make_id("##scroll")
         limit = max(0, _box_extent(ui, node) - h)
         offset = ui.mem_get(sid, _BOX_MEM_OFFSET, 0)
-        offset -= ui.wheel_at(x, y, w, h)
+        offset += ui.wheel_at(x, y, w, h)
         band = node.css.find("--band:1") >= 0
         ui.interact(sid, x, y, w, h, DUI_SENSE_CLICK_DRAG if band else (DUI_SENSE_CLICK_DRAG | DUI_SENSE_DRAG_THROUGH), "scroll_area")
         if band:
