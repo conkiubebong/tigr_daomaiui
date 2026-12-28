@@ -20,6 +20,38 @@ class DuiFontRegistry:
     f14: DuiFace
     f15: DuiFace
     f16: DuiFace
+    f17: DuiFace
+    f18: DuiFace
+    f19: DuiFace
+    f20: DuiFace
+    f21: DuiFace
+    f22: DuiFace
+    f23: DuiFace
+    f24: DuiFace
+    f25: DuiFace
+    f26: DuiFace
+    f27: DuiFace
+    f28: DuiFace
+    f29: DuiFace
+    f30: DuiFace
+    f31: DuiFace
+    f32: DuiFace
+    f33: DuiFace
+    f34: DuiFace
+    f35: DuiFace
+    f36: DuiFace
+    f37: DuiFace
+    f38: DuiFace
+    f39: DuiFace
+    f40: DuiFace
+    f41: DuiFace
+    f42: DuiFace
+    f43: DuiFace
+    f44: DuiFace
+    f45: DuiFace
+    f46: DuiFace
+    f47: DuiFace
+    f48: DuiFace
     count: int               # registered faces; their ids are 1..count
     paths: list[str]         # source path per face ("" for a face loaded from bytes)
     # Families. `fam_names[i]` is the name of family i+1. The chains are stored
@@ -47,6 +79,38 @@ class DuiFontRegistry:
         self.f14 = DuiFace()
         self.f15 = DuiFace()
         self.f16 = DuiFace()
+        self.f17 = DuiFace()
+        self.f18 = DuiFace()
+        self.f19 = DuiFace()
+        self.f20 = DuiFace()
+        self.f21 = DuiFace()
+        self.f22 = DuiFace()
+        self.f23 = DuiFace()
+        self.f24 = DuiFace()
+        self.f25 = DuiFace()
+        self.f26 = DuiFace()
+        self.f27 = DuiFace()
+        self.f28 = DuiFace()
+        self.f29 = DuiFace()
+        self.f30 = DuiFace()
+        self.f31 = DuiFace()
+        self.f32 = DuiFace()
+        self.f33 = DuiFace()
+        self.f34 = DuiFace()
+        self.f35 = DuiFace()
+        self.f36 = DuiFace()
+        self.f37 = DuiFace()
+        self.f38 = DuiFace()
+        self.f39 = DuiFace()
+        self.f40 = DuiFace()
+        self.f41 = DuiFace()
+        self.f42 = DuiFace()
+        self.f43 = DuiFace()
+        self.f44 = DuiFace()
+        self.f45 = DuiFace()
+        self.f46 = DuiFace()
+        self.f47 = DuiFace()
+        self.f48 = DuiFace()
         self.count = 0
         self.paths = []
         self.fam_count = 0

@@ -113,6 +113,70 @@ def _dui_face_metric(fid: int, which: int, size_64: int) -> int:
         return _metric_on(_DUI_FONTS.f15, which, size_64)
     if fid == 16:
         return _metric_on(_DUI_FONTS.f16, which, size_64)
+    if fid == 17:
+        return _metric_on(_DUI_FONTS.f17, which, size_64)
+    if fid == 18:
+        return _metric_on(_DUI_FONTS.f18, which, size_64)
+    if fid == 19:
+        return _metric_on(_DUI_FONTS.f19, which, size_64)
+    if fid == 20:
+        return _metric_on(_DUI_FONTS.f20, which, size_64)
+    if fid == 21:
+        return _metric_on(_DUI_FONTS.f21, which, size_64)
+    if fid == 22:
+        return _metric_on(_DUI_FONTS.f22, which, size_64)
+    if fid == 23:
+        return _metric_on(_DUI_FONTS.f23, which, size_64)
+    if fid == 24:
+        return _metric_on(_DUI_FONTS.f24, which, size_64)
+    if fid == 25:
+        return _metric_on(_DUI_FONTS.f25, which, size_64)
+    if fid == 26:
+        return _metric_on(_DUI_FONTS.f26, which, size_64)
+    if fid == 27:
+        return _metric_on(_DUI_FONTS.f27, which, size_64)
+    if fid == 28:
+        return _metric_on(_DUI_FONTS.f28, which, size_64)
+    if fid == 29:
+        return _metric_on(_DUI_FONTS.f29, which, size_64)
+    if fid == 30:
+        return _metric_on(_DUI_FONTS.f30, which, size_64)
+    if fid == 31:
+        return _metric_on(_DUI_FONTS.f31, which, size_64)
+    if fid == 32:
+        return _metric_on(_DUI_FONTS.f32, which, size_64)
+    if fid == 33:
+        return _metric_on(_DUI_FONTS.f33, which, size_64)
+    if fid == 34:
+        return _metric_on(_DUI_FONTS.f34, which, size_64)
+    if fid == 35:
+        return _metric_on(_DUI_FONTS.f35, which, size_64)
+    if fid == 36:
+        return _metric_on(_DUI_FONTS.f36, which, size_64)
+    if fid == 37:
+        return _metric_on(_DUI_FONTS.f37, which, size_64)
+    if fid == 38:
+        return _metric_on(_DUI_FONTS.f38, which, size_64)
+    if fid == 39:
+        return _metric_on(_DUI_FONTS.f39, which, size_64)
+    if fid == 40:
+        return _metric_on(_DUI_FONTS.f40, which, size_64)
+    if fid == 41:
+        return _metric_on(_DUI_FONTS.f41, which, size_64)
+    if fid == 42:
+        return _metric_on(_DUI_FONTS.f42, which, size_64)
+    if fid == 43:
+        return _metric_on(_DUI_FONTS.f43, which, size_64)
+    if fid == 44:
+        return _metric_on(_DUI_FONTS.f44, which, size_64)
+    if fid == 45:
+        return _metric_on(_DUI_FONTS.f45, which, size_64)
+    if fid == 46:
+        return _metric_on(_DUI_FONTS.f46, which, size_64)
+    if fid == 47:
+        return _metric_on(_DUI_FONTS.f47, which, size_64)
+    if fid == 48:
+        return _metric_on(_DUI_FONTS.f48, which, size_64)
     return 0
 
 
@@ -153,6 +217,70 @@ def _dui_face_measure_64(fid: int, s: str, size_64: int) -> int:
         return _dui_glyph_measure_text_64(_DUI_FONTS.f15, s, size_64)
     if fid == 16:
         return _dui_glyph_measure_text_64(_DUI_FONTS.f16, s, size_64)
+    if fid == 17:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f17, s, size_64)
+    if fid == 18:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f18, s, size_64)
+    if fid == 19:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f19, s, size_64)
+    if fid == 20:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f20, s, size_64)
+    if fid == 21:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f21, s, size_64)
+    if fid == 22:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f22, s, size_64)
+    if fid == 23:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f23, s, size_64)
+    if fid == 24:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f24, s, size_64)
+    if fid == 25:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f25, s, size_64)
+    if fid == 26:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f26, s, size_64)
+    if fid == 27:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f27, s, size_64)
+    if fid == 28:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f28, s, size_64)
+    if fid == 29:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f29, s, size_64)
+    if fid == 30:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f30, s, size_64)
+    if fid == 31:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f31, s, size_64)
+    if fid == 32:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f32, s, size_64)
+    if fid == 33:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f33, s, size_64)
+    if fid == 34:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f34, s, size_64)
+    if fid == 35:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f35, s, size_64)
+    if fid == 36:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f36, s, size_64)
+    if fid == 37:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f37, s, size_64)
+    if fid == 38:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f38, s, size_64)
+    if fid == 39:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f39, s, size_64)
+    if fid == 40:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f40, s, size_64)
+    if fid == 41:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f41, s, size_64)
+    if fid == 42:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f42, s, size_64)
+    if fid == 43:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f43, s, size_64)
+    if fid == 44:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f44, s, size_64)
+    if fid == 45:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f45, s, size_64)
+    if fid == 46:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f46, s, size_64)
+    if fid == 47:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f47, s, size_64)
+    if fid == 48:
+        return _dui_glyph_measure_text_64(_DUI_FONTS.f48, s, size_64)
     return 0
 
 
@@ -195,6 +323,70 @@ def _dui_face_scan(fid: int, which: int, s: str, size_64: int, arg: int) -> int:
         return _scan_on(_DUI_FONTS.f15, which, s, size_64, arg)
     if fid == 16:
         return _scan_on(_DUI_FONTS.f16, which, s, size_64, arg)
+    if fid == 17:
+        return _scan_on(_DUI_FONTS.f17, which, s, size_64, arg)
+    if fid == 18:
+        return _scan_on(_DUI_FONTS.f18, which, s, size_64, arg)
+    if fid == 19:
+        return _scan_on(_DUI_FONTS.f19, which, s, size_64, arg)
+    if fid == 20:
+        return _scan_on(_DUI_FONTS.f20, which, s, size_64, arg)
+    if fid == 21:
+        return _scan_on(_DUI_FONTS.f21, which, s, size_64, arg)
+    if fid == 22:
+        return _scan_on(_DUI_FONTS.f22, which, s, size_64, arg)
+    if fid == 23:
+        return _scan_on(_DUI_FONTS.f23, which, s, size_64, arg)
+    if fid == 24:
+        return _scan_on(_DUI_FONTS.f24, which, s, size_64, arg)
+    if fid == 25:
+        return _scan_on(_DUI_FONTS.f25, which, s, size_64, arg)
+    if fid == 26:
+        return _scan_on(_DUI_FONTS.f26, which, s, size_64, arg)
+    if fid == 27:
+        return _scan_on(_DUI_FONTS.f27, which, s, size_64, arg)
+    if fid == 28:
+        return _scan_on(_DUI_FONTS.f28, which, s, size_64, arg)
+    if fid == 29:
+        return _scan_on(_DUI_FONTS.f29, which, s, size_64, arg)
+    if fid == 30:
+        return _scan_on(_DUI_FONTS.f30, which, s, size_64, arg)
+    if fid == 31:
+        return _scan_on(_DUI_FONTS.f31, which, s, size_64, arg)
+    if fid == 32:
+        return _scan_on(_DUI_FONTS.f32, which, s, size_64, arg)
+    if fid == 33:
+        return _scan_on(_DUI_FONTS.f33, which, s, size_64, arg)
+    if fid == 34:
+        return _scan_on(_DUI_FONTS.f34, which, s, size_64, arg)
+    if fid == 35:
+        return _scan_on(_DUI_FONTS.f35, which, s, size_64, arg)
+    if fid == 36:
+        return _scan_on(_DUI_FONTS.f36, which, s, size_64, arg)
+    if fid == 37:
+        return _scan_on(_DUI_FONTS.f37, which, s, size_64, arg)
+    if fid == 38:
+        return _scan_on(_DUI_FONTS.f38, which, s, size_64, arg)
+    if fid == 39:
+        return _scan_on(_DUI_FONTS.f39, which, s, size_64, arg)
+    if fid == 40:
+        return _scan_on(_DUI_FONTS.f40, which, s, size_64, arg)
+    if fid == 41:
+        return _scan_on(_DUI_FONTS.f41, which, s, size_64, arg)
+    if fid == 42:
+        return _scan_on(_DUI_FONTS.f42, which, s, size_64, arg)
+    if fid == 43:
+        return _scan_on(_DUI_FONTS.f43, which, s, size_64, arg)
+    if fid == 44:
+        return _scan_on(_DUI_FONTS.f44, which, s, size_64, arg)
+    if fid == 45:
+        return _scan_on(_DUI_FONTS.f45, which, s, size_64, arg)
+    if fid == 46:
+        return _scan_on(_DUI_FONTS.f46, which, s, size_64, arg)
+    if fid == 47:
+        return _scan_on(_DUI_FONTS.f47, which, s, size_64, arg)
+    if fid == 48:
+        return _scan_on(_DUI_FONTS.f48, which, s, size_64, arg)
     return 0
 
 
@@ -235,6 +427,70 @@ def _dui_face_present(fid: int, cp: int) -> bool:
         return _present_on(_DUI_FONTS.f15, cp)
     if fid == 16:
         return _present_on(_DUI_FONTS.f16, cp)
+    if fid == 17:
+        return _present_on(_DUI_FONTS.f17, cp)
+    if fid == 18:
+        return _present_on(_DUI_FONTS.f18, cp)
+    if fid == 19:
+        return _present_on(_DUI_FONTS.f19, cp)
+    if fid == 20:
+        return _present_on(_DUI_FONTS.f20, cp)
+    if fid == 21:
+        return _present_on(_DUI_FONTS.f21, cp)
+    if fid == 22:
+        return _present_on(_DUI_FONTS.f22, cp)
+    if fid == 23:
+        return _present_on(_DUI_FONTS.f23, cp)
+    if fid == 24:
+        return _present_on(_DUI_FONTS.f24, cp)
+    if fid == 25:
+        return _present_on(_DUI_FONTS.f25, cp)
+    if fid == 26:
+        return _present_on(_DUI_FONTS.f26, cp)
+    if fid == 27:
+        return _present_on(_DUI_FONTS.f27, cp)
+    if fid == 28:
+        return _present_on(_DUI_FONTS.f28, cp)
+    if fid == 29:
+        return _present_on(_DUI_FONTS.f29, cp)
+    if fid == 30:
+        return _present_on(_DUI_FONTS.f30, cp)
+    if fid == 31:
+        return _present_on(_DUI_FONTS.f31, cp)
+    if fid == 32:
+        return _present_on(_DUI_FONTS.f32, cp)
+    if fid == 33:
+        return _present_on(_DUI_FONTS.f33, cp)
+    if fid == 34:
+        return _present_on(_DUI_FONTS.f34, cp)
+    if fid == 35:
+        return _present_on(_DUI_FONTS.f35, cp)
+    if fid == 36:
+        return _present_on(_DUI_FONTS.f36, cp)
+    if fid == 37:
+        return _present_on(_DUI_FONTS.f37, cp)
+    if fid == 38:
+        return _present_on(_DUI_FONTS.f38, cp)
+    if fid == 39:
+        return _present_on(_DUI_FONTS.f39, cp)
+    if fid == 40:
+        return _present_on(_DUI_FONTS.f40, cp)
+    if fid == 41:
+        return _present_on(_DUI_FONTS.f41, cp)
+    if fid == 42:
+        return _present_on(_DUI_FONTS.f42, cp)
+    if fid == 43:
+        return _present_on(_DUI_FONTS.f43, cp)
+    if fid == 44:
+        return _present_on(_DUI_FONTS.f44, cp)
+    if fid == 45:
+        return _present_on(_DUI_FONTS.f45, cp)
+    if fid == 46:
+        return _present_on(_DUI_FONTS.f46, cp)
+    if fid == 47:
+        return _present_on(_DUI_FONTS.f47, cp)
+    if fid == 48:
+        return _present_on(_DUI_FONTS.f48, cp)
     return False
 
 
@@ -271,4 +527,68 @@ def _dui_face_draw_base(fid: int, pix: list[int], pw: int, ph: int, cx0: int, cy
         return _dui_glyph_draw_text_64(_DUI_FONTS.f15, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
     if fid == 16:
         return _dui_glyph_draw_text_64(_DUI_FONTS.f16, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 17:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f17, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 18:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f18, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 19:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f19, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 20:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f20, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 21:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f21, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 22:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f22, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 23:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f23, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 24:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f24, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 25:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f25, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 26:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f26, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 27:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f27, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 28:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f28, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 29:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f29, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 30:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f30, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 31:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f31, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 32:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f32, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 33:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f33, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 34:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f34, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 35:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f35, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 36:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f36, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 37:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f37, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 38:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f38, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 39:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f39, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 40:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f40, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 41:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f41, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 42:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f42, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 43:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f43, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 44:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f44, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 45:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f45, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 46:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f46, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 47:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f47, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
+    if fid == 48:
+        return _dui_glyph_draw_text_64(_DUI_FONTS.f48, pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
     return 0

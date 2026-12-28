@@ -1,0 +1,32 @@
+"""The registry holds DUI_FONTS_MAX faces and every slot measures and draws."""
+
+from daomaiui.text.font_registry import dui_fonts_load_bytes, dui_fonts_load_file, dui_fonts_count, dui_fonts_handle, dui_fonts_text_advance, DUI_FONTS_MAX
+import tigrfs_windows as fs
+
+
+def main() -> None:
+    data: list[int] = fs.read_file("C:\\Windows\\Fonts\\segoeui.ttf")
+    want: int = -1
+    fails: int = 0
+    i: int = 0
+    while i < DUI_FONTS_MAX:
+        fid: int = dui_fonts_load_bytes(data)
+        if fid != i + 1:
+            fails += 1
+            print("FAIL slot " + str(i + 1) + " got id " + str(fid))
+        else:
+            w: int = dui_fonts_text_advance("Nạp ROM", dui_fonts_handle(fid, 14, 1000))
+            if want < 0:
+                want = w
+            if w <= 0 or w != want:
+                fails += 1
+                print("FAIL face " + str(fid) + " measures " + str(w))
+        i += 1
+    if dui_fonts_load_bytes(data) != 0 or dui_fonts_count() != DUI_FONTS_MAX:
+        fails += 1
+        print("FAIL a full registry must refuse")
+    if fails == 0:
+        print("font slots: ok (" + str(DUI_FONTS_MAX) + " faces)")
+
+
+main()

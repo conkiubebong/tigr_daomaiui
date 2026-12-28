@@ -59,8 +59,72 @@ def dui_fonts_load_file(path: str) -> int:
         _DUI_FONTS.f14 = fc
     elif n == 14:
         _DUI_FONTS.f15 = fc
-    else:
+    elif n == 15:
         _DUI_FONTS.f16 = fc
+    elif n == 16:
+        _DUI_FONTS.f17 = fc
+    elif n == 17:
+        _DUI_FONTS.f18 = fc
+    elif n == 18:
+        _DUI_FONTS.f19 = fc
+    elif n == 19:
+        _DUI_FONTS.f20 = fc
+    elif n == 20:
+        _DUI_FONTS.f21 = fc
+    elif n == 21:
+        _DUI_FONTS.f22 = fc
+    elif n == 22:
+        _DUI_FONTS.f23 = fc
+    elif n == 23:
+        _DUI_FONTS.f24 = fc
+    elif n == 24:
+        _DUI_FONTS.f25 = fc
+    elif n == 25:
+        _DUI_FONTS.f26 = fc
+    elif n == 26:
+        _DUI_FONTS.f27 = fc
+    elif n == 27:
+        _DUI_FONTS.f28 = fc
+    elif n == 28:
+        _DUI_FONTS.f29 = fc
+    elif n == 29:
+        _DUI_FONTS.f30 = fc
+    elif n == 30:
+        _DUI_FONTS.f31 = fc
+    elif n == 31:
+        _DUI_FONTS.f32 = fc
+    elif n == 32:
+        _DUI_FONTS.f33 = fc
+    elif n == 33:
+        _DUI_FONTS.f34 = fc
+    elif n == 34:
+        _DUI_FONTS.f35 = fc
+    elif n == 35:
+        _DUI_FONTS.f36 = fc
+    elif n == 36:
+        _DUI_FONTS.f37 = fc
+    elif n == 37:
+        _DUI_FONTS.f38 = fc
+    elif n == 38:
+        _DUI_FONTS.f39 = fc
+    elif n == 39:
+        _DUI_FONTS.f40 = fc
+    elif n == 40:
+        _DUI_FONTS.f41 = fc
+    elif n == 41:
+        _DUI_FONTS.f42 = fc
+    elif n == 42:
+        _DUI_FONTS.f43 = fc
+    elif n == 43:
+        _DUI_FONTS.f44 = fc
+    elif n == 44:
+        _DUI_FONTS.f45 = fc
+    elif n == 45:
+        _DUI_FONTS.f46 = fc
+    elif n == 46:
+        _DUI_FONTS.f47 = fc
+    else:
+        _DUI_FONTS.f48 = fc
     return _dui_fonts_registered(path)
 
 
@@ -104,8 +168,72 @@ def dui_fonts_load_bytes(data: list[int]) -> int:
         _DUI_FONTS.f14 = fc
     elif n == 14:
         _DUI_FONTS.f15 = fc
-    else:
+    elif n == 15:
         _DUI_FONTS.f16 = fc
+    elif n == 16:
+        _DUI_FONTS.f17 = fc
+    elif n == 17:
+        _DUI_FONTS.f18 = fc
+    elif n == 18:
+        _DUI_FONTS.f19 = fc
+    elif n == 19:
+        _DUI_FONTS.f20 = fc
+    elif n == 20:
+        _DUI_FONTS.f21 = fc
+    elif n == 21:
+        _DUI_FONTS.f22 = fc
+    elif n == 22:
+        _DUI_FONTS.f23 = fc
+    elif n == 23:
+        _DUI_FONTS.f24 = fc
+    elif n == 24:
+        _DUI_FONTS.f25 = fc
+    elif n == 25:
+        _DUI_FONTS.f26 = fc
+    elif n == 26:
+        _DUI_FONTS.f27 = fc
+    elif n == 27:
+        _DUI_FONTS.f28 = fc
+    elif n == 28:
+        _DUI_FONTS.f29 = fc
+    elif n == 29:
+        _DUI_FONTS.f30 = fc
+    elif n == 30:
+        _DUI_FONTS.f31 = fc
+    elif n == 31:
+        _DUI_FONTS.f32 = fc
+    elif n == 32:
+        _DUI_FONTS.f33 = fc
+    elif n == 33:
+        _DUI_FONTS.f34 = fc
+    elif n == 34:
+        _DUI_FONTS.f35 = fc
+    elif n == 35:
+        _DUI_FONTS.f36 = fc
+    elif n == 36:
+        _DUI_FONTS.f37 = fc
+    elif n == 37:
+        _DUI_FONTS.f38 = fc
+    elif n == 38:
+        _DUI_FONTS.f39 = fc
+    elif n == 39:
+        _DUI_FONTS.f40 = fc
+    elif n == 40:
+        _DUI_FONTS.f41 = fc
+    elif n == 41:
+        _DUI_FONTS.f42 = fc
+    elif n == 42:
+        _DUI_FONTS.f43 = fc
+    elif n == 43:
+        _DUI_FONTS.f44 = fc
+    elif n == 44:
+        _DUI_FONTS.f45 = fc
+    elif n == 45:
+        _DUI_FONTS.f46 = fc
+    elif n == 46:
+        _DUI_FONTS.f47 = fc
+    else:
+        _DUI_FONTS.f48 = fc
     return _dui_fonts_registered("")
 
 
