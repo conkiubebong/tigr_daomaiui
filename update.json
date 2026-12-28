@@ -525,7 +525,7 @@
       "dependencies": {
         "tigr_image": "v0.3.1",
         "tigr_net": "v0.3.15",
-        "tigr_json": "v0.4.6",
+        "tigr_json": "v0.4.5",
         "tigr_sha256": "v0.4.1",
         "tigr_base64": "v0.2.2"
       }
