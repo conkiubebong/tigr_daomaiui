@@ -33,6 +33,9 @@ class DuiFace:
     rh: int
     area2: int               # twice the signed outline area of the last glyph, 24.8^2
     widths: dict[str, int]   # advance of runs already measured, 26.6; key: size and text
+    blue_x: int              # x-height, font units; -1 until read, 0 if the face has none
+    blue_cap: int            # cap height, font units
+    light_face: bool         # read with blue_x
 
     def __init__(self):
         self.font = TtfFont()
@@ -54,6 +57,9 @@ class DuiFace:
         self.rh = 0
         self.area2 = 0
         self.widths = {}
+        self.blue_x = -1
+        self.blue_cap = 0
+        self.light_face = False
 
 
 def _dui_glyph_cache_clear(fc: DuiFace):

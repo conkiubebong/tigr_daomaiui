@@ -17,7 +17,7 @@ def dui_glyph_get(fc: DuiFace, gid: int, px: int, phase: int = 0) -> int:
     return _dui_glyph_get_64(fc, gid, _dui_font_clamp_64(px * 64), phase)
 
 
-def _dui_glyph_get_64(fc: DuiFace, gid: int, size_64: int, phase: int) -> int:
+def _dui_glyph_get_64(fc: DuiFace, gid: int, size_64: int, phase: int, hint: bool = False) -> int:
     if fc.font.err != TTF_OK:
         return -1
     if gid < 0 or gid >= fc.font.num_glyphs:
@@ -26,6 +26,8 @@ def _dui_glyph_get_64(fc: DuiFace, gid: int, size_64: int, phase: int) -> int:
     # Keep the existing cache keys for whole sizes.
     size_key = (size_64 >> 6) + (size_64 & 63) * (DUI_GLYPH_MAX_PX + 1)
     key = (size_key * 65536 + gid) * 4 + phase
+    if hint:
+        key += 1 << 40               # fitted bitmaps are cached apart
     mask = DUI_GLYPH_CACHE_SLOTS - 1
     slot = (key * 40503 + (key >> 18) * 2971) & mask
     e = fc.slots[slot]
@@ -39,7 +41,7 @@ def _dui_glyph_get_64(fc: DuiFace, gid: int, size_64: int, phase: int) -> int:
     if len(fc.keys) >= DUI_GLYPH_CACHE_MAX or len(fc.pool) >= DUI_GLYPH_POOL_MAX:
         _dui_glyph_cache_clear(fc)
         fc.resets += 1
-    return _dui_glyph_rasterize(fc, gid, size_64, phase, key)
+    return _dui_glyph_rasterize(fc, gid, size_64, phase, key, hint)
 
 
 def dui_glyph_width(fc: DuiFace, e: int) -> int:

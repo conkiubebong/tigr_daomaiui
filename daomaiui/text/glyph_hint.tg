@@ -1,0 +1,242 @@
+# Light grid fitting for small text: the baseline, x-height, cap height and the
+# horizontal strokes of a glyph are moved onto whole pixel rows. Only y moves:
+# advances, kerning and the quarter-pixel phase stay the font's own, so measured
+# and drawn widths are the same and letter spacing stays even.
+#
+# Coordinates are 1/256 px, y up. Edges are the flat parts of the outline
+# (TrueType winding: an outer contour runs clockwise). Two facing edges close
+# together are a stem; its width becomes a whole (bold: half) number of pixels
+# and every other point is interpolated between the fitted edges.
+
+from daomaiui.text.true_type import TtfOutline, dui_ttf_glyph_index, dui_ttf_outline
+from daomaiui.text.glyph_cache_face import DuiFace
+from daomaiui.text.true_type_load import _dui_ttf_u16
+
+
+DUI_HINT_MAX_PX = 18                 # larger text is drawn unfitted
+_DUI_HINT_LAST_CP = 0x1FFF           # Latin, Greek, Cyrillic; not symbols, icons, CJK
+
+
+class _DuiHintMap:
+    """Fitted positions: `src[i]` moves to `dst[i]`; both lists ascend."""
+    src: list[int]
+    dst: list[int]
+
+    def __init__(self):
+        self.src = []
+        self.dst = []
+
+
+def dui_hint_wanted(fc: DuiFace, cp: int, size_64: int) -> bool:
+    """Whether the glyph of code point `cp` is grid-fitted at this size."""
+    if size_64 > DUI_HINT_MAX_PX * 64 or cp > _DUI_HINT_LAST_CP:
+        return False
+    if fc.blue_x < 0:
+        _dui_hint_blues(fc)
+    return fc.blue_cap > 0
+
+
+def _dui_hint_top(fc: DuiFace, ch: str) -> int:
+    g = dui_ttf_glyph_index(fc.font, ord(ch))
+    if g <= 0:
+        return 0
+    out = TtfOutline()
+    if not dui_ttf_outline(fc.font, g, out):
+        return 0
+    top = 0
+    for y in out.ys:
+        if y > top:
+            top = y
+    return top
+
+
+def _dui_hint_blues(fc: DuiFace):
+    """x-height and cap height in font units; both 0 for a face without them."""
+    x = _dui_hint_top(fc, "x")
+    cap = _dui_hint_top(fc, "H")
+    if x <= 0 or cap <= x:
+        x = 0
+        cap = 0
+    fc.blue_x = x
+    fc.blue_cap = cap
+    # OS/2 usWeightClass: only faces lighter than semibold are darkened.
+    fc.light_face = fc.font.off_os2 <= 0 or _dui_ttf_u16(fc.font, fc.font.off_os2 + 4) < 600
+
+
+def _dui_hint_round(v: int) -> int:
+    return ((v + 128) >> 8) << 8
+
+
+def _dui_hint_add(m: _DuiHintMap, s: int, d: int) -> bool:
+    """Fit `s` to `d` unless `s` is already fitted or the order would break."""
+    n = len(m.src)
+    i = 0
+    while i < n and m.src[i] < s:
+        i += 1
+    if i < n and m.src[i] - s < 12:
+        return False
+    if i > 0 and (s - m.src[i - 1] < 12 or d < m.dst[i - 1]):
+        return False
+    if i < n and d > m.dst[i]:
+        return False
+    m.src.append(s)
+    m.dst.append(d)
+    j = n
+    while j > i:
+        m.src[j] = m.src[j - 1]
+        m.dst[j] = m.dst[j - 1]
+        j -= 1
+    m.src[i] = s
+    m.dst[i] = d
+    return True
+
+
+def _dui_hint_apply(m: _DuiHintMap, v: list[int]):
+    n = len(m.src)
+    if n == 0:
+        return
+    k = 0
+    while k < len(v):
+        p = v[k]
+        if p <= m.src[0]:
+            v[k] = p + m.dst[0] - m.src[0]
+        elif p >= m.src[n - 1]:
+            v[k] = p + m.dst[n - 1] - m.src[n - 1]
+        else:
+            i = 1
+            while m.src[i] < p:
+                i += 1
+            a = m.src[i - 1]
+            span = m.src[i] - a
+            v[k] = m.dst[i - 1] + ((p - a) * (m.dst[i] - m.dst[i - 1]) + span // 2) // span
+        k += 1
+
+
+def _dui_hint_edges(v: list[int], u: list[int], on: list[int], ends: list[int], high: int,
+                    pos: list[int], side: list[int], lo: list[int], hi: list[int]):
+    """Edges facing along v. `side` is 1 for the upper face of ink, -1 for the
+    lower; `high` is the direction of u that marks an upper face."""
+    s = 0
+    for e in ends:
+        n = e - s + 1
+        i = 0
+        while i < n and n > 2:
+            a = s + i
+            b = s + (i + 1) % n
+            z = s + (i + n - 1) % n
+            du = u[b] - u[a]
+            dv = v[b] - v[a]
+            if du != 0 and abs(dv) * 16 <= abs(du):
+                face = high if du > 0 else 0 - high
+                pos.append((v[a] + v[b]) // 2)
+                side.append(face)
+                lo.append(min(u[a], u[b]))
+                hi.append(max(u[a], u[b]))
+            elif on[a] != 0 and ((v[a] > v[z] and v[a] > v[b]) or (v[a] < v[z] and v[a] < v[b])):
+                du = u[b] - u[z]
+                if du != 0:
+                    pos.append(v[a])
+                    side.append(high if du > 0 else 0 - high)
+                    lo.append(min(u[b], u[z]))
+                    hi.append(max(u[b], u[z]))
+            i += 1
+        s = e + 1
+
+
+def _dui_hint_axis(m: _DuiHintMap, v: list[int], u: list[int], on: list[int], ends: list[int],
+                   high: int, em: int, blue_src: list[int], blue_dst: list[int]):
+    """Fit the stems across v into `m`; `em` is the em size in 1/256 px."""
+    pos: list[int] = []
+    side: list[int] = []
+    lo: list[int] = []
+    hi: list[int] = []
+    _dui_hint_edges(v, u, on, ends, high, pos, side, lo, hi)
+    widest = em * 17 // 100
+    thinnest = em * 4 // 100
+    near = em * 25 // 1000
+    st_lo: list[int] = []
+    st_hi: list[int] = []
+    st_len: list[int] = []
+    n = len(pos)
+    i = 0
+    while i < n:
+        if side[i] < 0:
+            best = -1
+            over = 0
+            j = 0
+            while j < n:
+                if side[j] > 0:
+                    w = pos[j] - pos[i]
+                    o = min(hi[i], hi[j]) - max(lo[i], lo[j])
+                    if w >= thinnest and w <= widest and o > 0 and (best < 0 or pos[j] < pos[best]):
+                        best = j
+                        over = o
+                j += 1
+            if best >= 0:
+                st_lo.append(pos[i])
+                st_hi.append(pos[best])
+                st_len.append(over)
+        i += 1
+    # Stems that sit on a height of the face first, then the longest ones.
+    stems = len(st_lo)
+    done: list[bool] = []
+    i = 0
+    while i < stems:
+        done.append(False)
+        i += 1
+    for blue_pass in [True, False]:
+        while True:
+            k = -1
+            i = 0
+            while i < stems:
+                if not done[i] and (k < 0 or st_len[i] > st_len[k]):
+                    if not blue_pass or _dui_hint_on_blue(st_lo[i], st_hi[i], blue_src, near):
+                        k = i
+                i += 1
+            if k < 0:
+                break
+            done[k] = True
+            a = st_lo[k]
+            b = st_hi[k]
+            # Regular stems become whole pixels, bold ones whole or half pixels;
+            # neither goes under one pixel.
+            width = _dui_hint_round(b - a)
+            if (b - a) * 1000 > em * 95:
+                width = ((b - a + 64) >> 7) << 7
+            width = max(256, width)
+            na = _dui_hint_round((a + b - width) // 2)
+            i = 0
+            while i < len(blue_src):
+                if abs(a - blue_src[i]) <= near:
+                    na = blue_dst[i]
+                elif abs(b - blue_src[i]) <= near:
+                    na = blue_dst[i] - width
+                i += 1
+            _dui_hint_add(m, a, na)
+            _dui_hint_add(m, b, na + width)
+
+
+def _dui_hint_on_blue(a: int, b: int, blue_src: list[int], near: int) -> bool:
+    for s in blue_src:
+        if abs(a - s) <= near or abs(b - s) <= near:
+            return True
+    return False
+
+def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], ends: list[int], size_64: int):
+    """Grid-fit a scaled outline (1/256 px, y up, pen at x = 0) in place."""
+    if fc.blue_x < 0:
+        _dui_hint_blues(fc)
+    upem = fc.font.units_per_em
+    em = size_64 * 4
+    xh = (fc.blue_x * size_64 * 4 + upem // 2) // upem
+    cap = (fc.blue_cap * size_64 * 4 + upem // 2) // upem
+    nxh = max(256, _dui_hint_round(xh))
+    ncap = max(nxh + 256, _dui_hint_round(cap))
+    blue_src: list[int] = [0, xh, cap]
+    blue_dst: list[int] = [0, nxh, ncap]
+    my = _DuiHintMap()
+    _dui_hint_add(my, 0, 0)
+    _dui_hint_add(my, xh, nxh)
+    _dui_hint_add(my, cap, ncap)
+    _dui_hint_axis(my, ys, xs, on, ends, 1, em, blue_src, blue_dst)
+    _dui_hint_apply(my, ys)

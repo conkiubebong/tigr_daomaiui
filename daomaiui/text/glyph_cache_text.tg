@@ -4,9 +4,12 @@ from daomaiui.text.font_size import _dui_font_clamp_64
 from daomaiui.text.true_type import TTF_OK, dui_ttf_glyph_index, dui_ttf_advance, dui_ttf_kern
 from daomaiui.text.glyph_cache_entries import _dui_glyph_get_64
 from daomaiui.text.glyph_cache_face import DuiFace
+from daomaiui.text.glyph_hint import dui_hint_wanted
 
 
 # ------------------------------------------------------------------- text ---
+
+_DUI_DARKEN_MAX_PX = 12
 
 def _dui_glyph_kern_fx(fc: DuiFace, left: int, right: int, size_64: int) -> int:
     k = dui_ttf_kern(fc.font, left, right)
@@ -62,7 +65,7 @@ def dui_glyph_measure_text(fc: DuiFace, s: str, px: int) -> int:
     return (dui_glyph_measure_text_fx(fc, s, px) + 32) >> 6
 
 
-def _dui_glyph_blit(fc: DuiFace, e: int, pix: list[int], pw: int, cx0: int, cy0: int, cx1: int, cy1: int, gx: int, gy: int, color: int, boost_coverage: bool):
+def _dui_glyph_blit(fc: DuiFace, e: int, pix: list[int], pw: int, cx0: int, cy0: int, cx1: int, cy1: int, gx: int, gy: int, color: int, boost_coverage: bool, darken: bool = False):
     """Blend one cached bitmap, top-left at (gx, gy), into `pix` with
     straight-alpha source-over, clipped to [cx0, cx1) x [cy0, cy1)."""
     w = fc.e_w[e]
@@ -97,6 +100,8 @@ def _dui_glyph_blit(fc: DuiFace, e: int, pix: list[int], pw: int, cx0: int, cy0:
                 # 2c - c² increases edge coverage without changing the outline.
                 if boost_coverage:
                     c = (c * (510 - c) + 127) // 255
+                elif darken:
+                    c += (c * (255 - c) + 255) // 510    # half the boost: thin strokes of tiny text
                 a = c
                 if ca != 255:
                     a = (c * ca + 127) // 255
@@ -157,11 +162,13 @@ def _dui_glyph_draw_text_64(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: 
         quarter_x = (pen + 8) >> 4
         if (0x3040 <= cp and cp <= 0x30FF) or (0x3400 <= cp and cp <= 0x4DBF) or (0x4E00 <= cp and cp <= 0x9FFF) or (0x2B740 <= cp and cp <= 0x2B81F):
             quarter_x = ((pen + 32) >> 6) * 4
-        e = _dui_glyph_get_64(fc, g, size_64, quarter_x & 3)
+        hint = dui_hint_wanted(fc, cp, size_64)
+        e = _dui_glyph_get_64(fc, g, size_64, quarter_x & 3, hint)
         if fc.e_w[e] > 0 and cy1 > cy0 and cx1 > cx0:
             gx = x + (quarter_x >> 2) + fc.e_left[e]
             gy = baseline - fc.e_top[e]
-            _dui_glyph_blit(fc, e, pix, pw, cx0, cy0, cx1, cy1, gx, gy, color, boost_coverage)
+            thin = hint and fc.light_face and size_64 <= _DUI_DARKEN_MAX_PX * 64 and not boost_coverage
+            _dui_glyph_blit(fc, e, pix, pw, cx0, cy0, cx1, cy1, gx, gy, color, boost_coverage, thin)
         pen += fc.e_adv[e]
         prev = g
     return (pen + 32) >> 6

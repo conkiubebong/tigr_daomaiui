@@ -397,6 +397,7 @@ display is available.
 - `daomaiui/text/glyph_cache_metrics.tg`
 - `daomaiui/text/glyph_cache_raster.tg`
 - `daomaiui/text/glyph_cache_text.tg`
+- `daomaiui/text/glyph_hint.tg`
 - `daomaiui/text/labels.tg`
 - `daomaiui/text/layout.tg`
 - `daomaiui/text/true_type.tg`
@@ -3337,12 +3338,17 @@ Docs: [web](docs/web.md), [remote](docs/remote.md), [mcp](docs/mcp.md). `view_mo
 - `daomaiui/text/glyph_cache_metrics.tg` → `daomaiui.text.glyph_cache_face`
 - `daomaiui/text/glyph_cache_metrics.tg` → `daomaiui.text.true_type`
 - `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.glyph_hint`
 - `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.glyph_cache_metrics`
 - `daomaiui/text/glyph_cache_raster.tg` → `daomaiui.text.true_type`
 - `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.font_size`
 - `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.glyph_cache_entries`
 - `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.glyph_hint`
 - `daomaiui/text/glyph_cache_text.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_hint.tg` → `daomaiui.text.glyph_cache_face`
+- `daomaiui/text/glyph_hint.tg` → `daomaiui.text.true_type`
+- `daomaiui/text/glyph_hint.tg` → `daomaiui.text.true_type_load`
 - `daomaiui/text/labels.tg` → `daomaiui.text.font_registry`
 - `daomaiui/text/layout.tg` → `daomaiui.text.labels`
 - `daomaiui/text/true_type.tg` → `daomaiui.text.true_type_constants`

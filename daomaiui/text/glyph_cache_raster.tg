@@ -3,6 +3,7 @@
 from daomaiui.text.true_type import TtfOutline, dui_ttf_advance, dui_ttf_outline
 from daomaiui.text.glyph_cache_face import _DUI_GLYPH_FLAT, DUI_GLYPH_CACHE_SLOTS, DuiFace
 from daomaiui.text.glyph_cache_metrics import _dui_glyph_ceil_div
+from daomaiui.text.glyph_hint import _dui_hint_outline
 
 
 # -------------------------------------------------------------- rasterizer ---
@@ -203,7 +204,7 @@ def _dui_glyph_add_entry(fc: DuiFace, key: int, w: int, h: int, left: int, top: 
     return e
 
 
-def _dui_glyph_rasterize(fc: DuiFace, gid: int, size_64: int, phase: int, key: int) -> int:
+def _dui_glyph_rasterize(fc: DuiFace, gid: int, size_64: int, phase: int, key: int, hint: bool = False) -> int:
     """Rasterize glyph `gid` at `size_64` 26.6 pixels per em into the pool and add a
     cache entry. A glyph with no outline, or one whose data is malformed,
     becomes an empty (0 x 0) entry that still has its advance."""
@@ -242,6 +243,20 @@ def _dui_glyph_rasterize(fc: DuiFace, gid: int, size_64: int, phase: int, key: i
     bx1 = _dui_glyph_ceil_div(x_max * size_64 + shift, units)
     by0 = (y_min * size_64) // units
     by1 = _dui_glyph_ceil_div(y_max * size_64, units)
+    hx: list[int] = []
+    hy: list[int] = []
+    if hint:
+        # Fitting moves points, so the box comes from the fitted outline.
+        i = 0
+        while i < npts:
+            hx.append((out.xs[i] * size_64 * 4 + half) // upem + phase * 64)
+            hy.append((out.ys[i] * size_64 * 4 + half) // upem)
+            i += 1
+        _dui_hint_outline(fc, hx, hy, out.on, out.ends, size_64)
+        bx0 = min(hx) >> 8
+        bx1 = _dui_glyph_ceil_div(max(hx), 256)
+        by0 = min(hy) >> 8
+        by1 = _dui_glyph_ceil_div(max(hy), 256)
     w = bx1 - bx0
     h = by1 - by0
     # A real glyph is a few em at most; anything larger is damaged data and
@@ -256,8 +271,12 @@ def _dui_glyph_rasterize(fc: DuiFace, gid: int, size_64: int, phase: int, key: i
     oy = by1 * 256
     i = 0
     while i < npts:
-        sx.append((out.xs[i] * size_64 * 4 + half) // upem + phase * 64 - ox)
-        sy.append(oy - (out.ys[i] * size_64 * 4 + half) // upem)
+        if hint:
+            sx.append(hx[i] - ox)
+            sy.append(oy - hy[i])
+        else:
+            sx.append((out.xs[i] * size_64 * 4 + half) // upem + phase * 64 - ox)
+            sy.append(oy - (out.ys[i] * size_64 * 4 + half) // upem)
         i += 1
     cells = w * h
     while len(fc.cover) < cells:
