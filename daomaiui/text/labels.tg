@@ -3,6 +3,7 @@
 # font registry, dui_fonts). See DESIGN.md 3.3, 6.2.
 
 from daomaiui.text.font_size import _dui_font_id
+from daomaiui.text.font_registry_family import _dui_fonts_family_of
 from daomaiui.text.font_registry import dui_fonts_has, dui_fonts_handle, dui_fonts_text_advance, dui_fonts_text_height, dui_fonts_line_height, dui_fonts_text_index_at, dui_fonts_text_fit
 
 # ------------------------------------------------------------- identity ---
@@ -115,9 +116,10 @@ def dui_font_select(font_id: int, font_pt: int, scale_permille: int) -> int:
     """Font handle for widget text: font `font_id` at `font_pt` points and
     the given DPI scale. Id 0, or an id that is not registered, gives the
     built-in bitmap font (whose size is the nearest multiple of 8 px to
-    `font_pt` PIXELS at 100 %). A TrueType face takes `font_pt` as
+    `font_pt` PIXELS at 100 %). A TrueType face, or a family (fallback
+    chain) given as `family handle // 65536`, takes `font_pt` as
     typographic points: size_px = font_pt * scale * 96 / (72 * 1000)."""
-    if font_id >= 1 and dui_fonts_has(font_id):
+    if font_id >= 1 and (dui_fonts_has(font_id) or _dui_fonts_family_of(font_id * 65536) != 0):
         return dui_fonts_handle(font_id, font_pt, scale_permille)
     return dui_builtin_font(font_pt, scale_permille)
 

@@ -1,0 +1,25 @@
+# A family (fallback chain) as the UI style face: the frame font and every
+# size must stay a TrueType family handle, not fall back to the bitmap font.
+#
+#   daomai run --path . tests/test_family_style.tg
+
+from daomaiui.text.font_registry import dui_fonts_load_bytes, dui_font_family, dui_font_family_add, dui_font_family_handle, dui_fonts_center_offset_fx
+from daomaiui.text.labels import dui_font_select, dui_font_handle, dui_text_width, dui_font_id
+from tests.demo.test_font import dui_ttf_test_font_bytes
+
+
+def main():
+    face = dui_fonts_load_bytes(dui_ttf_test_font_bytes())
+    assert face > 0, "test font did not load"
+    fam = dui_font_family("style-test")
+    dui_font_family_add(fam, face)
+    chain = dui_font_family_handle(fam, 14) // 65536
+    handle = dui_font_select(chain, 12, 1000)
+    assert dui_font_id(handle) == chain, "family fell back to the built-in font"
+    assert dui_text_width("ABC", handle) == dui_text_width("ABC", dui_font_select(face, 12, 1000))
+    assert dui_fonts_center_offset_fx(dui_font_handle(chain, 20)) == dui_fonts_center_offset_fx(dui_font_handle(face, 20))
+    assert dui_font_id(dui_font_select(chain + 500, 12, 1000)) == 0, "unknown family must give the built-in font"
+    print("family style: OK")
+
+
+main()
