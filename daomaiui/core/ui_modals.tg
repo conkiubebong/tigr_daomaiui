@@ -91,6 +91,9 @@ class UiModals(UiMenus):
         if idx < 0:
             return False
         self.modals_seen.append(mid)
+        # Its height is unknown until it has been laid out once: that frame is not shown.
+        if self.mem_get(mid, DUI_MEM_CONTENT_H, -1) < 0:
+            opacity = 0
         pad = self.px(self.style.margin_pt)
         bw = self.px(self.style.border_pt)
         if bw < 1:
