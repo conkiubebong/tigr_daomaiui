@@ -1,7 +1,9 @@
-# Light grid fitting for small text: the baseline, x-height, cap height and the
-# horizontal strokes of a glyph are moved onto whole pixel rows. Only y moves:
-# advances, kerning and the quarter-pixel phase stay the font's own, so measured
-# and drawn widths are the same and letter spacing stays even.
+# Light grid fitting: the baseline, x-height, cap height and the horizontal
+# strokes of a glyph are moved onto whole pixel rows, and vertical stems onto
+# pixel columns (keeping their width to half a pixel). Only the outline moves:
+# advances, kerning and the pen position stay the font's own, so measured and
+# drawn widths are the same. A face without x and H (an icon font) has its
+# private-use glyphs fitted the same way in both directions.
 #
 # Coordinates are 1/256 px, y up. Edges are the flat parts of the outline
 # (TrueType winding: an outer contour runs clockwise). Two facing edges close
@@ -13,8 +15,10 @@ from daomaiui.text.glyph_cache_face import DuiFace
 from daomaiui.text.true_type_load import _dui_ttf_u16
 
 
-DUI_HINT_MAX_PX = 18                 # larger text is drawn unfitted
-_DUI_HINT_LAST_CP = 0x1FFF           # Latin, Greek, Cyrillic; not symbols, icons, CJK
+DUI_HINT_MAX_PX = 32                 # 16 px text at 200% scale; larger is drawn unfitted
+_DUI_HINT_LAST_CP = 0x1FFF           # Latin, Greek, Cyrillic; not symbols or CJK
+_DUI_HINT_ICON_FIRST = 0xE000         # icons of a face without x and H
+_DUI_HINT_ICON_LAST = 0xF8FF
 
 
 class _DuiHintMap:
@@ -29,11 +33,13 @@ class _DuiHintMap:
 
 def dui_hint_wanted(fc: DuiFace, cp: int, size_64: int) -> bool:
     """Whether the glyph of code point `cp` is grid-fitted at this size."""
-    if size_64 > DUI_HINT_MAX_PX * 64 or cp > _DUI_HINT_LAST_CP:
+    if size_64 > DUI_HINT_MAX_PX * 64:
         return False
     if fc.blue_x < 0:
         _dui_hint_blues(fc)
-    return fc.blue_cap > 0
+    if cp >= _DUI_HINT_ICON_FIRST and cp <= _DUI_HINT_ICON_LAST:
+        return fc.blue_cap == 0              # an icon face, not the symbols of a text face
+    return cp <= _DUI_HINT_LAST_CP and fc.blue_cap > 0
 
 
 def _dui_hint_top(fc: DuiFace, ch: str) -> int:
@@ -144,7 +150,8 @@ def _dui_hint_edges(v: list[int], u: list[int], on: list[int], ends: list[int], 
 
 
 def _dui_hint_axis(m: _DuiHintMap, v: list[int], u: list[int], on: list[int], ends: list[int],
-                   high: int, em: int, blue_src: list[int], blue_dst: list[int]):
+                   high: int, em: int, blue_src: list[int], blue_dst: list[int],
+                   columns: bool = False):
     """Fit the stems across v into `m`; `em` is the em size in 1/256 px."""
     pos: list[int] = []
     side: list[int] = []
@@ -201,8 +208,8 @@ def _dui_hint_axis(m: _DuiHintMap, v: list[int], u: list[int], on: list[int], en
             # Regular stems become whole pixels, bold ones whole or half pixels;
             # neither goes under one pixel.
             width = _dui_hint_round(b - a)
-            if (b - a) * 1000 > em * 95:
-                width = ((b - a + 64) >> 7) << 7
+            if columns or (b - a) * 1000 > em * 95:
+                width = ((b - a + 64) >> 7) << 7     # across columns: keep the weight
             width = max(256, width)
             na = _dui_hint_round((a + b - width) // 2)
             i = 0
@@ -228,6 +235,17 @@ def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], 
         _dui_hint_blues(fc)
     upem = fc.font.units_per_em
     em = size_64 * 4
+    none_src: list[int] = []
+    none_dst: list[int] = []
+    # Vertical stems: snapped across the pixel columns, measured on the unfitted y.
+    mx = _DuiHintMap()
+    _dui_hint_axis(mx, xs, ys, on, ends, -1, em, none_src, none_dst, True)
+    if fc.blue_cap == 0:                     # icons: both directions, no heights
+        rows = _DuiHintMap()
+        _dui_hint_axis(rows, ys, xs, on, ends, 1, em, none_src, none_dst, True)
+        _dui_hint_apply(mx, xs)
+        _dui_hint_apply(rows, ys)
+        return
     xh = (fc.blue_x * size_64 * 4 + upem // 2) // upem
     cap = (fc.blue_cap * size_64 * 4 + upem // 2) // upem
     nxh = max(256, _dui_hint_round(xh))
@@ -239,4 +257,5 @@ def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], 
     _dui_hint_add(my, xh, nxh)
     _dui_hint_add(my, cap, ncap)
     _dui_hint_axis(my, ys, xs, on, ends, 1, em, blue_src, blue_dst)
+    _dui_hint_apply(mx, xs)
     _dui_hint_apply(my, ys)

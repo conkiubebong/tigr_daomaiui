@@ -63,11 +63,13 @@ Set `UiStyle.text_coverage_boost` to increase the opacity of partially covered
 TrueType glyph pixels on dark surfaces. The ViewPhone dark theme enables it.
 The renderer uses the same font metrics and glyph cache for both settings.
 
-Text up to 18 px (Latin, Greek and Cyrillic code points, in faces that have `x`
-and `H`) is grid-fitted vertically: the baseline, x-height, cap height and
-horizontal strokes sit on whole pixel rows. Up to 12 px, faces lighter than
-semibold are also slightly darkened on light surfaces. Advances and the
-quarter-pixel pen position do not change, so measured widths are unaffected.
+Text up to 32 px (Latin, Greek and Cyrillic code points, in faces that have `x`
+and `H`) is grid-fitted: the baseline, x-height, cap height and horizontal
+strokes sit on whole pixel rows and vertical stems on pixel columns. Icon glyphs
+(U+E000-U+F8FF of a face without `x` and `H`) are fitted the same way. Up to
+12 px, faces lighter than semibold are also slightly darkened on light surfaces.
+Advances and the quarter-pixel pen position do not change, so measured widths
+are unaffected.
 
 ## Icons
 

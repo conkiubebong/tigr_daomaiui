@@ -1,5 +1,5 @@
-# Grid fitting of small text: a horizontal bar lands on whole pixel rows, x stays
-# put, and large text is left alone.
+# Grid fitting: a horizontal bar lands on whole pixel rows, a vertical stem on
+# whole pixel columns, icons are fitted both ways and large text is left alone.
 from daomaiui.text.glyph_cache_face import DuiFace
 from daomaiui.text.glyph_hint import _dui_hint_outline, dui_hint_wanted, DUI_HINT_MAX_PX
 
@@ -25,14 +25,32 @@ def main():
     assert ys[1] == 4 * 256 and ys[2] == 4 * 256, "x-height 4.24 px lands on row 4"
     assert ys[0] == 3 * 256 and ys[3] == 3 * 256, "a thin bar is one whole pixel"
     for i in range(4):
-        assert xs[i] == before[i], "only y is fitted"
+        assert xs[i] == before[i], "a bar wider than a stem keeps its x"
     assert dui_hint_wanted(fc, ord("a"), size_64)
     assert dui_hint_wanted(fc, 0x1EC7, size_64), "Vietnamese letters are fitted"
     assert not dui_hint_wanted(fc, 0x4E00, size_64), "ideographs are not"
     assert not dui_hint_wanted(fc, 0xE158, size_64), "icons are not"
     assert not dui_hint_wanted(fc, ord("a"), DUI_HINT_MAX_PX * 64 + 1), "large text is not"
+    # A vertical stem 84 units wide at x = 100: one pixel column, edge to edge.
+    vx: list[int] = []
+    vy: list[int] = []
+    for u in [100, 100, 184, 184]:
+        vx.append(u * size_64 * 4 // 1000)
+    for u in [0, 530, 530, 0]:
+        vy.append(u * size_64 * 4 // 1000)
+    _dui_hint_outline(fc, vx, vy, on, ends, size_64)
+    assert vx[0] % 256 == 0 and vx[2] - vx[0] == 256, "a thin stem is one whole column"
     fc.blue_cap = 0
     assert not dui_hint_wanted(fc, ord("a"), size_64), "a face without x and H is not"
+    assert dui_hint_wanted(fc, 0xE158, size_64), "an icon face is"
+    ix: list[int] = []
+    iy: list[int] = []
+    for u in [100, 100, 184, 184]:
+        ix.append(u * size_64 * 4 // 1000)
+    for u in [130, 430, 430, 130]:
+        iy.append(u * size_64 * 4 // 1000)
+    _dui_hint_outline(fc, ix, iy, on, ends, size_64)
+    assert ix[0] % 256 == 0, "icon stems snap across"
     print("small text grid fitting passed")
 
 
