@@ -400,6 +400,7 @@ display is available.
 - `daomaiui/text/glyph_hint.tg`
 - `daomaiui/text/labels.tg`
 - `daomaiui/text/layout.tg`
+- `daomaiui/text/thai_shape.tg`
 - `daomaiui/text/true_type.tg`
 - `daomaiui/text/true_type_constants.tg`
 - `daomaiui/text/true_type_font.tg`

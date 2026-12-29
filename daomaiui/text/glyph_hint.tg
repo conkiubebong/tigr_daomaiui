@@ -37,6 +37,8 @@ def dui_hint_wanted(fc: DuiFace, cp: int, size_64: int) -> bool:
         return False
     if fc.blue_x < 0:
         _dui_hint_blues(fc)
+    if cp >= 0xF700 and cp <= 0xF71A:
+        return False                         # Thai mark variants (thai_shape)
     if cp >= _DUI_HINT_ICON_FIRST and cp <= _DUI_HINT_ICON_LAST:
         return fc.blue_cap == 0              # an icon face, not the symbols of a text face
     return cp <= _DUI_HINT_LAST_CP and fc.blue_cap > 0

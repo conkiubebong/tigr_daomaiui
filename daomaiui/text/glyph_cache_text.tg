@@ -5,6 +5,7 @@ from daomaiui.text.true_type import TTF_OK, dui_ttf_glyph_index, dui_ttf_advance
 from daomaiui.text.glyph_cache_entries import _dui_glyph_get_64
 from daomaiui.text.glyph_cache_face import DuiFace
 from daomaiui.text.glyph_hint import dui_hint_wanted
+from daomaiui.text.thai_shape import dui_thai_shape
 
 
 # ------------------------------------------------------------------- text ---
@@ -50,7 +51,7 @@ def _dui_glyph_shape_text_64(fc: DuiFace, s: str, size_64: int) -> int:
     half = upem // 2
     pen = 0
     prev = -1
-    for ch in s:
+    for ch in dui_thai_shape(fc, s):
         g = dui_ttf_glyph_index(fc.font, ord(ch))
         if prev >= 0:
             pen += _dui_glyph_kern_fx(fc, prev, g, size_64)
@@ -152,7 +153,7 @@ def _dui_glyph_draw_text_64(fc: DuiFace, pix: list[int], pw: int, ph: int, cx0: 
         cy1 = cy0                        # inconsistent target: draw nothing
     pen = 0
     prev = -1
-    for ch in s:
+    for ch in dui_thai_shape(fc, s):
         g = dui_ttf_glyph_index(fc.font, ord(ch))
         if prev >= 0:
             pen += _dui_glyph_kern_fx(fc, prev, g, size_64)

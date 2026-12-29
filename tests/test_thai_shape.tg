@@ -1,0 +1,37 @@
+# Thai marks are placed by substitution: a tone sits high above a vowel and low on
+# a bare consonant, moves left of a tall ascender, sara am splits around it, and
+# a face without the variants is left alone.
+from daomaiui.text.glyph_cache_face import dui_face_load
+from daomaiui.text.thai_shape import dui_thai_shape, _dui_thai_place
+from tests.demo.test_font import dui_ttf_test_font_bytes
+
+
+def t(cps: list[int]) -> str:
+    out = ""
+    for c in cps:
+        out += chr(c)
+    return out
+
+
+def check(source: list[int], want: list[int], what: str):
+    got = _dui_thai_place(t(source))
+    assert got == t(want), what
+
+
+def main():
+    check([0x0E19, 0x0E49], [0x0E19, 0xF70B], "a tone on a bare consonant is low")
+    check([0x0E14, 0x0E35, 0x0E48], [0x0E14, 0x0E35, 0x0E48], "a tone above a vowel stays high")
+    check([0x0E1B, 0x0E48], [0x0E1B, 0xF705], "low and left of a tall ascender")
+    check([0x0E1D, 0x0E31, 0x0E49], [0x0E1D, 0xF710, 0xF714], "vowel and tone left of a tall ascender")
+    check([0x0E19, 0x0E49, 0x0E33], [0x0E19, 0x0E4D, 0x0E49, 0x0E32], "sara am goes under the tone")
+    check([0x0E1B, 0x0E33], [0x0E1B, 0xF711, 0x0E32], "sara am on a tall consonant")
+    check([0x0E0D, 0x0E39], [0xF70F, 0x0E39], "yo ying drops its lower part")
+    check([0x0E0E, 0x0E38], [0x0E0E, 0xF718], "a vowel moves under a low tail")
+    check([0x41, 0x0E48], [0x41, 0xF70A], "a stray mark stays one character")
+    plain = dui_face_load(dui_ttf_test_font_bytes())
+    word = t([0x0E19, 0x0E49, 0x0E33])
+    assert dui_thai_shape(plain, word) == word, "a face without variants is left alone"
+    print("thai shaping passed")
+
+
+main()

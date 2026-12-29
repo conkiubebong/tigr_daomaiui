@@ -71,6 +71,14 @@ strokes sit on whole pixel rows and vertical stems on pixel columns. Icon glyphs
 Advances and the quarter-pixel pen position do not change, so measured widths
 are unaffected.
 
+## Thai
+
+There is no GPOS or GSUB shaping. A face that carries the Windows Thai variants
+at U+F700-U+F71A has its marks substituted when text is measured and drawn: tone
+marks sit low on a consonant and high above a vowel, marks move left of tall
+ascenders and sara am splits around a tone. Add such a face (for example Tigr
+Thai) to the font family; other faces draw the marks as they are.
+
 ## Icons
 
 After `dui_icon_font_load`, draw an icon by its Lucide name with

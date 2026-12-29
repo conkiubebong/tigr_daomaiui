@@ -1,0 +1,90 @@
+# Thai mark placement for faces without GPOS. A face that carries the positioned
+# variants of the Windows Thai fonts at U+F700-F71A (the same fallback HarfBuzz
+# uses) gets them substituted here; measuring and drawing both use the result, and
+# every substituted mark keeps advance 0, so widths do not change.
+
+from daomaiui.text.true_type import dui_ttf_glyph_index
+from daomaiui.text.glyph_cache_face import DuiFace
+
+
+def _dui_thai_tall(c: int) -> bool:
+    """Consonants whose ascender reaches into the marks: po pla, fo fa, fo fan, lo chula."""
+    return c == 0x0E1B or c == 0x0E1D or c == 0x0E1F or c == 0x0E2C
+
+
+def dui_thai_shape(fc: DuiFace, s: str) -> str:
+    """`s` with its Thai marks in the forms that fit their consonant; `s` itself
+    when it has no Thai marks or the face has no variants."""
+    marks = False
+    for ch in s:
+        o = ord(ch)
+        if o >= 0x0E31 and o <= 0x0E4E:
+            marks = True
+            break
+    if not marks or dui_ttf_glyph_index(fc.font, 0xF70A) <= 0:
+        return s
+    return _dui_thai_place(s)
+
+
+def _dui_thai_place(s: str) -> str:
+    """The placement itself, for a face known to have the variants."""
+    cps: list[int] = []
+    for ch in s:
+        cps.append(ord(ch))
+    out = ""
+    base = 0             # the consonant the marks belong to
+    above = False        # it already has a mark above
+    am = False           # the ring of sara am has been written
+    n = len(cps)
+    i = 0
+    while i < n:
+        c = cps[i]
+        after = cps[i + 1] if i + 1 < n else 0
+        tall = _dui_thai_tall(base)
+        if c >= 0x0E01 and c <= 0x0E2E:
+            base = c
+            above = False
+            am = False
+            # yo ying and tho than drop their lower part for a vowel below
+            if after >= 0x0E38 and after <= 0x0E3A and c == 0x0E0D:
+                out += chr(0xF70F)
+            elif after >= 0x0E38 and after <= 0x0E3A and c == 0x0E10:
+                out += chr(0xF700)
+            else:
+                out += chr(c)
+        elif c >= 0x0E34 and c <= 0x0E37:
+            out += chr(0xF701 + c - 0x0E34) if tall else chr(c)
+            above = True
+        elif c == 0x0E31 or c == 0x0E4D or c == 0x0E47:
+            v = c
+            if tall:
+                v = 0xF710 if c == 0x0E31 else (0xF711 if c == 0x0E4D else 0xF712)
+            out += chr(v)
+            above = True
+        elif c >= 0x0E38 and c <= 0x0E3A:
+            # lo and to chada, to patak, ru and lu have a tail where the vowel goes
+            low = base == 0x0E0E or base == 0x0E0F or base == 0x0E24 or base == 0x0E26
+            out += chr(0xF718 + c - 0x0E38) if low else chr(c)
+        elif c >= 0x0E48 and c <= 0x0E4C:
+            if after == 0x0E33 and not am:
+                # the ring of sara am goes under the tone
+                out += chr(0xF711) if tall else chr(0x0E4D)
+                above = True
+                am = True
+            k = c - 0x0E48
+            if above:
+                out += chr(0xF713 + k) if tall else chr(c)
+            else:
+                out += chr(0xF705 + k) if tall else chr(0xF70A + k)
+        elif c == 0x0E33:
+            if not am:
+                out += chr(0xF711) if tall else chr(0x0E4D)
+            out += chr(0x0E32)
+            base = 0
+            am = False
+        else:
+            out += chr(c)
+            base = 0
+            above = False
+        i += 1
+    return out
