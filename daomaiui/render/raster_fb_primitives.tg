@@ -9,12 +9,12 @@ from daomaiui.render.raster_fb_state import UiFramebufferState
 class UiFbPrimitives(UiFramebufferState):
     def resize(self, w: int, h: int):
         """Allocate w x h pixels, all 0 (transparent black), and load the font."""
-        p: list[int] = []
+        # resize() sizes the list exactly; appending would keep up to twice the
+        # pixels (a maximized 1680 x 1000 window: 16 MiB held for 13.4).
         n = w * h
-        i = 0
-        while i < n:
-            p.append(0)
-            i += 1
+        p: list[int] = []
+        if n > 0:
+            p.resize(n)
         self.pix = p
         self.blend_pixels.clear()
         self.w = w

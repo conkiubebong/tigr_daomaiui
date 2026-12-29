@@ -4,6 +4,7 @@
 #
 #   daomai run --path . tests/test_ttc.tg
 
+import fs
 from daomaiui.text.true_type_load import dui_ttf_load, dui_ttf_load_file
 from daomaiui.text.true_type_lookup import dui_ttf_glyph_index, dui_ttf_advance
 from daomaiui.text.true_type_constants import TTF_OK, TTF_ERR_COLLECTION, TTF_ERR_TRUNCATED
@@ -48,9 +49,7 @@ def collection_of(font: list[int], faces: int) -> list[int]:
 def main():
     plain = dui_ttf_load_file("daomaiui/resources/lucide.ttf")
     assert plain.err == TTF_OK, "plain font loads"
-    raw: list[int] = []
-    for b in plain.data:
-        raw.append(b)
+    raw: list[int] = fs.read_bytes("daomaiui/resources/lucide.ttf")
     col = dui_ttf_load(collection_of(raw, 1))
     assert col.err == TTF_OK, "a one-face collection loads (err " + str(col.err) + ")"
     cp: int = 0xE0AA

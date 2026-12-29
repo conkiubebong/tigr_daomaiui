@@ -1,8 +1,9 @@
 # TtfFont and TtfOutline: the parsed font and one glyph outline.
 
 class TtfFont:
-    data: list[int]
-    n: int                   # len(data)
+    words: list[int]         # the file, 8 bytes per int, first byte lowest (a list element
+                             # is 8 bytes whatever it holds, so one byte each costs 8x)
+    n: int                   # file size in bytes
     err: int                 # TTF_OK or a TTF_ERR_* code
     off_head: int
     len_head: int
@@ -43,7 +44,7 @@ class TtfFont:
     kern_count: int
 
     def __init__(self):
-        self.data = []
+        self.words = []
         self.n = 0
         self.err = 0
         self.off_head = 0

@@ -1,0 +1,42 @@
+# The font file is stored packed (8 bytes per int): every byte must read back
+# unchanged, whatever its place in the word, and the store must stay compact.
+from daomaiui.render.raster import UiFramebuffer
+from daomaiui.text.true_type import dui_ttf_load, _dui_ttf_u8, _dui_ttf_u16, _dui_ttf_u32
+
+
+def check(n: int) -> None:
+    data: list[int] = []
+    for i in range(n):
+        data.append((i * 91 + 135) & 255)
+    font = dui_ttf_load(data)
+    assert font.n == n
+    assert len(font.words) == (n + 7) // 8
+    for i in range(n):
+        assert _dui_ttf_u8(font, i) == data[i]
+    for i in range(n - 3):
+        assert _dui_ttf_u16(font, i) == data[i] * 256 + data[i + 1]
+        assert _dui_ttf_u32(font, i) == data[i] * 16777216 + data[i + 1] * 65536 + data[i + 2] * 256 + data[i + 3]
+    assert _dui_ttf_u8(font, -1) == 0
+    assert _dui_ttf_u8(font, n) == 0
+
+
+def check_framebuffer() -> None:
+    fb = UiFramebuffer()
+    fb.resize(123, 45)
+    assert len(fb.pix) == 123 * 45
+    for p in fb.pix:
+        assert p == 0
+
+
+def main() -> None:
+    check_framebuffer()
+    for n in range(0, 40):
+        check(n)
+    check(4099)
+    high: list[int] = [255] * 24
+    font = dui_ttf_load(high)
+    assert _dui_ttf_u32(font, 5) == 4294967295
+    print("font packed: ok")
+
+
+main()

@@ -7,22 +7,27 @@ from daomaiui.text.true_type_font import TtfFont
 
 # ------------------------------------------------------- checked readers ---
 
+def _dui_ttf_byte(f: TtfFont, o: int) -> int:
+    """Byte `o` of the packed file; the caller has checked the range."""
+    return (f.words[o >> 3] >> ((o & 7) * 8)) & 255
+
+
 def _dui_ttf_u8(f: TtfFont, o: int) -> int:
     if o < 0 or o >= f.n:
         return 0
-    return f.data[o]
+    return _dui_ttf_byte(f, o)
 
 
 def _dui_ttf_u16(f: TtfFont, o: int) -> int:
     if o < 0 or o + 2 > f.n:
         return 0
-    return f.data[o] * 256 + f.data[o + 1]
+    return _dui_ttf_byte(f, o) * 256 + _dui_ttf_byte(f, o + 1)
 
 
 def _dui_ttf_i16(f: TtfFont, o: int) -> int:
     if o < 0 or o + 2 > f.n:
         return 0
-    v = f.data[o] * 256 + f.data[o + 1]
+    v = _dui_ttf_byte(f, o) * 256 + _dui_ttf_byte(f, o + 1)
     if v >= 32768:
         v -= 65536
     return v
@@ -31,7 +36,7 @@ def _dui_ttf_i16(f: TtfFont, o: int) -> int:
 def _dui_ttf_u32(f: TtfFont, o: int) -> int:
     if o < 0 or o + 4 > f.n:
         return 0
-    return f.data[o] * 16777216 + f.data[o + 1] * 65536 + f.data[o + 2] * 256 + f.data[o + 3]
+    return _dui_ttf_byte(f, o) * 16777216 + _dui_ttf_byte(f, o + 1) * 65536 + _dui_ttf_byte(f, o + 2) * 256 + _dui_ttf_byte(f, o + 3)
 
 
 # ---------------------------------------------------------------- loading ---
@@ -103,8 +108,23 @@ def _dui_ttf_parse_kern(f: TtfFont):
         t += 1
 
 
+def _dui_ttf_pack(f: TtfFont, data: list[int]):
+    """Store the file in `f.words`, sized exactly (no growth slack)."""
+    n = len(data)
+    f.words = [0] * ((n + 7) // 8)
+    i = 0
+    while i < n:
+        b = data[i] & 255
+        shift = (i & 7) * 8
+        # The eighth byte reaches the sign bit: give it its signed value.
+        if shift == 56 and b >= 128:
+            b -= 256
+        f.words[i >> 3] = f.words[i >> 3] | (b << shift)
+        i += 1
+    f.n = n
+
+
 def _dui_ttf_parse(f: TtfFont):
-    f.n = len(f.data)
     if f.n < 12:
         f.err = TTF_ERR_TRUNCATED
         return
@@ -219,22 +239,22 @@ def _dui_ttf_parse(f: TtfFont):
 
 def dui_ttf_load(data: list[int]) -> TtfFont:
     """Parse a font from bytes (one int 0..255 per byte). The bytes are
-    copied; the caller keeps `data`. Check `.err` on the result."""
+    copied (packed); the caller keeps `data`. Check `.err` on the result."""
     f = TtfFont()
-    for b in data:
-        f.data.append(b & 255)
+    _dui_ttf_pack(f, data)
     _dui_ttf_parse(f)
     return f
 
 
 def dui_ttf_load_file(path: str) -> TtfFont:
     """Read and parse a .ttf file. A missing file gives err TTF_ERR_NO_FILE
-    (no trap). The bytes are not copied."""
+    (no trap)."""
     f = TtfFont()
     if not dui_ttf_fs.exists(path):
         f.err = TTF_ERR_NO_FILE
         return f
-    f.data = dui_ttf_fs.read_bytes(path)
+    data: list[int] = dui_ttf_fs.read_bytes(path)
+    _dui_ttf_pack(f, data)
     _dui_ttf_parse(f)
     return f
 
