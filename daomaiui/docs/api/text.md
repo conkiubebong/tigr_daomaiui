@@ -127,7 +127,7 @@ Each heading is a dotted import path. Import a top-level function with `from <pa
 
 ## `daomaiui.text.font_registry` (multi-font families)
 
-- `dui_fonts_load_file(path: str) -> int` / `dui_fonts_load_bytes(data: list[int]) -> int` — register a TrueType face; returns its face id (1..16) or 0.
+- `dui_fonts_load_file(path: str) -> int` / `dui_fonts_load_bytes(data: list[int]) -> int` — register a TrueType face; returns its face id (1..`DUI_FONTS_MAX`, currently 192) or 0 when loading fails or the registry is full. Loading the same file path again reuses its id.
 - `dui_font_family(name: str) -> int` — family id for `name` (created empty if new). Predefined: `DUI_FAMILY_PROPORTIONAL`, `DUI_FAMILY_MONOSPACE`, `DUI_FAMILY_ICON`.
 - `dui_font_family_add(family_id: int, font_id: int) -> bool` — append a face to a family's fallback chain (priority order).
 - `dui_font_family_add_file(family_id: int, path: str) -> int` — load and append in one call (missing file → 0, skipped).

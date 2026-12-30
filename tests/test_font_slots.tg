@@ -1,32 +1,52 @@
-"""The registry holds DUI_FONTS_MAX faces and every slot measures and draws."""
+"""Dynamic font registry: old handles survive growth through the 192-face cap."""
 
-from daomaiui.text.font_registry import dui_fonts_load_bytes, dui_fonts_load_file, dui_fonts_count, dui_fonts_handle, dui_fonts_text_advance, DUI_FONTS_MAX
-import tigrfs_windows as fs
+from daomaiui.text.font_registry import dui_fonts_load_bytes, dui_fonts_load_file, dui_fonts_count, dui_fonts_handle, dui_fonts_text_advance, dui_fonts_draw_text, DUI_FONTS_MAX
+from tests.demo.test_font import dui_ttf_test_font_bytes
 
 
-def main() -> None:
-    data: list[int] = fs.read_file("C:\\Windows\\Fonts\\segoeui.ttf")
-    want: int = -1
-    fails: int = 0
-    i: int = 0
+def _ink(pix: list[int], bg: int) -> int:
+    n = 0
+    for p in pix:
+        if p != bg:
+            n += 1
+    return n
+
+
+def _check_handle(fid: int, width: int):
+    handle = dui_fonts_handle(fid, 24, 1000)
+    assert dui_fonts_text_advance("ABC", handle) == width, "advance changed at face " + str(fid)
+    pix: list[int] = []
+    pix.resize(64 * 48)
+    pix.fill(0xFF000000)
+    dui_fonts_draw_text(pix, 64, 48, 0, 0, 64, 48, 2, 2, "ABC", handle, 0xFFFFFFFF)
+    assert _ink(pix, 0xFF000000) > 0, "no ink at face " + str(fid)
+
+
+def main():
+    data = dui_ttf_test_font_bytes()
+    first = dui_fonts_load_bytes(data)
+    assert first == 1, "first face id"
+    width = dui_fonts_text_advance("ABC", dui_fonts_handle(first, 24, 1000))
+    assert width > 0, "first face advance"
+
+    path = "daomaiui/resources/lucide.ttf"
+    file_id = dui_fonts_load_file(path)
+    assert file_id == 2, "file face id"
+    assert dui_fonts_load_file(path) == file_id, "path dedupe"
+
+    i = 2
     while i < DUI_FONTS_MAX:
-        fid: int = dui_fonts_load_bytes(data)
-        if fid != i + 1:
-            fails += 1
-            print("FAIL slot " + str(i + 1) + " got id " + str(fid))
-        else:
-            w: int = dui_fonts_text_advance("Nạp ROM", dui_fonts_handle(fid, 14, 1000))
-            if want < 0:
-                want = w
-            if w <= 0 or w != want:
-                fails += 1
-                print("FAIL face " + str(fid) + " measures " + str(w))
+        assert dui_fonts_load_bytes(data) == i + 1, "append face " + str(i + 1)
         i += 1
-    if dui_fonts_load_bytes(data) != 0 or dui_fonts_count() != DUI_FONTS_MAX:
-        fails += 1
-        print("FAIL a full registry must refuse")
-    if fails == 0:
-        print("font slots: ok (" + str(DUI_FONTS_MAX) + " faces)")
+    assert dui_fonts_count() == DUI_FONTS_MAX, "face count"
+    assert dui_fonts_load_bytes(data) == 0, "full registry refusal"
+    assert dui_fonts_load_file(path) == file_id, "path dedupe at cap"
+    _check_handle(first, width)
+    _check_handle(48, width)
+    _check_handle(49, width)
+    _check_handle(96, width)
+    _check_handle(DUI_FONTS_MAX, width)
+    print("font slots: ok (" + str(DUI_FONTS_MAX) + " faces, old handles and draw)")
 
 
 main()
