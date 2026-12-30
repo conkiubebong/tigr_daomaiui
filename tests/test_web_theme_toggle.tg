@@ -1,0 +1,34 @@
+from daomaiui.web.server import WebDocument
+from daomaiui.web.theme_toggle import web_theme_toggle_html, web_theme_toggle_css, web_theme_page_css, web_theme_toggle_motion_js
+
+
+light = web_theme_toggle_html("Look <&>")
+dark = web_theme_toggle_html("Night", True)
+css = web_theme_toggle_css()
+page_css = web_theme_page_css()
+js = web_theme_toggle_motion_js()
+
+assert light.find("type=\"checkbox\"") >= 0 and light.find("aria-label=\"Dark mode\"") >= 0, "semantic switch"
+assert light.find("Look &lt;&amp;&gt;") >= 0 and light.find("Look <&>") < 0, "escaped title"
+assert light.find(" checked") < 0 and dark.find(" checked") >= 0, "initial state"
+assert light.find("<script") < 0 and light.find("src=") < 0, "zero-JS markup"
+assert css.find(":checked~.dmui-theme-toggle__scene:after{opacity:1}") >= 0, "CSS-only theme change"
+assert css.find("translateX(36px)") >= 0, "sliding switch"
+assert css.find(".dmui-theme-toggle--motion") >= 0 and css.find("prefers-reduced-motion:reduce") >= 0, "motion gate"
+assert page_css.find(".dmui-theme-page:has(.dmui-theme-toggle__input:checked)") >= 0, "CSS-only page state"
+assert page_css.find("--dmui-page-bg:#f3f7f6") >= 0 and page_css.find("--dmui-page-bg:#101c2f") >= 0, "page palettes"
+assert page_css.find("body:has(> .dmui-theme-page){margin:0}") >= 0 and page_css.find("color-scheme:dark") >= 0, "full viewport and native controls"
+assert page_css.find("background-color:var(--dmui-page-bg);color:var(--dmui-page-fg)") >= 0, "whole page colors"
+assert page_css.find(".dmui-theme-page .dmui-theme-page__surface") >= 0, "scoped surface colors"
+assert page_css.find(".dmui-theme-page--motion") >= 0 and page_css.find("prefers-reduced-motion:reduce") >= 0, "page motion gate"
+assert js.find("prefers-reduced-motion: reduce") >= 0 and js.find("dmui-theme-toggle--motion") >= 0 and js.find("dmui-theme-page--motion") >= 0, "optional enhancement"
+assert js.find("checked=") < 0 and js.find("localStorage") < 0, "JS does not own state"
+
+page = WebDocument("Theme toggle")
+page.body.append("<div class=\"dmui-theme-page\">" + light + "<main class=\"dmui-theme-page__surface\">Content</main></div>")
+page.css_rules.append(css)
+page.css_rules.append(page_css)
+html = page.render_html()
+assert html.find("<script") < 0 and html.find("dmui-theme-page__surface") >= 0 and html.find("dmui-theme-toggle__input") >= 0, "server-rendered page"
+assert page.render_css().find("dmui-theme-toggle__scene:after") >= 0 and page.render_css().find(".dmui-theme-page:has(") >= 0, "component and page stylesheets"
+print("PASS: web theme toggle")

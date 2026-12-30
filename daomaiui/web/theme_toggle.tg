@@ -1,0 +1,97 @@
+# Standalone, server-rendered appearance switch for DaoMaiUI Web.
+# Include web_theme_toggle_css() once in the page stylesheet. The optional
+# motion script is only for enhanced pages; the checkbox works without it.
+
+from daomaiui.web.server_markup import web_escape_text
+
+
+def web_theme_toggle_html(title: str = "Appearance", dark: bool = False) -> str:
+    """Render one accessible, independent light/dark switch with no script or assets."""
+    checked = " checked" if dark else ""
+    return ("<label class=\"dmui-theme-toggle\">"
+        + "<input class=\"dmui-theme-toggle__input\" type=\"checkbox\" aria-label=\"Dark mode\"" + checked + ">"
+        + "<span class=\"dmui-theme-toggle__scene\" aria-hidden=\"true\">"
+        + "<span class=\"dmui-theme-toggle__sun\"></span>"
+        + "<span class=\"dmui-theme-toggle__moon\"></span>"
+        + "<span class=\"dmui-theme-toggle__switch\"><span class=\"dmui-theme-toggle__thumb\"></span></span>"
+        + "</span>"
+        + "<span class=\"dmui-theme-toggle__copy\"><span class=\"dmui-theme-toggle__title\">"
+        + web_escape_text(title) + "</span>"
+        + "<span class=\"dmui-theme-toggle__day\">Daylight</span>"
+        + "<span class=\"dmui-theme-toggle__night\">Nightfall</span></span></label>")
+
+
+def web_theme_toggle_css() -> str:
+    """Return scoped theme CSS; visual state changes work without JavaScript."""
+    return (
+        ".dmui-theme-toggle{position:relative;display:inline-block;min-width:224px;cursor:pointer;font:500 14px/1.3 system-ui,sans-serif;color:#153447}"
+        ".dmui-theme-toggle__input{position:absolute;width:1px;height:1px;opacity:0}"
+        ".dmui-theme-toggle__scene{position:relative;display:block;overflow:hidden;height:104px;border-radius:24px;"
+        + "background:linear-gradient(145deg,#b8f0de,#71bfd4 70%,#4e9fc3);box-shadow:inset 0 0 0 1px #23546b33,0 10px 25px #1b405a25}"
+        + ".dmui-theme-toggle__scene:before{content:\"\";position:absolute;inset:8px;border-radius:19px;"
+        + "background:radial-gradient(circle at 22% 26%,#fff9 0 2px,transparent 3px),radial-gradient(circle at 75% 18%,#fff8 0 2px,transparent 3px);opacity:0;z-index:1}"
+        + ".dmui-theme-toggle__scene:after{content:\"\";position:absolute;inset:0;"
+        + "background:linear-gradient(150deg,#172941,#263d68 64%,#594f81);opacity:0}"
+        + ".dmui-theme-toggle__sun{position:absolute;z-index:2;left:28px;top:21px;width:47px;height:47px;border-radius:50%;"
+        + "background:#fff1a8;box-shadow:0 0 0 9px #fff4ba66,0 0 28px #fff7c7}"
+        + ".dmui-theme-toggle__moon{position:absolute;z-index:2;right:31px;top:18px;width:48px;height:48px;border-radius:50%;"
+        + "background:#e2edf4;box-shadow:inset -9px -5px 0 #b8cad8,0 0 0 8px #dbe9f01f;opacity:0}"
+        + ".dmui-theme-toggle__switch{position:absolute;z-index:2;left:50%;bottom:12px;width:67px;height:31px;"
+        + "transform:translateX(-50%);border-radius:999px;background:#ffffffb3;box-shadow:inset 0 1px 3px #16435855}"
+        + ".dmui-theme-toggle__thumb{position:absolute;left:4px;top:4px;width:23px;height:23px;"
+        + "border-radius:50%;background:#fff;box-shadow:0 2px 5px #17394855}"
+        + ".dmui-theme-toggle__copy{display:flex;align-items:baseline;justify-content:space-between;gap:10px;padding:10px 3px 0}"
+        + ".dmui-theme-toggle__title{font-weight:700}.dmui-theme-toggle__night{display:none}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene:after{opacity:1}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene:before{opacity:1}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene .dmui-theme-toggle__sun{opacity:0;transform:translateY(18px)}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene .dmui-theme-toggle__moon{opacity:1}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene .dmui-theme-toggle__switch{background:#0b1d38aa}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__scene .dmui-theme-toggle__thumb{transform:translateX(36px);background:#dbebff}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__copy{color:#33415f}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__copy .dmui-theme-toggle__day{display:none}"
+        + ".dmui-theme-toggle__input:checked~.dmui-theme-toggle__copy .dmui-theme-toggle__night{display:inline}"
+        + ".dmui-theme-toggle__input:focus-visible~.dmui-theme-toggle__scene{outline:3px solid #315ec4;outline-offset:3px}"
+        + ".dmui-theme-toggle--motion .dmui-theme-toggle__scene:after{transition:opacity 420ms ease}"
+        + ".dmui-theme-toggle--motion .dmui-theme-toggle__sun,.dmui-theme-toggle--motion .dmui-theme-toggle__moon,"
+        + ".dmui-theme-toggle--motion .dmui-theme-toggle__thumb,.dmui-theme-toggle--motion .dmui-theme-toggle__scene:before{"
+        + "transition:transform 420ms cubic-bezier(.2,.8,.2,1),opacity 360ms ease,background 420ms ease}"
+        + "@media(prefers-reduced-motion:reduce){.dmui-theme-toggle *,.dmui-theme-toggle *:before{transition:none!important;animation:none!important}}"
+    )
+
+
+def web_theme_page_css() -> str:
+    """Style an opt-in .dmui-theme-page containing the switch and its content.
+
+    Add .dmui-theme-page__surface to cards that should follow the page palette.
+    The wrapper's own checkbox drives the palette with CSS, without script.
+    """
+    return (
+        "body:has(> .dmui-theme-page){margin:0}"
+        + ".dmui-theme-page{--dmui-page-bg:#f3f7f6;--dmui-page-fg:#173444;"
+        + "--dmui-surface-bg:#fff;--dmui-surface-border:#bfd5d3;"
+        + "min-height:100vh;background-color:var(--dmui-page-bg);color:var(--dmui-page-fg);color-scheme:light}"
+        + ".dmui-theme-page:has(.dmui-theme-toggle__input:checked){"
+        + "--dmui-page-bg:#101c2f;--dmui-page-fg:#e8f0f8;"
+        + "--dmui-surface-bg:#1a2b43;--dmui-surface-border:#425a75;color-scheme:dark}"
+        + ".dmui-theme-page .dmui-theme-page__surface{background-color:var(--dmui-surface-bg);"
+        + "color:var(--dmui-page-fg);border-color:var(--dmui-surface-border)}"
+        + ".dmui-theme-page--motion{transition:background-color 420ms ease,color 420ms ease}"
+        + ".dmui-theme-page--motion .dmui-theme-page__surface{"
+        + "transition:background-color 420ms ease,color 420ms ease,border-color 420ms ease}"
+        + "@media(prefers-reduced-motion:reduce){.dmui-theme-page,.dmui-theme-page__surface{"
+        + "transition:none!important;animation:none!important}}"
+    )
+
+
+def web_theme_toggle_motion_js() -> str:
+    """Return optional enhancement that enables switch and page motion when allowed."""
+    return ("(function(){var q=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)');"
+        + "function sync(){document.querySelectorAll('.dmui-theme-toggle').forEach(function(n){"
+        + "n.classList.toggle('dmui-theme-toggle--motion',!q||!q.matches);});"
+        + "document.querySelectorAll('.dmui-theme-page').forEach(function(n){"
+        + "n.classList.toggle('dmui-theme-page--motion',!q||!q.matches);});}"
+        + "if(q){if(q.addEventListener)q.addEventListener('change',sync);"
+        + "else if(q.addListener)q.addListener(sync);}"
+        + "if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',sync);else sync();"
+        + "document.addEventListener('tigr:navigate',sync);})();")

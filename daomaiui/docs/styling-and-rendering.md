@@ -30,6 +30,23 @@ ui.end_frame()
 `daomaiui.render.effects` has easing, transforms, opacity groups, shadows and
 glow. `Ui.animate_bool` and `Ui.animate_value` move a value over time.
 
+The native appearance switch uses `dsh_celestial_toggle(ui, "Dark mode", dark)`.
+It returns the new `dark` state. Call `dsh_celestial_backdrop(ui, dark)` before
+the page controls for an animated background and small stars. Its return value
+is a 0–1000 transition progress that can drive text and surface colours with
+`dui_lerp_color`. Both functions accept an optional duration in milliseconds.
+Pass 0 to switch immediately when motion is disabled. Keep the `dark` state in
+the application so it persists across frames.
+
+For Web pages, import `web_theme_toggle_html`, `web_theme_toggle_css`,
+`web_theme_page_css`, and `web_theme_toggle_motion_js` from
+`daomaiui.web.theme_toggle`. Add both CSS strings once to
+`WebDocument.css_rules`, place the HTML inside a `.dmui-theme-page` wrapper,
+and apply `.dmui-theme-page__surface` to surfaces whose colours follow the
+switch. The checkbox changes the page colours through CSS even without a
+script. Include the optional motion script only for enhanced pages. It obeys
+`prefers-reduced-motion`.
+
 ## Headless rendering
 
 `dui_render` paints the draw list into a `UiFramebuffer`, without a window.

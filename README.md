@@ -10,6 +10,8 @@ out, handles input and draws.
 - Layout containers: rows, columns, grids, splitters, tabs, docks, menus, tool bars.
 - Dialogs and item views: message boxes, file and colour pickers, tables, trees, lists.
 - Style sheets, effects and animation.
+- Animated light/dark appearance switch for native and Web, with a reduced-motion
+  option and a script-free Web baseline. See [styling and rendering](daomaiui/docs/styling-and-rendering.md).
 - Zero-JS CSS keyframes/transitions with reduced-motion fallback through
   `WebDocument.keyframes(...)` and `WebDocument.motion(...)`.
 - Own text engine with multi-font fallback and the Lucide icon font.

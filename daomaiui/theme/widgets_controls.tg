@@ -4,6 +4,7 @@ from daomaiui.core.context import Ui, DUI_SENSE_HOVER, DUI_SENSE_CLICK, DUI_SENS
 from daomaiui.text.labels import dui_label_text, dui_text_width, dui_text_height
 from daomaiui.core.types import DUI_KEY_LEFT, DUI_KEY_RIGHT, DUI_KEY_UP, DUI_KEY_DOWN, DUI_KEY_HOME, DUI_KEY_END, DUI_KEY_PAGE_UP, DUI_KEY_PAGE_DOWN
 from daomaiui.render.paint import DUI_CAP_ROUND
+from daomaiui.render.animation import dui_lerp, dui_lerp_color
 from daomaiui.theme.style_sheet import DSS_HEIGHT, dss_state, dss_widget, dss_box_begin, dss_box_end, dss_content_x, dss_content_y, dss_content_w, dss_content_h
 from daomaiui.theme.style_sheet import dss_fit_w, dss_fit_h, dss_size_or, dss_color_or, dss_font_or, dss_text_in, dss_content_text
 from daomaiui.kit.check import dk_check_sheet
@@ -108,6 +109,68 @@ def dsh_checkbox(ui: Ui, label: str, checked: bool, cls: str = "") -> bool:
             nv = 0
         return dk_check_sheet(ui, wid, label, "checkbox", cls, v, nv, False) != 0
     return ui.checkbox(label, checked)
+
+
+def dsh_celestial_toggle(ui: Ui, label: str, dark: bool, duration_ms: int = 650) -> bool:
+    """Draw an animated light/dark switch and return its new dark state.
+
+    The caller owns the state and can use ``ui.animate_bool`` with the same
+    duration to interpolate the rest of the application's palette. The
+    switch starts at the supplied state on its first frame and reverses
+    smoothly when clicked during an animation.
+    """
+    wid = ui.make_id(label)
+    w = ui.px(120)
+    h = ui.px(60)
+    ui.allocate(w, h)
+    x = ui.ax
+    y = ui.ay
+    ui.interact(wid, x, y, w, h, DUI_SENSE_HOVER | DUI_SENSE_CLICK | DUI_SENSE_FOCUS, "switch", label)
+    if ui.last.clicked:
+        dark = not dark
+        ui.last.set_changed(True)
+        ui.out.request_repaint(0)
+    ui.inspect_bool(wid, "checked", dark)
+    t = ui.animate_bool(ui.anim_id(wid, 0), dark, duration_ms)
+    px = 256
+    cx = x * px + dui_lerp(h * px // 2, (w - h // 2) * px, t)
+    cy = (y + h // 2) * px
+    radius = (h // 2 - ui.px(5)) * px
+    ui.paint_rrect(x * px, y * px, w * px, h * px, h * px // 2,
+                   dui_lerp_color(0xfff5e9ce, 0xff202434, t))
+    # Small points brighten as the sky darkens. Their positions stay fixed.
+    for sx, sy in [(20, 16), (39, 39), (79, 15), (98, 40)]:
+        ui.paint_circle((x + ui.px(sx)) * px, (y + ui.px(sy)) * px,
+                        ui.px(1) * px, (t * 200 // 1000 << 24) | 0x00ffffff)
+    ui.paint_circle(cx, cy, radius + ui.px(3) * px,
+                    dui_lerp_color(0x55ffc450, 0x557f92c8, t))
+    ui.paint_circle(cx, cy, radius,
+                    dui_lerp_color(0xffffd66d, 0xffd2d7e3, t))
+    # A crescent is drawn with an offset disk during the change to night.
+    if t > 0:
+        inset = radius * t // 1000
+        ui.paint_circle(cx + radius // 3, cy - radius // 3, inset,
+                        dui_lerp_color(0xfff5e9ce, 0xff202434, t))
+    return dark
+
+
+def dsh_celestial_backdrop(ui: Ui, dark: bool, duration_ms: int = 650) -> int:
+    """Paint an animated page backdrop and return its dark progress, 0..1000.
+
+    Call before drawing the page's controls. Use the returned progress with
+    ``dui_lerp_color`` for application-specific text and surface colours.
+    """
+    t = ui.animate_bool(ui.make_id("##celestial-backdrop"), dark, duration_ms)
+    px = 256
+    ui.paint_rrect(0, 0, ui.screen_w * px, ui.screen_h * px, 0,
+                   dui_lerp_color(0xffe9e2d5, 0xff141923, t))
+    if t > 0:
+        for sx, sy in [(9, 13), (26, 47), (42, 8), (67, 68), (81, 23), (94, 52)]:
+            x = ui.screen_w * sx // 100
+            y = ui.screen_h * sy // 100
+            ui.paint_circle(x * px, y * px, ui.px(1) * px,
+                            (t * 170 // 1000 << 24) | 0x00ffffff)
+    return t
 
 
 def dsh_radio(ui: Ui, label: str, current: int, value: int, cls: str = "") -> int:

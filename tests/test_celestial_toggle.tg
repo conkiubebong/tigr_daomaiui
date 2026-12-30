@@ -1,0 +1,54 @@
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput, DUI_BTN_PRIMARY
+from daomaiui.theme.widgets_controls import dsh_celestial_toggle, dsh_celestial_backdrop
+
+
+ui = Ui()
+inp = UiInput()
+inp.screen_w = 240
+inp.screen_h = 120
+dark = False
+
+ui.begin_frame(inp)
+assert dsh_celestial_backdrop(ui, dark) == 0
+dark = dsh_celestial_toggle(ui, "Dark mode", dark)
+ui.end_frame()
+inp.frame_done()
+assert not dark
+assert ui.draw.size() > 0
+
+inp.pointer_move(ui.last.x + 30, ui.last.y + 30)
+inp.pointer_button(DUI_BTN_PRIMARY, True)
+inp.pointer_button(DUI_BTN_PRIMARY, False)
+ui.begin_frame(inp)
+dsh_celestial_backdrop(ui, dark)
+dark = dsh_celestial_toggle(ui, "Dark mode", dark)
+ui.end_frame()
+inp.frame_done()
+assert dark and ui.last.clicked
+assert ui.out.repaint_after_ms == 0
+
+inp.time_ms = 100
+ui.begin_frame(inp)
+dsh_celestial_backdrop(ui, dark)
+dark = dsh_celestial_toggle(ui, "Dark mode", dark)
+ui.end_frame()
+inp.frame_done()
+
+inp.time_ms = 425
+ui.begin_frame(inp)
+progress = dsh_celestial_backdrop(ui, dark)
+dark = dsh_celestial_toggle(ui, "Dark mode", dark)
+ui.end_frame()
+inp.frame_done()
+assert progress > 0 and progress < 1000
+assert ui.out.repaint_after_ms >= 0
+
+inp.time_ms = 800
+ui.begin_frame(inp)
+assert dsh_celestial_backdrop(ui, dark) == 1000
+dark = dsh_celestial_toggle(ui, "Dark mode", dark)
+ui.end_frame()
+inp.frame_done()
+assert dark
+print("celestial toggle PASS")
