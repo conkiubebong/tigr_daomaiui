@@ -6,6 +6,7 @@ keeps clipboard/IME/key-symbol translation out of the boundary; callers can
 fall back to the headless renderer when no X server is available.
 """
 
+from daomaiui.text.font_default_file import dui_default_font_from_files    # default text face of native windows
 from daomaiui.core.types import UiInput, DUI_EV_FOCUS, DUI_EV_WHEEL, DUI_EV_KEY_DOWN, DUI_EV_KEY_UP
 from daomaiui.core.types import DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_MOD_ALT, DUI_MOD_CMD
 from daomaiui.core.types import DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE

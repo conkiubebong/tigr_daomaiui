@@ -2,9 +2,11 @@
 
 ## Font families
 
-Native `UiStyle` loads the bundled `TigrUI-Regular.ttf` from `tigr_fonts` when
-constructed. It is the default text face for `Ui` and `run_native`; no font
-setup is needed for ordinary native text. If the file cannot be loaded, the
+Native programs use the bundled `TigrUI-Regular.ttf` from `tigr_fonts`: the
+window back ends install it, and every `UiStyle` created afterwards selects it,
+so `run_native` needs no font setup. A headless native program imports
+`daomaiui.text.font_default_file` before it creates a `Ui`. A WASM page has no
+file system and registers the fonts its host fetches. If the file cannot be loaded, the
 style falls back to the built-in bitmap font (font id `0`). The default face
 does not replace the named fallback families described below.
 

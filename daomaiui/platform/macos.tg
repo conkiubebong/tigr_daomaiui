@@ -6,6 +6,7 @@ Tigr boundary, which keeps the UI module portable and easy to compile for both
 macOS architectures.
 """
 
+from daomaiui.text.font_default_file import dui_default_font_from_files    # default text face of native windows
 from daomaiui.core.types import UiInput, DUI_EV_FOCUS
 from daomaiui.core.types import DUI_MOD_SHIFT, DUI_MOD_CTRL, DUI_MOD_ALT, DUI_MOD_CMD
 from daomaiui.core.types import DUI_KEY_TAB, DUI_KEY_ENTER, DUI_KEY_SPACE, DUI_KEY_ESCAPE

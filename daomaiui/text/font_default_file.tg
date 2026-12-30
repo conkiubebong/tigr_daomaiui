@@ -1,0 +1,24 @@
+"""The bundled TigrUI face as the default text font of native programs.
+
+Importing this module installs it; the window back ends do, so an app with a
+window needs no font setup. A headless program that wants the same default
+imports it before it creates a `Ui` or a `UiStyle`. Not for WASM."""
+from daomaiui.text.font_registry_faces import DuiDefaultFont, dui_default_font_set, dui_fonts_load_file
+
+
+class DuiDefaultFontFile(DuiDefaultFont):
+    def load(self) -> int:
+        """Installed modules live below the project's modules directory. Source
+        checkouts and packaged apps can place daomaiui beside the program.
+        Returns 0 if the font resource is unavailable."""
+        installed: int = dui_fonts_load_file("modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf")
+        if installed > 0:
+            return installed
+        return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
+
+
+def dui_default_font_from_files() -> None:
+    dui_default_font_set(DuiDefaultFontFile())
+
+
+dui_default_font_from_files()

@@ -113,8 +113,10 @@ Save this as `app.tg` and run `daomai run app.tg`. It prints `0`: the button
 was laid out and drawn, and nothing clicked it. To show it in a window, follow
 the [quick start guide](daomaiui/docs/quick-start.md).
 
-Native `UiStyle` loads the bundled `TigrUI-Regular.ttf` from `tigr_fonts` by
-default, so ordinary text needs no system font. Register another TrueType face
+Native programs use the bundled `TigrUI-Regular.ttf` from `tigr_fonts` by
+default, so ordinary text needs no system font. The window back ends install it;
+a headless native program imports `daomaiui.text.font_default_file` first. A
+WASM page registers the fonts its host fetches. Register another TrueType face
 with `dui_fonts_load_file(path)` and call `ui.style.set_font(font_id, size_pt)`
 to override it; `set_font(0, size_pt)` selects the built-in bitmap font. Keep
 `daomaiui/resources/fonts/TigrUI-Regular.ttf` in deployed native assets. The

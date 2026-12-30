@@ -12,7 +12,8 @@ font's license file beside it.
 | `TigrUI-Regular.ttf` | Default native UI text face, supplied by `tigr_fonts` | MIT (`LICENSE-TigrUI.txt`) |
 | `../lucide.ttf` | Lucide icon glyphs (PUA U+E0xx..U+E5xx) | ISC (`../LICENSE-lucide`) |
 
-Constructing `UiStyle` registers TigrUI Regular and selects it for native text.
+In a native program (a window back end, or `daomaiui.text.font_default_file`
+imported) a new `UiStyle` registers TigrUI Regular and selects it.
 If the file is missing or cannot be loaded, text uses the built-in bitmap font.
 An app can override the face with `ui.style.set_font(font_id, size_pt)` after
 loading `font_id` with `dui_fonts_load_file(path)`; passing id `0` selects the

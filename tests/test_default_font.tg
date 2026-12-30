@@ -1,6 +1,8 @@
 """The stock native style uses the bundled TigrUI face, including Vietnamese."""
 
+from daomaiui.text.font_default_file import dui_default_font_from_files
 from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
 from daomaiui.theme.style import UiStyle
 from daomaiui.text.font_registry_faces import dui_fonts_count, dui_fonts_has
 from daomaiui.text.labels import dui_font_select, dui_font_id, dui_text_width
@@ -24,6 +26,16 @@ assert dui_fonts_count() == count, "recreating styles must not grow the registry
 
 ui = Ui()
 assert ui.style.font_id == style.font_id, "a new Ui inherits the default"
+# The view MCP click chip ("Bấm: ...") is painted with the frame's `ui.font`.
+inp = UiInput()
+inp.screen_w = 320
+inp.screen_h = 200
+ui.begin_frame(inp)
+assert dui_font_id(ui.font) == style.font_id, "the click chip's font is TigrUI, not the bitmap font"
+ui.end_frame()
+for ch in "Bấm: Gõ: Phím ầ ể ộ ữ":
+    assert dui_ttf_glyph_index(face, ord(ch)) > 0 or ch == " ", "TigrUI must contain each click chip glyph"
+
 style.set_font(0, 16)
 assert dui_font_id(dui_font_select(style.font_id, style.font_pt, 1000)) == 0, "bitmap remains selectable"
 print("default TigrUI font: OK")

@@ -1,5 +1,6 @@
 # UiWindow: a native window that runs a DaoMaiUI frame loop.
 
+from daomaiui.text.font_default_file import dui_default_font_from_files    # default text face of native windows
 from daomaiui.core.types import UiInput, UiOutput, UiDrawList, DUI_CURSOR_ARROW, DUI_CURSOR_HAND, DUI_CURSOR_TEXT, DUI_CURSOR_RESIZE_H, DUI_CURSOR_RESIZE_V
 from daomaiui.render.raster import UiFramebuffer
 from daomaiui.render.images import UiImages

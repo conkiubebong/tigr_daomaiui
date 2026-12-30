@@ -5,7 +5,6 @@ from daomaiui.core.context import Ui
 from daomaiui.core.types import UiInput
 from daomaiui.platform.win32 import UiWindow
 from daomaiui.render.raster import UiFramebuffer
-from daomaiui.text.font_registry_faces import dui_fonts_load_file
 from daomaiui.theme.viewphone import dui_viewphone_light
 from daomaiui.view_native import view_frame_native, view_native_images
 from daomaiui.remote.client import DuiRemoteClient
@@ -32,12 +31,6 @@ def run_remote_native(url: str, token: str, title: str, width: int, height: int,
         return
     ui = Ui()
     ui.style = dui_viewphone_light()
-    regular = dui_fonts_load_file("C:\\Windows\\Fonts\\segoeui.ttf")
-    if regular != 0:
-        bold = dui_fonts_load_file("C:\\Windows\\Fonts\\seguisb.ttf")
-        if bold == 0:
-            bold = regular
-        ui.style.set_fonts_px(regular, bold, 14)
     client = DuiRemoteClient(url, token)
     client.connect()
     inp = UiInput()
