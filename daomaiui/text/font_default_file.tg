@@ -16,6 +16,9 @@ class DuiDefaultFontFile(DuiDefaultFont):
             return installed
         return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
 
+    def copy(self) -> DuiDefaultFont:
+        return DuiDefaultFontFile()
+
 
 def dui_default_font_from_files() -> None:
     dui_default_font_set(DuiDefaultFontFile())

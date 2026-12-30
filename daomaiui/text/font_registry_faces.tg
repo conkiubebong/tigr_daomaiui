@@ -36,9 +36,13 @@ def dui_fonts_load_file(path: str) -> int:
 class DuiDefaultFont:
     """Where a new style gets its text face. This one has none (bitmap font):
     a WASM page has no file system, so the file loader is installed only by
-    the native back ends (text/font_default_file.tg)."""
+    the native back ends (text/font_default_file.tg). A subclass overrides
+    both methods: the registry keeps the copy, not the object it is given."""
     def load(self) -> int:
         return 0
+
+    def copy(self) -> DuiDefaultFont:
+        return DuiDefaultFont()
 
 
 class _DefaultFontSlot:
@@ -53,7 +57,9 @@ _DUI_DEFAULT_FONT = _DefaultFontSlot()
 
 def dui_default_font_set(source: DuiDefaultFont) -> None:
     """Use `source` for the text face of the styles created from now on."""
-    _DUI_DEFAULT_FONT.source = source
+    # a parameter is a borrow and cannot be stored (E0403)
+    kept = source.copy()
+    _DUI_DEFAULT_FONT.source = kept
 
 
 def _dui_default_text_font() -> int:

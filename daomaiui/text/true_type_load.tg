@@ -111,7 +111,9 @@ def _dui_ttf_parse_kern(f: TtfFont):
 def _dui_ttf_pack(f: TtfFont, data: list[int]):
     """Store the file in `f.words`, sized exactly (no growth slack)."""
     n = len(data)
-    f.words = [0] * ((n + 7) // 8)
+    words: list[int] = []
+    words.resize((n + 7) // 8)
+    f.words = words
     i = 0
     while i < n:
         b = data[i] & 255
