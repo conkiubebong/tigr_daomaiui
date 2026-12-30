@@ -33,6 +33,19 @@ def dui_fonts_load_file(path: str) -> int:
     return _dui_fonts_registered(path)
 
 
+def _dui_default_text_font() -> int:
+    """Load the bundled TigrUI Regular face for a new native style.
+
+    Installed modules live below the project's modules directory. Source
+    checkouts and packaged apps can place daomaiui beside the program.
+    Returns 0 if the font resource is unavailable.
+    """
+    installed: int = dui_fonts_load_file("modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf")
+    if installed > 0:
+        return installed
+    return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
+
+
 def dui_fonts_load_bytes(data: list[int]) -> int:
     """Register a face from font bytes (copied). Returns its font id or 0. An
     add-on font module hands its bytes here, then appends the returned id to a

@@ -14,7 +14,8 @@ out, handles input and draws.
   option and a script-free Web baseline. See [styling and rendering](daomaiui/docs/styling-and-rendering.md).
 - Zero-JS CSS keyframes/transitions with reduced-motion fallback through
   `WebDocument.keyframes(...)` and `WebDocument.motion(...)`.
-- Own text engine with multi-font fallback and the Lucide icon font.
+- Own text engine with multi-font fallback, bundled TigrUI Regular for native
+  text and the Lucide icon font.
 - A software renderer (headless), Win32 window back end, Linux X11 adapter and
   macOS Cocoa adapter.
 - An opt-in [debug inspector](daomaiui/docs/debug-inspector.md) that lets outside tools read the screen.
@@ -112,6 +113,14 @@ Save this as `app.tg` and run `daomai run app.tg`. It prints `0`: the button
 was laid out and drawn, and nothing clicked it. To show it in a window, follow
 the [quick start guide](daomaiui/docs/quick-start.md).
 
+Native `UiStyle` loads the bundled `TigrUI-Regular.ttf` from `tigr_fonts` by
+default, so ordinary text needs no system font. Register another TrueType face
+with `dui_fonts_load_file(path)` and call `ui.style.set_font(font_id, size_pt)`
+to override it; `set_font(0, size_pt)` selects the built-in bitmap font. Keep
+`daomaiui/resources/fonts/TigrUI-Regular.ttf` in deployed native assets. The
+installed module path and standalone app layout are described in
+[fonts, icons and images](daomaiui/docs/fonts-icons-images.md).
+
 ## Platforms
 
 `windows-x64` (headless core, Win32 window), `linux-x64` (X11 window) and
@@ -128,7 +137,8 @@ the [quick start guide](daomaiui/docs/quick-start.md).
 ## License
 
 [LICENSE](daomaiui/LICENSE). The bundled Lucide icon font is
-[ISC licensed](daomaiui/resources/LICENSE-lucide).
+[ISC licensed](daomaiui/resources/LICENSE-lucide); TigrUI Regular is
+[MIT licensed](daomaiui/resources/fonts/LICENSE-TigrUI.txt).
 [update.json](update.json) records the release ZIPs and their SHA-256.
 
 ### Deterministic release preparation

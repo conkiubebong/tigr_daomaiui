@@ -2,6 +2,35 @@
 
 ## Font families
 
+Native `UiStyle` loads the bundled `TigrUI-Regular.ttf` from `tigr_fonts` when
+constructed. It is the default text face for `Ui` and `run_native`; no font
+setup is needed for ordinary native text. If the file cannot be loaded, the
+style falls back to the built-in bitmap font (font id `0`). The default face
+does not replace the named fallback families described below.
+
+To use a different face, register its TrueType file and set the style before
+the next frame:
+
+```tigr
+from daomaiui.text.font_registry_faces import dui_fonts_load_file
+
+custom_id = dui_fonts_load_file("assets/MyFont-Regular.ttf")
+if custom_id > 0:
+    ui.style.set_font(custom_id, 16)  # size in typographic points
+```
+
+`ui.style.set_font(0, 16)` explicitly selects the built-in bitmap font.
+`set_fonts_px(regular_id, bold_id, body_pt)` is available when the kit look
+needs separate regular and semibold faces.
+
+The font file is `daomaiui/resources/fonts/TigrUI-Regular.ttf` inside the
+module. Native loading looks for it relative to the working directory at
+`modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf` (installed
+module), then `daomaiui/resources/fonts/TigrUI-Regular.ttf` (source checkout or
+standalone app). Include one of these paths, with the same directory structure,
+when packaging and launching a native app. See the
+[bundled fonts and drop-in slots](../resources/fonts/README.md).
+
 Fonts are organized into named **families** (`Proportional`, `Monospace`,
 `Icon`, plus custom names), each an ordered fallback chain. When text is
 measured or drawn through a family handle, every code point uses the first face
@@ -18,11 +47,11 @@ dui_font_family_add_file(prop, res + "fonts/be-vietnam-pro-regular.ttf")
 dui_icon_font_load(res + "lucide.ttf")
 ```
 
-Only the Lucide icon font (`resources/lucide.ttf`, ISC) is bundled. The text
-fonts are **drop-in slots**: you add the files yourself, and a missing file is
-skipped (the call returns `0`). See the
-[font slots](../resources/fonts/README.md). Large CJK fonts belong in a
-separate font module that registers its bytes with
+TigrUI Regular supplies the default native text face; the example above is for
+an explicitly configured family. Other text fonts remain optional **drop-in
+slots**: add the files yourself, and a missing file is skipped (the call returns
+`0`). Lucide (`resources/lucide.ttf`, ISC) is bundled for icons. Large CJK fonts
+belong in a separate font module that registers its bytes with
 `dui_font_family_add_bytes`.
 
 ## Font collections (.ttc)

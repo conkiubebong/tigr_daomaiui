@@ -1,0 +1,29 @@
+"""The stock native style uses the bundled TigrUI face, including Vietnamese."""
+
+from daomaiui.core.context import Ui
+from daomaiui.theme.style import UiStyle
+from daomaiui.text.font_registry_faces import dui_fonts_count, dui_fonts_has
+from daomaiui.text.labels import dui_font_select, dui_font_id, dui_text_width
+from daomaiui.text.true_type import dui_ttf_load_file, dui_ttf_glyph_index
+
+
+style = UiStyle()
+assert style.font_id > 0, "bundled TigrUI-Regular.ttf must load"
+assert dui_fonts_has(style.font_id), "default face must be registered"
+font = dui_font_select(style.font_id, style.font_pt, 1000)
+assert dui_font_id(font) == style.font_id, "default uses the TigrUI face"
+assert dui_text_width("Tiếng Việt: Đường dẫn", font) > 0, "Vietnamese text is measurable"
+face = dui_ttf_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
+for ch in "Tiếng Việt: Đường dẫn":
+    assert dui_ttf_glyph_index(face, ord(ch)) > 0, "TigrUI must contain each Vietnamese glyph"
+
+count = dui_fonts_count()
+again = UiStyle()
+assert again.font_id == style.font_id, "a new style reuses the face"
+assert dui_fonts_count() == count, "recreating styles must not grow the registry"
+
+ui = Ui()
+assert ui.style.font_id == style.font_id, "a new Ui inherits the default"
+style.set_font(0, 16)
+assert dui_font_id(dui_font_select(style.font_id, style.font_pt, 1000)) == 0, "bitmap remains selectable"
+print("default TigrUI font: OK")

@@ -2,24 +2,44 @@
 
 DaoMaiUI owns the multi-font **mechanism** (named families + per-code-point
 fallback chain, see `daomaiui/text/font_registry.tg`). It bundles the small
-scripts; large scripts (CJK) are separate installable font modules. Every font
-here is OFL or ISC; keep each font's license file beside it.
+scripts; large scripts (CJK) are separate installable font modules. Keep each
+font's license file beside it.
 
 ## Bundled now
 
 | File | Script coverage | License |
 | --- | --- | --- |
+| `TigrUI-Regular.ttf` | Default native UI text face, supplied by `tigr_fonts` | MIT (`LICENSE-TigrUI.txt`) |
 | `../lucide.ttf` | Lucide icon glyphs (PUA U+E0xx..U+E5xx) | ISC (`../LICENSE-lucide`) |
+
+Constructing `UiStyle` registers TigrUI Regular and selects it for native text.
+If the file is missing or cannot be loaded, text uses the built-in bitmap font.
+An app can override the face with `ui.style.set_font(font_id, size_pt)` after
+loading `font_id` with `dui_fonts_load_file(path)`; passing id `0` selects the
+bitmap font. The optional drop-ins below are for explicit font families or
+other faces; they are not required for the default native style.
+
+Keep `TigrUI-Regular.ttf` and `LICENSE-TigrUI.txt` together when packaging.
+The native loader checks these font locations relative to the working
+directory:
+
+| App layout | Font path |
+| --- | --- |
+| Installed module | `modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf` |
+| Source checkout or standalone app | `daomaiui/resources/fonts/TigrUI-Regular.ttf` |
+
+Copy the font into one of these layouts in a distributed native app so the
+default remains available after leaving the source tree.
 
 ## Drop-in slots (coordinator to supply the .ttf — do NOT fake these)
 
-Place the file here, add its license file, and the app's font setup picks it up
-with `dui_font_family_add_file(DUI_FAMILY_PROPORTIONAL, path)` (missing files are
-skipped, so the kit still runs without them).
+Place a file here with its license, then add it explicitly with
+`dui_font_family_add_file(DUI_FAMILY_PROPORTIONAL, path)` (missing files are
+skipped).
 
 | Expected file | Script(s) | Where it plugs in | Source (OFL) |
 | --- | --- | --- | --- |
-| `be-vietnam-pro-regular.ttf` (or `noto-sans-regular.ttf`) | Latin + Vietnamese + Portuguese (Latin Extended) | Proportional[0] (primary body face) | Be Vietnam Pro / Noto Sans |
+| `be-vietnam-pro-regular.ttf` (or `noto-sans-regular.ttf`) | Latin + Vietnamese + Portuguese (Latin Extended) | Optional Proportional face | Be Vietnam Pro / Noto Sans |
 | `be-vietnam-pro-semibold.ttf` | Latin/vi/pt semibold | register as a separate face for `style.font_bold_id` / a "ProportionalBold" family | Be Vietnam Pro |
 | `noto-sans-thai-regular.ttf` | Thai | Proportional fallback (after Latin) | Noto Sans Thai |
 | `noto-emoji-regular.ttf` (or an emoji subset) | Emoji | Proportional fallback (after Thai) | Noto Emoji |
@@ -47,7 +67,7 @@ fam = dui_font_family("Proportional")
 dui_font_family_add_bytes(fam, noto_sans_cjk_bytes())   # appended as a fallback
 ```
 
-## Building the default Proportional chain in an app
+## Building an optional Proportional chain in an app
 
 ```tigr
 from daomaiui.text.font_registry import dui_font_family, dui_font_family_add_file

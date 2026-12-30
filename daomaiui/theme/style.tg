@@ -2,6 +2,8 @@
 # the core converts them with `Ui.px()`. Colors are 0xAARRGGBB.
 # Importing this module runs nothing. See DESIGN.md 3.7.
 
+from daomaiui.text.font_registry_faces import _dui_default_text_font
+
 
 class UiStyle:
     font_id: int             # 0 = built-in bitmap font; >= 1 = a face in the font registry (dui_fonts)
@@ -261,7 +263,7 @@ class UiStyle:
         self.anim_easing = 4
         self.menu_min_w_pt = 120
         self.col_scrim = 0x80000000
-        self.font_id = 0
+        self.font_id = _dui_default_text_font()
         self.drag_threshold_pt = 4
         self.double_click_ms = 400
         self.indent_pt = 16

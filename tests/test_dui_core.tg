@@ -9,6 +9,13 @@ from daomaiui.core.types import DUI_KEY_ESCAPE
 from daomaiui.text.labels import dui_label_text, dui_label_id_part, dui_hash_str, dui_font_size_px
 
 
+def bitmap_ui() -> Ui:
+    """Use the bitmap face for legacy pixel and layout reference values."""
+    ui = Ui()
+    ui.style.set_font(0, 16)
+    return ui
+
+
 def check_b(label: str, got: bool, want: bool):
     assert got == want, label
     print(label + ": OK (" + str(got) + ")")
@@ -197,7 +204,7 @@ def test_identity():
     check_s("label text of Count 7###cnt", dui_label_text("Count 7###cnt"), "Count 7")
     check_s("id part of Count 7###cnt", dui_label_id_part("Count 7###cnt"), "cnt")
     check_i("FNV-1a of 'a' (reference value)", dui_hash_str(0, "a"), 0xE40C292C)
-    ui = Ui()
+    ui = bitmap_ui()
     a = ui.make_id("Save")
     b = ui.make_id("Save##2")
     c1 = ui.make_id("Count 1###cnt")
@@ -217,7 +224,7 @@ def test_identity():
 
 def test_first_frame_and_layout():
     print("-- first frame, draw list, layout")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -268,7 +275,7 @@ def test_first_frame_and_layout():
 
 def test_pointer():
     print("-- hover / press / click")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -359,7 +366,7 @@ def test_pointer():
 
 def test_checkbox():
     print("-- checkbox")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -387,7 +394,7 @@ def test_checkbox():
 
 def test_keyboard():
     print("-- keyboard focus")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -430,7 +437,7 @@ def test_keyboard():
 
 def test_retained_state():
     print("-- retained state (collapsing header)")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -457,7 +464,7 @@ def test_retained_state():
 
 def test_id_clash():
     print("-- duplicate ids")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -472,7 +479,7 @@ def test_id_clash():
 
 def test_scale():
     print("-- DPI scale")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 800
@@ -495,7 +502,7 @@ def test_scale():
 
 def test_clip():
     print("-- clip rectangles")
-    ui = Ui()
+    ui = bitmap_ui()
     app = TApp()
     inp = UiInput()
     inp.screen_w = 400
@@ -548,7 +555,7 @@ def escape_frame(ui: Ui, inp: UiInput, editor: bool, focus_editor: bool = False,
 
 def test_local_escape():
     print("-- focus-local Escape")
-    ui: Ui = Ui()
+    ui: Ui = bitmap_ui()
     inp: UiInput = UiInput()
     inp.screen_w = 400
     inp.screen_h = 300
