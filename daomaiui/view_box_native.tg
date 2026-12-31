@@ -106,7 +106,7 @@ def _box_fade(color: int, opacity: int) -> int:
 
 def _box_font(ui: Ui, text: _Text) -> int:
     bold = text.weight >= 600
-    face = ui.style.font_bold_id if bold and ui.style.font_bold_id > 0 else ui.style.font_id
+    face = ui.style.bold_face() if bold else ui.style.font_id
     i = 0
     while i < len(_BOX_FONTS.names):
         if _BOX_FONTS.names[i] == text.family:

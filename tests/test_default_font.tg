@@ -36,6 +36,17 @@ ui.end_frame()
 for ch in "Bấm: Gõ: Phím ầ ể ộ ữ":
     assert dui_ttf_glyph_index(face, ord(ch)) > 0 or ch == " ", "TigrUI must contain each click chip glyph"
 
+assert style.font_bold_id > 0 and style.font_bold_id != style.font_id, "bundled semibold must load"
+assert style.bold_face() == style.font_bold_id, "headings use the semibold"
+semi = dui_ttf_load_file("daomaiui/resources/fonts/TigrUI-Semibold.ttf")
+for ch in "Tiếng Việt":
+    assert dui_ttf_glyph_index(semi, ord(ch)) > 0, "semibold must contain each Vietnamese glyph"
+other = UiStyle()
+other.set_font(0, 16)
+assert other.bold_face() == 0, "a chosen face is also used for headings"
+other.set_fonts_px(1, style.font_bold_id, 14)
+assert other.bold_face() == style.font_bold_id, "an explicit pair is kept"
+
 style.set_font(0, 16)
 assert dui_font_id(dui_font_select(style.font_id, style.font_pt, 1000)) == 0, "bitmap remains selectable"
 print("default TigrUI font: OK")

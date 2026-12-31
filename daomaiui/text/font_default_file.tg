@@ -1,4 +1,4 @@
-"""The bundled TigrUI face as the default text font of native programs.
+"""The bundled TigrUI faces (Tigr Sans Regular and Semibold) as the default text font of native programs.
 
 Importing this module installs it; the window back ends do, so an app with a
 window needs no font setup. A headless program that wants the same default
@@ -15,6 +15,12 @@ class DuiDefaultFontFile(DuiDefaultFont):
         if installed > 0:
             return installed
         return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
+
+    def load_bold(self) -> int:
+        installed: int = dui_fonts_load_file("modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Semibold.ttf")
+        if installed > 0:
+            return installed
+        return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Semibold.ttf")
 
     def copy(self) -> DuiDefaultFont:
         return DuiDefaultFontFile()

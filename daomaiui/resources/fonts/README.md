@@ -9,18 +9,21 @@ font's license file beside it.
 
 | File | Script coverage | License |
 | --- | --- | --- |
-| `TigrUI-Regular.ttf` | Default native UI text face, supplied by `tigr_fonts` | MIT (`LICENSE-TigrUI.txt`) |
+| `TigrUI-Regular.ttf` | Default native UI text face: Tigr Sans Regular from `tigr_fonts` | MIT (`LICENSE-TigrUI.txt`) |
+| `TigrUI-Semibold.ttf` | Default semibold text: Tigr Sans Semibold | MIT (`LICENSE-TigrUI.txt`) |
 | `../lucide.ttf` | Lucide icon glyphs (PUA U+E0xx..U+E5xx) | ISC (`../LICENSE-lucide`) |
 
 In a native program (a window back end, or `daomaiui.text.font_default_file`
-imported) a new `UiStyle` registers TigrUI Regular and selects it.
+imported) a new `UiStyle` registers both faces: Regular for text, Semibold for
+semibold text. Once an app picks another text face, that face is used for both;
+`set_fonts_px(regular, semibold, size)` picks an explicit pair.
 If the file is missing or cannot be loaded, text uses the built-in bitmap font.
 An app can override the face with `ui.style.set_font(font_id, size_pt)` after
 loading `font_id` with `dui_fonts_load_file(path)`; passing id `0` selects the
 bitmap font. The optional drop-ins below are for explicit font families or
 other faces; they are not required for the default native style.
 
-Keep `TigrUI-Regular.ttf` and `LICENSE-TigrUI.txt` together when packaging.
+Keep both `TigrUI-*.ttf` files and `LICENSE-TigrUI.txt` together when packaging.
 The native loader checks these font locations relative to the working
 directory:
 
@@ -29,7 +32,10 @@ directory:
 | Installed module | `modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf` |
 | Source checkout or standalone app | `daomaiui/resources/fonts/TigrUI-Regular.ttf` |
 
-Copy the font into one of these layouts in a distributed native app so the
+A WASM host passes its own fonts to the page; copy these two there to get the
+same default.
+
+Copy the fonts into one of these layouts in a distributed native app so the
 default remains available after leaving the source tree.
 
 ## Drop-in slots (coordinator to supply the .ttf — do NOT fake these)

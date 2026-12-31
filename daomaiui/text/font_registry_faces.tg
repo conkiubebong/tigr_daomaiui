@@ -37,8 +37,11 @@ class DuiDefaultFont:
     """Where a new style gets its text face. This one has none (bitmap font):
     a WASM page has no file system, so the file loader is installed only by
     the native back ends (text/font_default_file.tg). A subclass overrides
-    both methods: the registry keeps the copy, not the object it is given."""
+    the methods: the registry keeps the copy, not the object it is given."""
     def load(self) -> int:
+        return 0
+
+    def load_bold(self) -> int:
         return 0
 
     def copy(self) -> DuiDefaultFont:
@@ -65,6 +68,11 @@ def dui_default_font_set(source: DuiDefaultFont) -> None:
 def _dui_default_text_font() -> int:
     """The face id for a new style, 0 for the built-in bitmap font."""
     return _DUI_DEFAULT_FONT.source.load()
+
+
+def _dui_default_bold_font() -> int:
+    """The semibold face paired with the default text face, 0 when none."""
+    return _DUI_DEFAULT_FONT.source.load_bold()
 
 
 def dui_fonts_load_bytes(data: list[int]) -> int:

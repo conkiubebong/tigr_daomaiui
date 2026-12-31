@@ -204,9 +204,7 @@ class UiPaint(UiTransform):
         With the built-in bitmap font: the body font (`self.font`)."""
         if self.font < 65536:
             return self.font
-        fid = self.style.font_id
-        if bold and self.style.font_bold_id > 0:
-            fid = self.style.font_bold_id
+        fid = self.style.bold_face() if bold else self.style.font_id
         spx = self.px(size_pt)
         return dui_font_handle(fid, spx)
 

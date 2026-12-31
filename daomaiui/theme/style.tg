@@ -2,7 +2,7 @@
 # the core converts them with `Ui.px()`. Colors are 0xAARRGGBB.
 # Importing this module runs nothing. See DESIGN.md 3.7.
 
-from daomaiui.text.font_registry_faces import _dui_default_text_font
+from daomaiui.text.font_registry_faces import _dui_default_text_font, _dui_default_bold_font
 
 
 class UiStyle:
@@ -56,6 +56,7 @@ class UiStyle:
     font_px: int             # > 0: body text size in points-as-pixels (overrides font_pt for TrueType)
     text_coverage_boost: bool  # strengthen antialiased text edges on dark surfaces
     font_bold_id: int        # semibold face (0 = same as font_id)
+    font_bold_for: int       # font_id the default semibold belongs to, 0 = chosen by the app
     font_mono_id: int
     font_icon_id: int
     font_heading_pt: int
@@ -159,6 +160,7 @@ class UiStyle:
         self.font_px = 0
         self.text_coverage_boost = False
         self.font_bold_id = 0
+        self.font_bold_for = 0
         self.font_mono_id = 0
         self.font_icon_id = 0
         self.font_heading_pt = 20
@@ -264,6 +266,8 @@ class UiStyle:
         self.menu_min_w_pt = 120
         self.col_scrim = 0x80000000
         self.font_id = _dui_default_text_font()
+        self.font_bold_id = _dui_default_bold_font()
+        self.font_bold_for = self.font_id
         self.drag_threshold_pt = 4
         self.double_click_ms = 400
         self.indent_pt = 16
@@ -294,6 +298,13 @@ class UiStyle:
         self.col_accent = 0xFF4C9AFF
         self.col_focus = 0xFFFFC857
 
+    def bold_face(self) -> int:
+        """The face for semibold text. The bundled semibold only accompanies the
+        bundled text face: once an app picks another one, that one is used."""
+        if self.font_bold_id > 0 and (self.font_bold_for == 0 or self.font_bold_for == self.font_id):
+            return self.font_bold_id
+        return self.font_id
+
     def set_font(self, font_id: int, font_pt: int):
         """Text font from the next frame on: id 0 is the built-in bitmap
         font, >= 1 a face registered with `dui_fonts_load_file`; `font_pt` is
@@ -307,6 +318,7 @@ class UiStyle:
         way: 14 means 14 px at 100 %, as in CSS). From the next frame on."""
         self.font_id = font_id
         self.font_bold_id = bold_id
+        self.font_bold_for = 0
         self.font_px = body_pt
 
     def shadow_copy(self, which: int) -> list[int]:
