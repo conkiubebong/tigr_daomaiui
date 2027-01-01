@@ -437,6 +437,9 @@ display is available.
 - `daomaiui/theme/widgets_sheet.tg`
 - `daomaiui/theme/widgets_text_edit.tg`
 - `daomaiui/view.tg`
+- `daomaiui/view_canvas.tg`
+- `daomaiui/view_canvas_native.tg`
+- `daomaiui/view_canvas_web.tg`
 - `daomaiui/view_codec.tg`
 - `daomaiui/view_hook.tg`
 - `daomaiui/view_overlay.tg`
@@ -1956,6 +1959,7 @@ Docs: [web](docs/web.md), [remote](docs/remote.md), [mcp](docs/mcp.md). `view_mo
 - `daomaiui/view_model.tg` — `DuiApp.view()`, `DuiApp.update(event)`, `DuiApp.new_session()`, `DuiApp.close()`, `DuiEvent(action, value, x, y, phase, node)`
 - `daomaiui/view_native.tg` — `view_frame_native(app, ui)`, `view_render_native(node, ui)`, `view_native_set_frame(stream_id, width, height, rgba)`, `view_native_rect(node_id)`, `view_native_images()`
 - `daomaiui/view_web.tg` — `view_render_web(node, doc)`
+- `daomaiui/view_canvas.tg` — `view_canvas` and `view_canvas_line|polyline|polygon|curve|circle|rect` (painted by `view_canvas_native.tg` / `view_canvas_web.tg`)
 - `daomaiui/view_codec.tg` — `view_encode_tree`, `view_decode_tree`, `view_encode_event`, `view_decode_event`
 - `daomaiui/view_hook.tg` — `DuiViewHost`: the no-op base of runner companions
 - `daomaiui/view_ripple.tg` — `view_ripple_paint`: the ripple under a real press (native, WASM)

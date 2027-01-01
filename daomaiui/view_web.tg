@@ -7,7 +7,8 @@
 from daomaiui.web.server import WebDocument
 from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_semantic_attrs
 from daomaiui.theme.viewphone import ViewphonePalette, dui_viewphone_palette_light
-from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX
+from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX, VIEW_CANVAS
+from daomaiui.view_canvas_web import view_canvas_svg
 from daomaiui.view_box_web import view_box_render_web, view_web_text_faces, DUI_WEB_TEXT_STACK
 
 
@@ -196,6 +197,8 @@ def view_render_web(node: DuiViewNode, doc: WebDocument) -> None:
         doc.body.append("<canvas class=\"dui-media\" data-dui-video=\"" + stream + "\" data-dui-key=\"video:" + stream + "\" width=\""
             + str(max(1, node.width)) + "\" height=\"" + str(max(1, node.height)) + "\" aria-label=\"" + stream + "\""
             + _view_pointer_attrs(doc, node) + _web_semantic_attrs(node.node_id, node.role, "video", inline_style) + "></canvas>")
+    elif node.kind == VIEW_CANVAS:
+        doc.body.append(view_canvas_svg(node, " class=\"dui-media\"" + _web_semantic_attrs(node.node_id, node.role, "canvas", inline_style)))
     elif node.kind == VIEW_TEXT:
         doc.text(node.label, "p", node.node_id, node.role, "text", inline_style)
     elif node.kind == VIEW_LINK:

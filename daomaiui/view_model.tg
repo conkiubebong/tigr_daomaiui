@@ -25,6 +25,7 @@ VIEW_VIDEO = 19
 # Positioned boxes and icons (docs/box.md).
 VIEW_BOX = 20
 VIEW_ICON = 21
+VIEW_CANVAS = 22
 
 # Sent to an application whose root is a box: x, y = viewport in CSS pixels.
 DUI_VIEW_RESIZE = "view.resize"

@@ -1,0 +1,85 @@
+# Native and WASM painter of VIEW_CANVAS nodes (daomaiui.view_canvas).
+
+from daomaiui.core.context import Ui
+from daomaiui.render.paint import DUI_STROKE_CENTER
+from daomaiui.view_canvas import view_canvas_shapes, DuiShape
+from daomaiui.view_model import DuiViewNode
+
+_CURVE_STEPS = 32
+
+
+def _fade(color: int, opacity: int) -> int:
+    if opacity >= 255:
+        return color
+    alpha = ((color >> 24) & 255) * opacity // 255
+    return (alpha << 24) | (color & 0xFFFFFF)
+
+
+def _shape_paint(ui: Ui, shape: DuiShape, ox: int, oy: int, unit: int, opacity: int) -> None:
+    """`ox`, `oy` and the results are 24.8 surface pixels; `unit` is the
+    surface pixels of 1000 CSS pixels."""
+    color = _fade(shape.color, opacity)
+    width = shape.width * unit * 256 // 1000
+    v = shape.values
+    if shape.kind == "P" or shape.kind == "F":
+        xs: list[int] = []
+        ys: list[int] = []
+        i = 0
+        while i < len(v):
+            xs.append(ox + v[i] * unit * 256 // 1000)
+            ys.append(oy + v[i + 1] * unit * 256 // 1000)
+            i += 2
+        if color == 0:
+            return
+        if shape.kind == "F":
+            ui.paint_polygon(xs, ys, color)
+        elif width > 0:
+            ui.paint_polyline(xs, ys, width, shape.closed, color)
+    elif shape.kind == "C":
+        if color == 0 or width <= 0:
+            return
+        px: list[int] = []
+        py: list[int] = []
+        n = _CURVE_STEPS
+        for i in range(n + 1):
+            a = (n - i) * (n - i) * (n - i)
+            b = 3 * (n - i) * (n - i) * i
+            c = 3 * (n - i) * i * i
+            d = i * i * i
+            x = a * v[0] + b * v[2] + c * v[4] + d * v[6]
+            y = a * v[1] + b * v[3] + c * v[5] + d * v[7]
+            px.append(ox + x * unit * 256 // (1000 * n * n * n))
+            py.append(oy + y * unit * 256 // (1000 * n * n * n))
+        ui.paint_polyline(px, py, width, False, color)
+    elif shape.kind == "O":
+        cx = ox + v[0] * unit * 256 // 1000
+        cy = oy + v[1] * unit * 256 // 1000
+        r = v[2] * unit * 256 // 1000
+        if r <= 0:
+            return
+        if color != 0:
+            ui.paint_circle(cx, cy, r, color)
+        if shape.stroke != 0 and width > 0:
+            ui.paint_circle_stroke(cx, cy, r, width, _fade(shape.stroke, opacity))
+    elif shape.kind == "R":
+        x = ox + v[0] * unit * 256 // 1000
+        y = oy + v[1] * unit * 256 // 1000
+        w = v[2] * unit * 256 // 1000
+        h = v[3] * unit * 256 // 1000
+        r = shape.radius * unit * 256 // 1000
+        if w <= 0 or h <= 0:
+            return
+        if color != 0:
+            ui.paint_rrect(x, y, w, h, r, color)
+        if shape.stroke != 0 and width > 0:
+            ui.paint_stroke(x, y, w, h, r, width, DUI_STROKE_CENTER, _fade(shape.stroke, opacity))
+
+
+def view_canvas_paint(node: DuiViewNode, ui: Ui, x: int, y: int, w: int, h: int, opacity: int = 255) -> None:
+    """Draw the shapes into the surface rectangle (x, y, w, h), clipped."""
+    unit = ui.px(1000)
+    ui.push_clip(x, y, w, h)
+    shapes = view_canvas_shapes(node)
+    for shape in shapes:
+        _shape_paint(ui, shape, x * 256, y * 256, unit, opacity)
+    ui.pop_clip()

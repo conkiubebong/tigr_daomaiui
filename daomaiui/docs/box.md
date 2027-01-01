@@ -16,6 +16,16 @@ Nodes: `box`, `text`, `icon` (Lucide name), `image`, `video`, `input`.
 Inputs emit `on` (or `name`) with the text, and `href` on Enter;
 `input_type = "password"` hides it. `tip` is the Web title.
 
+## Canvas
+
+`view_canvas(width, height, css, label)` (`daomaiui.view_canvas`) is a node
+for charts and other vector drawing; it works in box trees and in ordinary
+pages, and looks the same on native, WASM (the software rasterizer) and Web
+(inline SVG). Shapes are added with `view_canvas_line`, `_polyline`,
+`_polygon`, `_curve` (cubic), `_circle` and `_rect`; coordinates are CSS
+pixels from its top left, colours `#rrggbb` or `#rrggbbaa`, and drawing is
+clipped to its size. `view_overlay_add` remains native and WASM only.
+
 ## Viewport
 
 While the root's `width`/`height` differ from the real viewport the renderer

@@ -18,7 +18,8 @@ from daomaiui.view_focus_request import view_focus_take
 from daomaiui.view_box_css import BoxStyle, box_style, box_style_over
 from daomaiui.view_native_surface import _VIEW_NATIVE, view_native_emit, view_native_surface_input
 from daomaiui.view_native_gesture import view_gesture_frame, view_gesture_mods, view_gesture_box, view_gesture_target, view_gesture_keys, view_gesture_band, view_gesture_band_paint, view_gesture_scrolled
-from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, PHASE_CLICK, DUI_VIEW_RESIZE
+from daomaiui.view_canvas_native import view_canvas_paint
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_CANVAS, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, PHASE_CLICK, DUI_VIEW_RESIZE
 
 # mem keys of a scrolling box and of the resize report
 _BOX_MEM_OFFSET = 71
@@ -406,6 +407,9 @@ def _box_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], parent: _Text, 
     elif kind == VIEW_ICON:
         code = dui_lucide_cp(node.name)
         dui_icon_glyph_fx(ui, code, (x * 2 + w) * 128, (y * 2 + h) * 128, w * 256, _box_fade(text.color, style.opacity))
+    elif kind == VIEW_CANVAS:
+        _box_paint(ui, style, x, y, w, h)
+        view_canvas_paint(node, ui, x, y, w, h, style.opacity)
     elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
         _box_picture(node, ui, events, style, x, y, w, h)
     elif kind == VIEW_INPUT:

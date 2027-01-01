@@ -1,0 +1,144 @@
+# The portable vector surface (VIEW_CANVAS): shapes kept as text in the node,
+# so they travel through the view codec and look the same on native, WASM and
+# Web. Coordinates are whole CSS pixels from the top left of the canvas, colours
+# `#rgb`, `#rrggbb` or `#rrggbbaa`.
+#
+#   canvas = view_canvas(200, 100)
+#   view_canvas_polyline(canvas, [0, 90, 60, 20, 200, 50], "#dc2626", 3)
+
+from daomaiui.view_box_css import box_color
+from daomaiui.view_model import DuiViewNode, VIEW_CANVAS
+
+
+class DuiShape:
+    """One decoded shape. `kind` is "P" (polyline), "F" (filled polygon), "C"
+    (cubic curve), "O" (circle) or "R" (rectangle); colours are 0xAARRGGBB,
+    0 = none."""
+
+    kind: str
+    color: int
+    stroke: int
+    width: int
+    closed: bool
+    radius: int
+    values: list[int]
+
+    def __init__(self, kind: str):
+        self.kind = kind
+        self.color = 0
+        self.stroke = 0
+        self.width = 0
+        self.closed = False
+        self.radius = 0
+        self.values = []
+
+
+def view_canvas(width: int, height: int, css: str = "", label: str = "") -> DuiViewNode:
+    """An empty canvas of `width` x `height`. In a box tree `css` places it."""
+    node = DuiViewNode(VIEW_CANVAS)
+    node.width = width
+    node.height = height
+    node.css = css
+    node.label = label
+    return node
+
+
+def _canvas_add(node: DuiViewNode, fields: list[str]) -> None:
+    record = " ".join(fields)
+    node.value = record if node.value == "" else node.value + "|" + record
+
+
+def _canvas_color(color: str) -> str:
+    return color if color.startswith("#") and color.find(" ") < 0 and color.find("|") < 0 else "-"
+
+
+def _canvas_numbers(values: list[int]) -> str:
+    out: list[str] = []
+    for value in values:
+        out.append(str(value))
+    return " ".join(out)
+
+
+def view_canvas_polyline(node: DuiViewNode, points: list[int], color: str, width: int = 1, closed: bool = False) -> None:
+    """`points` is x0, y0, x1, y1, ...; joints and caps are round."""
+    _canvas_add(node, ["P", _canvas_color(color), str(width), "1" if closed else "0", _canvas_numbers(points)])
+
+
+def view_canvas_line(node: DuiViewNode, x0: int, y0: int, x1: int, y1: int, color: str, width: int = 1) -> None:
+    view_canvas_polyline(node, [x0, y0, x1, y1], color, width)
+
+
+def view_canvas_polygon(node: DuiViewNode, points: list[int], color: str) -> None:
+    _canvas_add(node, ["F", _canvas_color(color), _canvas_numbers(points)])
+
+
+def view_canvas_curve(node: DuiViewNode, points: list[int], color: str, width: int = 1) -> None:
+    """A cubic Bezier curve: `points` is x0, y0, cx0, cy0, cx1, cy1, x1, y1."""
+    _canvas_add(node, ["C", _canvas_color(color), str(width), _canvas_numbers(points)])
+
+
+def view_canvas_circle(node: DuiViewNode, cx: int, cy: int, r: int, fill: str = "", stroke: str = "", width: int = 1) -> None:
+    _canvas_add(node, ["O", _canvas_color(fill), _canvas_color(stroke), str(width), _canvas_numbers([cx, cy, r])])
+
+
+def view_canvas_rect(node: DuiViewNode, x: int, y: int, w: int, h: int, fill: str = "", radius: int = 0, stroke: str = "", width: int = 1) -> None:
+    _canvas_add(node, ["R", _canvas_color(fill), _canvas_color(stroke), str(width), str(radius), _canvas_numbers([x, y, w, h])])
+
+
+def _canvas_int(text: str) -> int:
+    """A decimal integer of a tree that may come from the network; 0 if not
+    one. Bounded so that the fixed-point coordinates cannot overflow."""
+    i = 1 if text.startswith("-") else 0
+    out = 0
+    while i < len(text):
+        digit = "0123456789".find(text[i])
+        if digit < 0:
+            return 0
+        out = min(1000000, out * 10 + digit)
+        i += 1
+    return -out if text.startswith("-") else out
+
+
+def view_canvas_shapes(node: DuiViewNode) -> list[DuiShape]:
+    """The shapes of a canvas node; a malformed record is left out."""
+    shapes: list[DuiShape] = []
+    if node.value == "":
+        return shapes
+    for record in node.value.split("|"):
+        fields = record.split(" ")
+        kind = fields[0]
+        start = 0
+        shape = DuiShape(kind)
+        if kind == "P" and len(fields) >= 8:
+            shape.color = box_color(fields[1])
+            shape.width = _canvas_int(fields[2])
+            shape.closed = fields[3] == "1"
+            start = 4
+        elif kind == "F" and len(fields) >= 8:
+            shape.color = box_color(fields[1])
+            start = 2
+        elif kind == "C" and len(fields) == 11:
+            shape.color = box_color(fields[1])
+            shape.width = _canvas_int(fields[2])
+            start = 3
+        elif kind == "O" and len(fields) == 7:
+            shape.color = box_color(fields[1])
+            shape.stroke = box_color(fields[2])
+            shape.width = _canvas_int(fields[3])
+            start = 4
+        elif kind == "R" and len(fields) == 9:
+            shape.color = box_color(fields[1])
+            shape.stroke = box_color(fields[2])
+            shape.width = _canvas_int(fields[3])
+            shape.radius = _canvas_int(fields[4])
+            start = 5
+        else:
+            continue
+        i = start
+        while i < len(fields):
+            shape.values.append(_canvas_int(fields[i]))
+            i += 1
+        if (kind == "P" or kind == "F") and len(shape.values) % 2 != 0:
+            continue
+        shapes.append(shape)
+    return shapes

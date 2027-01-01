@@ -16,7 +16,8 @@ from daomaiui.view_overlay import view_overlay_paint
 from daomaiui.view_ripple import view_ripple_paint
 from daomaiui.view_native_surface import _VIEW_NATIVE, view_native_emit, view_native_surface_input
 from daomaiui.view_box_native import view_box_render, view_box_resize, view_box_set_font
-from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, VIEW_BOX
+from daomaiui.view_model import DuiViewNode, DuiEvent, DuiApp, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, PHASE_CLICK, VIEW_BOX, VIEW_CANVAS
+from daomaiui.view_canvas_native import view_canvas_paint
 
 _VIEW_GRID_MIN_CELL_PT = 160
 _VIEW_CARD_PAD_PT = 12
@@ -490,6 +491,12 @@ def _view_node(node: DuiViewNode, ui: Ui, events: list[DuiEvent], form: str, slo
         clicked = _view_dialog(node, ui, events, form)
     elif kind == VIEW_IMAGE or kind == VIEW_VIDEO:
         clicked = _view_surface(node, ui, events)
+    elif kind == VIEW_CANVAS:
+        # Shrinks with the column it is in, as an <svg> with max-width does.
+        w = max(1, min(ui.px(max(1, node.width)), ui.available_width()))
+        h = max(1, ui.px(max(1, node.height)))
+        ui.allocate(w, h)
+        view_canvas_paint(node, ui, ui.ax, ui.ay, w, h)
     if node.node_id != "":
         # An open combo list and a dialog leave their rectangle only in `last`.
         if kind != VIEW_DIALOG and kind != VIEW_SELECT:

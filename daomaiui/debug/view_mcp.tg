@@ -68,7 +68,7 @@ class _Entry:
 
 
 def _kind_name(kind: int) -> str:
-    names = ["node", "page", "group", "text", "link", "form", "input", "button", "checkbox", "textarea", "select", "tabs", "slider", "progress", "row", "column", "grid", "dialog", "image", "video", "box", "icon"]
+    names = ["node", "page", "group", "text", "link", "form", "input", "button", "checkbox", "textarea", "select", "tabs", "slider", "progress", "row", "column", "grid", "dialog", "image", "video", "box", "icon", "canvas"]
     if kind > 0 and kind < len(names):
         return names[kind]
     return "node"

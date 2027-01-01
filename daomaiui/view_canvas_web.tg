@@ -1,0 +1,70 @@
+# Web renderer of VIEW_CANVAS nodes (daomaiui.view_canvas) as inline SVG. Every
+# attribute is rebuilt from decoded numbers, so nothing of the node's text
+# reaches the markup.
+
+from daomaiui.view_canvas import view_canvas_shapes, DuiShape
+from daomaiui.view_model import DuiViewNode
+from daomaiui.web.server_markup import web_escape_attr
+
+_HEX = "0123456789abcdef"
+
+
+def _paint(name: str, color: int) -> str:
+    """` fill="#rrggbb"` with its opacity, or ` fill="none"`."""
+    if color == 0:
+        return " " + name + "=\"none\""
+    out = "#"
+    shift = 20
+    while shift >= 0:
+        out = out + _HEX[(color >> shift) & 15]
+        shift -= 4
+    alpha = (color >> 24) & 255
+    attr = " " + name + "=\"" + out + "\""
+    if alpha < 255:
+        # Three decimals: 1000 + n keeps the leading zeros of n.
+        attr = attr + " " + name + "-opacity=\"0." + str(1000 + alpha * 1000 // 255)[1:4] + "\""
+    return attr
+
+
+def _points(v: list[int]) -> str:
+    out: list[str] = []
+    i = 0
+    while i < len(v):
+        out.append(str(v[i]) + "," + str(v[i + 1]))
+        i += 2
+    return " ".join(out)
+
+
+def _round_stroke(color: int, width: int) -> str:
+    return _paint("stroke", color if width > 0 else 0) + " stroke-width=\"" + str(max(0, width)) + "\" stroke-linecap=\"round\" stroke-linejoin=\"round\""
+
+
+def _shape_svg(shape: DuiShape) -> str:
+    v = shape.values
+    if shape.kind == "P":
+        tag = "polygon" if shape.closed else "polyline"
+        return "<" + tag + " points=\"" + _points(v) + "\" fill=\"none\"" + _round_stroke(shape.color, shape.width) + "/>"
+    if shape.kind == "F":
+        return "<polygon points=\"" + _points(v) + "\"" + _paint("fill", shape.color) + "/>"
+    if shape.kind == "C":
+        path = "M" + _points(v[0:2]) + "C" + _points(v[2:8])
+        return "<path d=\"" + path + "\" fill=\"none\"" + _round_stroke(shape.color, shape.width) + "/>"
+    stroke = _paint("stroke", shape.stroke if shape.width > 0 else 0) + " stroke-width=\"" + str(max(0, shape.width)) + "\""
+    if shape.kind == "O":
+        return ("<circle cx=\"" + str(v[0]) + "\" cy=\"" + str(v[1]) + "\" r=\"" + str(max(0, v[2])) + "\""
+            + _paint("fill", shape.color) + stroke + "/>")
+    return ("<rect x=\"" + str(v[0]) + "\" y=\"" + str(v[1]) + "\" width=\"" + str(max(0, v[2])) + "\" height=\"" + str(max(0, v[3]))
+        + "\" rx=\"" + str(max(0, shape.radius)) + "\"" + _paint("fill", shape.color) + stroke + "/>")
+
+
+def view_canvas_svg(node: DuiViewNode, attrs: str) -> str:
+    """The <svg> element of a canvas node; `attrs` is inserted in its tag."""
+    w = max(1, node.width)
+    h = max(1, node.height)
+    out: list[str] = ["<svg" + attrs + " width=\"" + str(w) + "\" height=\"" + str(h) + "\" viewBox=\"0 0 " + str(w) + " " + str(h)
+        + "\" role=\"img\" aria-label=\"" + web_escape_attr(node.label) + "\">"]
+    shapes = view_canvas_shapes(node)
+    for shape in shapes:
+        out.append(_shape_svg(shape))
+    out.append("</svg>")
+    return "".join(out)

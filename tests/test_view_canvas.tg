@@ -1,0 +1,68 @@
+from daomaiui.view import view_canvas, view_canvas_line, view_canvas_polygon, view_canvas_curve, view_canvas_circle, view_canvas_rect, view_canvas_polyline, view_page, view_add, view_encode_tree, view_decode_tree, view_render_web
+from daomaiui.view_canvas import view_canvas_shapes
+from daomaiui.web.server import WebDocument
+from daomaiui.core.context import Ui
+from daomaiui.core.types import UiInput
+from daomaiui.render.raster import UiFramebuffer, dui_render_images
+from daomaiui.view_native import view_render_native, view_native_images
+from daomaiui.view_model import DuiViewNode, view_box
+
+# The portable canvas: codec round trip, SVG, and the native pixels.
+# Run: daomai run --native --mem-stats --path . tests\test_view_canvas.tg
+
+
+def sample() -> DuiViewNode:
+    canvas = view_canvas(100, 60, "left:0px;top:0px;width:100px;height:60px", "chart \"a\"")
+    view_canvas_rect(canvas, 0, 0, 100, 60, "#ffffff")
+    view_canvas_polygon(canvas, [10, 50, 30, 10, 50, 50], "#ff0000")
+    view_canvas_line(canvas, 60, 30, 95, 30, "#0000ff", 4)
+    view_canvas_curve(canvas, [0, 55, 30, 35, 70, 75, 100, 55], "#00ff00", 2)
+    view_canvas_circle(canvas, 75, 12, 8, "#000000", "#00000080", 2)
+    view_canvas_polyline(canvas, [1, 1, 5, 1, 5, 5], "\"><script>", 1)
+    return canvas
+
+
+canvas = sample()
+shapes = view_canvas_shapes(canvas)
+assert len(shapes) == 6
+assert shapes[1].color == 0xFFFF0000 and shapes[5].color == 0, "a bad colour draws nothing"
+
+canvas.value += "|P #fff|Z 1|F #fff 1 2 3 4 5 6 7"
+assert len(view_canvas_shapes(canvas)) == 6, "malformed records are dropped"
+
+again = view_decode_tree(view_encode_tree(canvas))
+assert again.value == canvas.value and again.width == 100 and again.height == 60
+
+page = view_page("c")
+view_add(page, canvas)
+doc = WebDocument()
+view_render_web(page, doc)
+html = "".join(doc.body)
+assert "<svg" in html and "<polygon points=\"10,50 30,10 50,50\" fill=\"#ff0000\"/>" in html, html
+assert "d=\"M0,55C30,35 70,75 100,55\"" in html and "stroke-opacity=\"0.501\"" in html, html
+assert "<script>" not in html and "chart &quot;a&quot;" in html, html
+
+ui = Ui()
+inp = UiInput()
+inp.screen_w = 120
+inp.screen_h = 80
+root = view_box("left:0px;top:0px;width:120px;height:80px;background:#808080")
+view_add(root, sample())
+ui.begin_frame(inp)
+view_render_native(root, ui)
+ui.end_frame()
+fb = UiFramebuffer()
+fb.resize(120, 80)
+dui_render_images(fb, ui.draw, view_native_images())
+
+
+def at(x: int, y: int) -> int:
+    return int(fb.pix[y * 120 + x]) & 0xFFFFFF
+
+
+assert at(30, 35) == 0xFF0000, "polygon " + str(at(30, 35))
+assert at(80, 30) == 0x0000FF, "line " + str(at(80, 30))
+assert at(75, 12) == 0x000000, "circle " + str(at(75, 12))
+assert at(2, 30) == 0xFFFFFF, "rect " + str(at(2, 30))
+assert at(110, 70) == 0x808080, "outside the canvas " + str(at(110, 70))
+print("ALL VIEW CANVAS CHECKS PASSED")

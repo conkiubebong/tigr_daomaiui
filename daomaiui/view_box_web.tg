@@ -4,7 +4,8 @@
 from daomaiui.web.server import WebDocument
 from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url
 from daomaiui.kit.icons_lucide import dui_lucide_cp
-from daomaiui.view_model import DuiViewNode, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, VIEW_LINK
+from daomaiui.view_model import DuiViewNode, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, VIEW_LINK, VIEW_CANVAS
+from daomaiui.view_canvas_web import view_canvas_svg
 
 
 # The text face of native and WASM (Tigr Sans), so line breaks and widths match.
@@ -108,8 +109,8 @@ def _box_web_pointer(doc: WebDocument, node: DuiViewNode) -> str:
 
 def _box_web_kind(node: DuiViewNode) -> str:
     """data-k / data-n: what the view MCP reads back from the page."""
-    names = ["box", "text", "icon", "image", "video", "input", "textarea", "link"]
-    kinds = [VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, VIEW_LINK]
+    names = ["box", "text", "icon", "image", "video", "input", "textarea", "link", "canvas"]
+    kinds = [VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, VIEW_LINK, VIEW_CANVAS]
     out = ""
     for i in range(len(kinds)):
         if kinds[i] == node.kind:
@@ -193,6 +194,8 @@ def _box_web_node(node: DuiViewNode, doc: WebDocument, root: bool) -> None:
         code = dui_lucide_cp(node.name)
         mark = "&#" + str(code) + ";" if code > 0 else ""
         doc.body.append("<i class=\"" + classes + " dxi\"" + attrs + " aria-hidden=\"true\" style=\"" + web_escape_attr(css + size) + "\">" + mark + "</i>")
+    elif node.kind == VIEW_CANVAS:
+        doc.body.append(view_canvas_svg(node, " class=\"" + classes + "\"" + attrs + " style=\"" + web_escape_attr(css) + "\""))
     elif node.kind == VIEW_IMAGE:
         doc.body.append("<img class=\"" + classes + "\"" + attrs + " src=\"" + web_escape_attr(web_safe_url(node.src))
             + "\" alt=\"" + web_escape_attr(node.label) + "\"" + _box_web_pointer(doc, node) + " style=\"" + web_escape_attr(css) + "\">")
