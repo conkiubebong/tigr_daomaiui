@@ -15,7 +15,9 @@
 <pre id="dui-error"></pre>
 <script src="dui_wasm.js"></script>
 <script>
-  // index.html?wasm=app.wasm&font=font.ttf&bold=font-bold.ttf (these are the defaults)
+  // index.html?wasm=app.wasm&font=font.ttf&bold=font-bold.ttf&icons=lucide.ttf (these are the defaults).
+  // For the look of the native build copy resources/fonts/TigrUI-Regular.ttf to font.ttf,
+  // TigrUI-Semibold.ttf to font-bold.ttf and resources/lucide.ttf next to this page.
   (function () {
     var q = new URLSearchParams(location.search);
     // Remote gateway and MCP: ?remote=ws://host:port&mcp=PORT#token=..&mcp_token=..
@@ -26,6 +28,7 @@
       wasm: q.get("wasm") || "app.wasm",
       font: q.get("font") || "font.ttf",
       bold: q.get("bold") || "font-bold.ttf",
+      faces: [q.get("icons") || "lucide.ttf"],
       remote: q.get("remote") ? { url: q.get("remote"), token: secret.get("token") || "" } : null,
       mcp: q.get("mcp") ? { port: q.get("mcp"), token: secret.get("mcp_token") || "" } : null,
       onError: function (message) { document.getElementById("dui-error").textContent += message + "\n"; },

@@ -1,7 +1,8 @@
 # From the repository root:
 #   daomai build examples/portable_app/main_wasm.tg --wasm --path . -o dist/app.wasm
-# Copy daomaiui/web/wasm_host/* and two TrueType files (font.ttf, font-bold.ttf,
-# covering Vietnamese) into dist/, then serve dist/ with any static HTTP server.
+# Copy daomaiui/web/wasm_host/*, daomaiui/resources/lucide.ttf and two TrueType
+# files covering Vietnamese (font.ttf, font-bold.ttf; daomaiui/resources/fonts/
+# TigrUI-*.ttf give the native look) into dist/, then serve dist/ with any static HTTP server.
 # (`daomai web-dev` of 0.2.46 sends every file one byte short: app.wasm breaks.)
 
 from app import PortableApp

@@ -191,7 +191,12 @@ run_web(MyApp(), 8080, "ws://127.0.0.1:9000/ws/preview")  # "" without video
 ```
 
 Run with `daomai run --path . --path <tigr_net> main_web.tg` (Windows only for
-now). Each browser session gets `app.new_session()`; events are checked for
+now). The server also serves the library's fonts (`/dui-font.ttf`,
+`/dui-font-bold.ttf`: Tigr Sans, the text face of native and WASM, and
+`/lucide.ttf`), read from `modules/tigr_daomaiui/...` or `daomaiui/...` under
+the working directory; without them the browser falls back to its system font.
+For a picture of an image node, call `run_web_image("logo.png", "path/to/logo.png")`
+before `run_web` (native: `view_native_load_image`). Each browser session gets `app.new_session()`; events are checked for
 same origin and replayed into `app.update`. Scripts are sent only for the
 interactions a page uses. A `ws://` video URL is relayed as `/video`.
 `DuiEvent.node` carries the emitting node's `node_id`. A session's app gets

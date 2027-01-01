@@ -40,6 +40,20 @@ def main():
         vy.append(u * size_64 * 4 // 1000)
     _dui_hint_outline(fc, vx, vy, on, ends, size_64)
     assert vx[0] % 256 == 0 and vx[2] - vx[0] == 256, "a thin stem is one whole column"
+    # An accent above a letter only moves: its slant survives the fitting.
+    gx: list[int] = []
+    gy: list[int] = []
+    for u in [0, 0, 400, 400, 120, 260, 300, 160]:
+        gx.append(u * size_64 * 4 // 1000)
+    for u in [0, 530, 530, 0, 600, 730, 730, 600]:
+        gy.append(u * size_64 * 4 // 1000)
+    shape = gy[5] - gy[4]
+    lean = gx[5] - gx[4]
+    gon: list[int] = [1, 1, 1, 1, 1, 1, 1, 1]
+    gends: list[int] = [3, 7]
+    _dui_hint_outline(fc, gx, gy, gon, gends, size_64)
+    assert gy[5] - gy[4] == shape and gx[5] - gx[4] == lean, "the accent keeps its shape"
+    assert gy[4] % 256 == 0 and gy[4] >= gy[1] + 256, "it stands a row above the letter"
     fc.blue_cap = 0
     assert not dui_hint_wanted(fc, ord("a"), size_64), "a face without x and H is not"
     assert dui_hint_wanted(fc, 0xE158, size_64), "an icon face is"

@@ -8,7 +8,7 @@ from daomaiui.web.server import WebDocument
 from daomaiui.web.server_markup import web_escape_text, web_escape_attr, web_safe_url, _web_semantic_attrs
 from daomaiui.theme.viewphone import ViewphonePalette, dui_viewphone_palette_light
 from daomaiui.view_model import DuiViewNode, VIEW_PAGE, VIEW_GROUP, VIEW_TEXT, VIEW_LINK, VIEW_FORM, VIEW_INPUT, VIEW_BUTTON, VIEW_CHECKBOX, VIEW_TEXTAREA, VIEW_SELECT, VIEW_TABS, VIEW_SLIDER, VIEW_PROGRESS, VIEW_ROW, VIEW_COLUMN, VIEW_GRID, VIEW_DIALOG, VIEW_IMAGE, VIEW_VIDEO, VIEW_BOX
-from daomaiui.view_box_web import view_box_render_web
+from daomaiui.view_box_web import view_box_render_web, view_web_text_faces, DUI_WEB_TEXT_STACK
 
 
 def _css_hex(value: int) -> str:
@@ -39,21 +39,35 @@ def _view_theme_css() -> str:
     modal_radius = str(p.radius_modal_px) + "px"
     height = str(p.control_h_px) + "px"
     pad = str(p.pad_y_px) + "px " + str(p.pad_x_px) + "px"
-    css = ":root{" + vars + "}"
-    css = css + "*{box-sizing:border-box}body{margin:0;background:var(--dui-canvas);color:var(--dui-text);font:" + str(p.font_body_px) + "px/1.45 'Segoe UI',system-ui,sans-serif}"
+    css = ":root{" + vars + "}" + view_web_text_faces()
+    css = css + "*{box-sizing:border-box}body{margin:0;background:var(--dui-canvas);color:var(--dui-text);font:" + str(p.font_body_px) + "px/1.45 " + DUI_WEB_TEXT_STACK + "}"
     css = css + ".dui-page{display:flex;flex-direction:column;align-items:flex-start;padding:16px;gap:8px}"
     css = css + "h1,p{margin:0}h1{font-size:" + str(p.font_heading_px) + "px;font-weight:600}a{color:var(--dui-accent)}"
     css = css + "[style*='border-width']{border-style:solid;border-color:var(--dui-line2)}"
     css = css + "form,.dui-group,.dui-column{display:flex;flex-direction:column;align-items:flex-start;gap:8px}"
     css = css + ".dui-row{display:flex;flex-direction:row;flex-wrap:wrap;align-items:center;align-self:stretch}"
     css = css + ".dui-grid{display:grid;align-self:stretch;align-items:start}.dui-grid>*{min-width:0}"
-    css = css + ".dui-group{background:var(--dui-panel);border:1px solid var(--dui-line);border-radius:" + str(p.radius_card_px) + "px;padding:12px}.dui-row>.dui-group{flex:1 1 0;min-width:0}"
-    css = css + "button,input,select,textarea{font:inherit;color:inherit;border-radius:" + radius + "}"
-    css = css + "button{min-height:" + height + ";padding:" + pad + ";border:0;background:var(--dui-btn);cursor:pointer}button:hover{background:var(--dui-btn-hover)}button:active{background:var(--dui-btn-active)}"
-    css = css + "input:not([type=checkbox]):not([type=range]),select,textarea{min-height:" + height + ";width:200px;max-width:100%;padding:" + pad + ";background:var(--dui-input);border:1px solid var(--dui-line2)}textarea{min-height:80px}"
+    css = css + ".dui-group{background:var(--dui-panel);border:1px solid var(--dui-line);border-radius:" + str(p.radius_card_px) + "px;padding:11px}.dui-row>.dui-group{flex:1 1 0;min-width:0}.dui-page>.dui-group,.dui-column>.dui-group,form>.dui-group{align-self:stretch}"
+    css = css + "button,input,select,textarea{font:inherit;line-height:20px;color:inherit;border-radius:" + radius + "}"
+    css = css + "button{min-height:" + height + ";padding:" + pad + ";border:0;background:var(--dui-btn);color:var(--dui-accent);cursor:pointer}button:hover{background:var(--dui-btn-hover)}button:active{background:var(--dui-btn-active)}"
+    css = css + "input:not([type=checkbox]):not([type=range]),select,textarea{min-height:" + height + ";width:200px;max-width:100%;padding:" + str(p.pad_y_px - 1) + "px " + str(p.pad_x_px) + "px;background:var(--dui-input);border:1px solid var(--dui-line2)}textarea{min-height:80px}"
     css = css + "::placeholder{color:var(--dui-hint)}:focus-visible{outline:none;border-color:var(--dui-accent);box-shadow:0 0 0 " + str(p.focus_halo_px) + "px var(--dui-halo)}"
-    css = css + "input[type=checkbox],input[type=range]{accent-color:var(--dui-accent)}input[type=checkbox]{width:16px;height:16px;margin:0 6px 0 0;vertical-align:-3px}input[type=range]{width:" + str(p.slider_w_px) + "px}"
-    css = css + "progress{width:200px;height:" + str(p.progress_h_px) + "px;accent-color:var(--dui-accent)}"
+    # Select, slider and progress are redrawn with the sizes the native widgets use.
+    slider_w = str(p.slider_w_px) + "px"
+    knob = str(p.slider_knob_px) + "px"
+    half = str(p.slider_knob_px // 2) + "px"
+    bar = str(p.progress_h_px) + "px"
+    bar_margin = str((p.control_h_px - p.progress_h_px) // 2) + "px"
+    bar_radius = str(p.progress_h_px // 2) + "px"
+    css = css + "input[type=checkbox]{accent-color:var(--dui-accent);width:16px;height:16px;margin:0 8px 0 0;vertical-align:-3px}"
+    chevron = "transparent calc(50% - 1px),var(--dui-muted) calc(50% - .5px) calc(50% + .5px),transparent calc(50% + 1px)) no-repeat right "
+    css = css + "select{appearance:none;width:" + slider_w + ";background:linear-gradient(45deg," + chevron + "20px center/6px 6px,linear-gradient(-45deg," + chevron + "14px center/6px 6px var(--dui-input)}"
+    fill = "calc(" + half + " + (100% - " + knob + ") * var(--dui-p,0))"
+    css = css + "input[type=range]{appearance:none;width:" + slider_w + ";height:" + height + ";margin:0;padding:0;border:0;background:linear-gradient(to right,var(--dui-accent) " + fill + ",var(--dui-line2) 0) center/100% " + str(p.slider_track_px) + "px no-repeat}"
+    thumb = "appearance:none;width:" + knob + ";height:" + knob + ";border:0;border-radius:50%;background:radial-gradient(circle,var(--dui-accent) 0 " + str(p.slider_dot_px / 2) + "px,#fff " + str(p.slider_dot_px / 2 + 1) + "px);box-shadow:0 1px 3px #0000004d"
+    css = css + "input[type=range]::-webkit-slider-thumb{-webkit-" + thumb + "}input[type=range]::-moz-range-thumb{" + thumb + "}"
+    css = css + "progress{appearance:none;display:block;width:" + slider_w + ";height:" + bar + ";margin:" + bar_margin + " 0;border:0;border-radius:" + bar_radius + ";overflow:hidden;background:var(--dui-line);color:var(--dui-accent)}"
+    css = css + "progress::-webkit-progress-bar{background:var(--dui-line)}progress::-webkit-progress-value{background:var(--dui-accent);border-radius:" + bar_radius + "}progress::-moz-progress-bar{background:var(--dui-accent);border-radius:" + bar_radius + "}"
     css = css + "[role=tablist]{display:flex;flex-wrap:wrap;gap:8px}[role=tab]{color:var(--dui-accent)}[role=tab][aria-selected=true]{background:var(--dui-accent);color:var(--dui-on-accent)}[role=tab][aria-selected=true]:hover{background:var(--dui-strong)}"
     css = css + ".dui-media{display:block;align-self:flex-start;max-width:100%;max-height:80vh;width:auto;height:auto;background:var(--dui-tile);border-radius:" + str(p.radius_tile_px) + "px}.dui-media[data-dui-pointer]{touch-action:none;cursor:pointer;user-select:none}"
     css = css + ".dui-scrim{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;padding:16px;background:#2a1a1a59}"
@@ -236,7 +250,11 @@ def view_render_web(node: DuiViewNode, doc: WebDocument) -> None:
             i += 1
         doc.body.append("</div>")
     elif node.kind == VIEW_SLIDER:
-        doc.range_input(node.name, node.number_value, node.minimum, node.maximum, node.node_id, "slider", inline_style)
+        # The track is filled up to the knob from this property.
+        span = max(1, node.maximum - node.minimum)
+        at_knob = max(0, min(span, node.number_value - node.minimum)) * 1000 // span
+        share = "--dui-p:" + str(at_knob // 1000) + "." + str(1000 + at_knob % 1000)[1:4]
+        doc.range_input(node.name, node.number_value, node.minimum, node.maximum, node.node_id, "slider", share if inline_style == "" else share + ";" + inline_style)
     elif node.kind == VIEW_PROGRESS:
         doc.progress(node.number_value, node.total, node.label, node.node_id, "progress", inline_style)
     if _view_action(node) != "" and (node.kind == VIEW_INPUT or node.kind == VIEW_CHECKBOX or node.kind == VIEW_TEXTAREA or node.kind == VIEW_SELECT or node.kind == VIEW_SLIDER):

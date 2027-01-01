@@ -8,7 +8,12 @@
 # is relayed through this server, so the browser stays on one origin and the
 # producer sees no foreign Origin; a wss:// URL is opened by the browser itself.
 # A session's app gets `close()` when it is evicted.
+#
+# The server also serves the text and icon fonts of the library, and the
+# pictures the application names with `run_web_image(src, png_path)` (the Web
+# side of `view_native_load_image`). Nothing else is read from disk.
 
+import fs
 from tigr_net import listen_numeric, Listener, Conn, Poller, READABLE, dial, now_ms, NET_E_WOULDBLOCK
 from daomaiui.web.server import WebDocument, WEB_MODE_ENHANCED
 from daomaiui.web.server_markup import web_escape_attr, web_safe_url
@@ -21,6 +26,70 @@ WEB_VIEW_MAX_REQUEST = 65536
 WEB_VIEW_MAX_SESSIONS = 256
 WEB_VIEW_MAX_CONNECTIONS = 128
 WEB_VIEW_REQUEST_MS = 15000
+
+
+class _WebFiles:
+    """URL path -> file on disk and content type; bytes are kept once read."""
+    urls: list[str]
+    files: list[str]
+    types: list[str]
+    cache: dict[str, list[u8]]
+
+    def __init__(self):
+        self.urls = []
+        self.files = []
+        self.types = []
+        self.cache = {}
+
+
+_WEB_FILES = _WebFiles()
+
+
+def run_web_image(src: str, png_path: str) -> None:
+    """Serve `png_path` to the image nodes with this src. Call before `run_web`."""
+    url = src if src.startswith("/") else "/" + src
+    _WEB_FILES.urls.append(url)
+    _WEB_FILES.files.append(png_path)
+    _WEB_FILES.types.append("image/png")
+
+
+def _library_file(name: str) -> str:
+    """A file of daomaiui/resources, for an installed module or a source checkout."""
+    installed = "modules/tigr_daomaiui/daomaiui/resources/" + name
+    if fs.exists(installed):
+        return installed
+    return "daomaiui/resources/" + name
+
+
+def web_view_file(url: str) -> tuple[str, str]:
+    """(file, content type) served for this URL path, ("", "") when none is."""
+    if url == "/dui-font.ttf":
+        return (_library_file("fonts/TigrUI-Regular.ttf"), "font/ttf")
+    if url == "/dui-font-bold.ttf":
+        return (_library_file("fonts/TigrUI-Semibold.ttf"), "font/ttf")
+    if url == "/lucide.ttf":
+        return (_library_file("lucide.ttf"), "font/ttf")
+    i = 0
+    while i < len(_WEB_FILES.urls):
+        if _WEB_FILES.urls[i] == url:
+            return (_WEB_FILES.files[i], _WEB_FILES.types[i])
+        i += 1
+    return ("", "")
+
+
+def _send_file(conn: Conn, path: str, content_type: str) -> None:
+    if path not in _WEB_FILES.cache:
+        if not fs.exists(path):
+            _send(conn, _plain("404 Not Found"))
+            return
+        data: list[u8] = []
+        for value in fs.read_bytes(path):
+            data.append(u8(value))
+        _WEB_FILES.cache[path] = data
+    size = len(_WEB_FILES.cache[path])
+    if _send(conn, "HTTP/1.1 200 OK\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(size)
+            + "\r\nCache-Control: max-age=3600\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n") >= 0:
+        conn.write(_WEB_FILES.cache[path], 0, size)
 
 
 @extern("C", dll="advapi32.dll", name="SystemFunction036")
@@ -412,7 +481,14 @@ class _WebLoop:
             _send(slot.conn, _plain("502 Bad Gateway"))
         else:
             try:
-                _send(slot.conn, self.web.respond(head, body))
+                parts = first.split(" ")
+                found = ("", "")
+                if len(parts) == 3 and parts[0] == "GET" and self.web.host_allowed(head):
+                    found = web_view_file(parts[1])
+                if found[0] != "":
+                    _send_file(slot.conn, found[0], found[1])
+                else:
+                    _send(slot.conn, self.web.respond(head, body))
             except Exception as error:
                 print("run_web: request failed: " + str(error))
                 _send(slot.conn, _plain("500 Internal Server Error"))

@@ -231,6 +231,36 @@ def _dui_hint_on_blue(a: int, b: int, blue_src: list[int], near: int) -> bool:
             return True
     return False
 
+def _dui_hint_marks(ys: list[int], ends: list[int], xh: int, cap: int, slack: int, shift: list[int]) -> None:
+    """Find the accents of a letter: contours wholly above the x-height (or the
+    cap height) of a glyph that also sits on the baseline. `shift` gets one
+    value per point, -1 for the letter itself, else the height (x or cap) the
+    accent stands on."""
+    lows: list[int] = []
+    s = 0
+    letter = False
+    for e in ends:
+        low = ys[s]
+        for i in range(s, e + 1):
+            low = min(low, ys[i])
+        lows.append(low)
+        if low <= slack:
+            letter = True
+        s = e + 1
+    s = 0
+    k = 0
+    for e in ends:
+        on_height = -1
+        if letter and lows[k] > cap + slack:
+            on_height = cap
+        elif letter and lows[k] > xh + slack:
+            on_height = xh
+        for i in range(s, e + 1):
+            shift.append(on_height)
+        s = e + 1
+        k += 1
+
+
 def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], ends: list[int], size_64: int):
     """Grid-fit a scaled outline (1/256 px, y up, pen at x = 0) in place."""
     if fc.blue_x < 0:
@@ -239,10 +269,9 @@ def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], 
     em = size_64 * 4
     none_src: list[int] = []
     none_dst: list[int] = []
-    # Vertical stems: snapped across the pixel columns, measured on the unfitted y.
     mx = _DuiHintMap()
-    _dui_hint_axis(mx, xs, ys, on, ends, -1, em, none_src, none_dst, True)
     if fc.blue_cap == 0:                     # icons: both directions, no heights
+        _dui_hint_axis(mx, xs, ys, on, ends, -1, em, none_src, none_dst, True)
         rows = _DuiHintMap()
         _dui_hint_axis(rows, ys, xs, on, ends, 1, em, none_src, none_dst, True)
         _dui_hint_apply(mx, xs)
@@ -258,6 +287,61 @@ def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], 
     _dui_hint_add(my, 0, 0)
     _dui_hint_add(my, xh, nxh)
     _dui_hint_add(my, cap, ncap)
-    _dui_hint_axis(my, ys, xs, on, ends, 1, em, blue_src, blue_dst)
-    _dui_hint_apply(mx, xs)
-    _dui_hint_apply(my, ys)
+    # Accents keep their shape: snapping their thin slanted strokes to pixels
+    # turns a tilde into a bar and an acute into a dot. They only move, all by
+    # one amount, so a stack (circumflex and acute) stays together.
+    on_height: list[int] = []
+    _dui_hint_marks(ys, ends, xh, cap, em // 25, on_height)
+    bx: list[int] = []
+    by: list[int] = []
+    bon: list[int] = []
+    bends: list[int] = []
+    low = 0
+    stands = -1
+    s = 0
+    for e in ends:
+        for i in range(s, e + 1):
+            if on_height[i] < 0:
+                bx.append(xs[i])
+                by.append(ys[i])
+                bon.append(on[i])
+            elif stands < 0 or ys[i] < low:
+                low = ys[i]
+                stands = on_height[i]
+        if on_height[s] < 0:
+            bends.append(len(by) - 1)
+        s = e + 1
+    # Vertical stems: snapped across the pixel columns, measured on the unfitted y.
+    _dui_hint_axis(mx, bx, by, bon, bends, -1, em, none_src, none_dst, True)
+    _dui_hint_axis(my, by, bx, bon, bends, 1, em, blue_src, blue_dst)
+    left = 0
+    right = 0
+    seen = False
+    for i in range(len(xs)):
+        if on_height[i] >= 0:
+            left = xs[i] if not seen else min(left, xs[i])
+            right = xs[i] if not seen else max(right, xs[i])
+            seen = True
+    across: list[int] = [(left + right) // 2]
+    _dui_hint_apply(mx, across)
+    slide = across[0] - (left + right) // 2
+    move = 0
+    if stands >= 0:
+        # The bottom of the accents lands on a pixel row, a row above the letter at least.
+        top = nxh if stands == xh else ncap
+        move = max(top + 256, _dui_hint_round(low + top - stands)) - low
+    i = 0
+    while i < len(ys):
+        if on_height[i] >= 0:
+            xs[i] = xs[i] + slide
+        else:
+            col: list[int] = [xs[i]]
+            _dui_hint_apply(mx, col)
+            xs[i] = col[0]
+        if on_height[i] < 0:
+            one: list[int] = [ys[i]]
+            _dui_hint_apply(my, one)
+            ys[i] = one[0]
+        else:
+            ys[i] = ys[i] + move
+        i += 1

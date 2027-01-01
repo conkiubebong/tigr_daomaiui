@@ -7,6 +7,16 @@ from daomaiui.kit.icons_lucide import dui_lucide_cp
 from daomaiui.view_model import DuiViewNode, VIEW_BOX, VIEW_TEXT, VIEW_ICON, VIEW_IMAGE, VIEW_VIDEO, VIEW_INPUT, VIEW_TEXTAREA, VIEW_LINK
 
 
+# The text face of native and WASM (Tigr Sans), so line breaks and widths match.
+# run_web serves both files; elsewhere the stack falls back to the system font.
+DUI_WEB_TEXT_STACK = "dui-text,'Segoe UI',system-ui,sans-serif"
+
+
+def view_web_text_faces() -> str:
+    return ("@font-face{font-family:dui-text;font-weight:100 500;src:url(/dui-font.ttf)}"
+        + "@font-face{font-family:dui-text;font-weight:600 900;src:url(/dui-font-bold.ttf)}")
+
+
 class _BoxWeb:
     icon_url: str
     faces: list[str]         # extra @font-face rules
@@ -17,7 +27,7 @@ class _BoxWeb:
         self.icon_url = "/lucide.ttf"
         self.faces = []
         self.families = ["display", "mono", "body"]
-        self.stacks = ["Bahnschrift,'DIN Alternate','Segoe UI',sans-serif", "Consolas,monospace", "Arial,Helvetica,sans-serif"]
+        self.stacks = ["Bahnschrift,'DIN Alternate','Segoe UI',sans-serif", "Consolas,monospace", DUI_WEB_TEXT_STACK]
 
 
 _BOX_WEB = _BoxWeb()
@@ -31,18 +41,18 @@ def view_box_web_fonts(icon_url: str, faces: list[str]) -> None:
 
 
 def _box_web_base() -> str:
-    css = "@font-face{font-family:dui-icons;src:url(" + _BOX_WEB.icon_url + ")}"
+    css = "@font-face{font-family:dui-icons;src:url(" + _BOX_WEB.icon_url + ")}" + view_web_text_faces()
     for face in _BOX_WEB.faces:
         css = css + face
     css = css + ".dx{position:absolute;box-sizing:border-box;margin:0;padding:0}.dx::-webkit-scrollbar{width:8px;height:8px}.dx::-webkit-scrollbar-thumb{background:#e3cdc9;border-radius:4px}"
-    css = css + ".dxroot{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden;color:#333333;font:14px/normal Arial,Helvetica,sans-serif;white-space:pre;-webkit-tap-highlight-color:transparent}"
+    css = css + ".dxroot{position:fixed;left:0;top:0;right:0;bottom:0;overflow:hidden;color:#333333;font:14px/normal " + DUI_WEB_TEXT_STACK + ";white-space:pre;-webkit-tap-highlight-color:transparent}"
     css = css + ".dxi{font-family:dui-icons;font-style:normal;text-align:center;pointer-events:none}"
-    css = css + "[data-dui-click]{cursor:pointer;user-select:none}.dxin::placeholder{color:#b09a9a}"
+    css = css + "[data-dui-click]{cursor:pointer;user-select:none}.dxin::placeholder{color:#9ca3af}"
     # A field has no frame of its own, whatever the page styles for inputs: the
     # box around it draws the one focus ring (--focus-border, --focus-shadow).
-    css = css + "input.dx.dxin,input.dx.dxin:focus,input.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;font:inherit;color:inherit}"
+    css = css + "input.dx.dxin,input.dx.dxin:focus,input.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;padding:0;font:inherit;color:inherit}"
     css = css + "input.dx.dxin:-webkit-autofill,input.dx.dxin:-webkit-autofill:focus{-webkit-text-fill-color:#333333;-webkit-box-shadow:0 0 0 100px #ffffff inset;transition:background-color 100000s}"
-    css = css + "textarea.dx.dxin,textarea.dx.dxin:focus,textarea.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;width:auto;font:inherit;color:inherit;resize:none;white-space:pre-wrap;overflow:auto}"
+    css = css + "textarea.dx.dxin,textarea.dx.dxin:focus,textarea.dx.dxin:focus-visible{border:0;outline:0;box-shadow:none;background:transparent;min-height:0;max-width:none;width:auto;padding:0;font:inherit;color:inherit;resize:none;white-space:pre-wrap;overflow:auto}"
     css = css + ".dx[style*='--focus-border']:focus-within{border-color:var(--focus-border)!important}.dx[style*='--focus-shadow']:focus-within{box-shadow:var(--focus-shadow)!important}"
     css = css + "canvas.dx[data-dui-pointer]{touch-action:none;cursor:pointer;outline:0}"
     css = css + ".dxhb:hover{background:var(--hb)!important}.dxhc:hover{color:var(--hc)!important}.dxhs:hover{box-shadow:var(--hs)!important}.dxhr:hover{border-color:var(--hr)!important}"

@@ -55,7 +55,12 @@ border-color.
 ## Fonts
 
 - Icons: Lucide (`resources/lucide.ttf`). Native: `dui_icon_font_load(path)`.
-  Web: `view_box_web_fonts(url, faces)` (default `/lucide.ttf`). WASM: the host
-  option `faces: [icons, display, mono]`.
+  Web: `view_box_web_fonts(url, faces)` (default `/lucide.ttf`, served by
+  `run_web`). WASM: the host option `faces: [icons, display, mono]`;
+  `wasm_host/index.html` loads `lucide.ttf` from its own folder.
+- Same look on every target: the Web page loads Tigr Sans from `/dui-font.ttf`
+  and `/dui-font-bold.ttf`; for WASM copy `resources/fonts/TigrUI-Regular.ttf`
+  to `font.ttf` and `TigrUI-Semibold.ttf` to `font-bold.ttf`. WASM then draws
+  the same pixels as native; a browser rasterizes Web text itself.
 - `display`, `mono`, `body`: native `view_box_set_font(family, regular, bold)`;
   otherwise the style's face.
