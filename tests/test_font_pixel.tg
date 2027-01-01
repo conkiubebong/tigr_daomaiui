@@ -6,7 +6,7 @@ and the Lucide icons (none of the Latin text)."""
 import fs
 
 from daomaiui.text.font_default_file import _dui_default_pixel_faces
-from daomaiui.text.font_registry import dui_fonts_load_file, dui_fonts_count, dui_fonts_text_advance, dui_fonts_text_advance_64, dui_fonts_text_index_at, dui_fonts_text_fit, dui_fonts_draw_text, dui_fonts_line_height, dui_fonts_ascent, dui_font_family, dui_font_family_add, dui_font_family_handle
+from daomaiui.text.font_registry import dui_fonts_load_file, dui_fonts_count, dui_fonts_text_advance, dui_fonts_text_advance_64, dui_fonts_text_index_at, dui_fonts_text_fit, dui_fonts_draw_text, dui_fonts_line_height, dui_fonts_ascent, dui_font_family, dui_font_family_add, dui_font_family_handle, dui_default_pixel_faces_set
 from daomaiui.text.font_pixel import dui_font_pixel_face_load_file, dui_font_pixel_face_load_bytes, dui_font_pixel_face_has
 from daomaiui.text.font_size import dui_font_resize_64
 from daomaiui.text.font_registry_state import _DUI_FONTS
@@ -117,9 +117,21 @@ def main():
     semi_12 = dui_fonts_text_advance_64(TEXT, handle(semi, 12))
     _dui_default_pixel_faces(regular, "tests/fixtures/_pixel_tmp-")
     _dui_default_pixel_faces(regular, "tests/fixtures/_pixel_tmp-")
-    fs.remove("tests/fixtures/_pixel_tmp-12.ttf")
-    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == semi_12
     assert len(_DUI_FONTS.pixel_faces) == 3, "13 and 14 were already set, 12 added once"
+    assert dui_font_pixel_face_has(regular, 12)
+    assert _DUI_FONTS.pixel_path[2] != "", "not read before its size is used"
+
+    # switched off, the default faces step aside and the app's own ones stay
+    dui_default_pixel_faces_set(False)
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == before_12
+    assert not dui_font_pixel_face_has(regular, 12)
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 13)) == semi_13
+    assert _DUI_FONTS.pixel_path[2] != "", "a switched-off face is never read"
+    dui_default_pixel_faces_set(True)
+
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == semi_12
+    assert _DUI_FONTS.pixel_path[2] == ""
+    fs.remove("tests/fixtures/_pixel_tmp-12.ttf")
 
     print("pixel faces: OK")
 

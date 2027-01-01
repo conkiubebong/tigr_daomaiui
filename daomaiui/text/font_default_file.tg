@@ -5,19 +5,23 @@ window needs no font setup. A headless program that wants the same default
 imports it before it creates a `Ui` or a `UiStyle`. Not for WASM.
 
 A `TigrSans-<px>.ttf` / `TigrSansSemibold-<px>.ttf` beside them (12, 13, 14)
-is drawn instead at exactly that pixel size."""
+is drawn instead at exactly that pixel size; it is read the first time that
+size is used. `dui_default_pixel_faces_set(False)`
+(daomaiui.text.font_registry) switches them off."""
+import fs as dui_default_font_fs
 from daomaiui.text.font_registry_faces import DuiDefaultFont, dui_default_font_set, dui_fonts_load_file
 
 
-from daomaiui.text.font_pixel import dui_font_pixel_face_has, dui_font_pixel_face_load_file
+from daomaiui.text.font_pixel import _dui_font_pixel_face_defer
 
 
 def _dui_default_pixel_faces(font_id: int, stem: str) -> None:
     """Attach `<stem><px>.ttf` to `font_id` for each pixel size that has a file."""
     sizes: list[int] = [12, 13, 14]
     for px in sizes:
-        if not dui_font_pixel_face_has(font_id, px):
-            dui_font_pixel_face_load_file(font_id, px, stem + str(px) + ".ttf")
+        path: str = stem + str(px) + ".ttf"
+        if dui_default_font_fs.exists(path):
+            _dui_font_pixel_face_defer(font_id, px, path)
 
 
 def _dui_default_face(file: str, pixel_name: str) -> int:

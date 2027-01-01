@@ -11,8 +11,9 @@ style falls back to the built-in bitmap font (font id `0`). The default face
 does not replace the named fallback families described below.
 
 A face may carry pixel faces that replace it at one exact pixel size; the
-default faces pick up `TigrSans-<px>.ttf` files when present (see the
-[bundled fonts](../resources/fonts/README.md#pixel-faces-optional)).
+default faces come with them for 12, 13 and 14 px (Semibold: 13 and 14), read
+on first use; `dui_default_pixel_faces_set(False)` switches them off (see the
+[bundled fonts](../resources/fonts/README.md#pixel-faces)).
 
 To use a different face, register its TrueType file and set the style before
 the next frame:

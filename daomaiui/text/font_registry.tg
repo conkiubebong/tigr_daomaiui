@@ -46,7 +46,7 @@ from daomaiui.text.font_size import DUI_FONT_MAX_PX, _dui_font_id, dui_font_size
 from daomaiui.text.glyph_cache import DuiFace, dui_face_load_file, dui_face_load, dui_face_ok, _dui_face_ascent_64, _dui_face_descent_64, _dui_face_line_height_64, _dui_face_center_offset_64, _dui_glyph_measure_text_64, _dui_glyph_draw_text_64
 from daomaiui.text.font_registry_constants import DUI_FONTS_MAX, _DUI_FAMILY_BASE, DUI_FAMILY_PROPORTIONAL, DUI_FAMILY_MONOSPACE, DUI_FAMILY_ICON
 from daomaiui.text.font_registry_face_ops import _dui_fonts_kern_fx, _dui_fonts_index_at, _dui_fonts_fit, _metric_on, _dui_face_metric, _dui_face_measure_px, _dui_face_measure_64, _scan_on, _dui_face_scan, _present_on, _dui_face_present, _dui_face_draw_base
-from daomaiui.text.font_registry_faces import _dui_fonts_registered, dui_fonts_load_file, dui_fonts_load_bytes, dui_fonts_count, dui_fonts_has, dui_fonts_size_px, dui_fonts_handle
+from daomaiui.text.font_registry_faces import _dui_fonts_registered, dui_fonts_load_file, dui_fonts_load_bytes, dui_fonts_count, dui_fonts_has, dui_fonts_size_px, dui_fonts_handle, dui_default_pixel_faces_set
 from daomaiui.text.font_registry_family import dui_font_family, dui_font_family_by_name, dui_font_family_count, dui_font_family_name, dui_font_family_add, dui_font_family_add_file, dui_font_family_add_bytes, dui_font_family_len, dui_font_family_at, dui_font_family_pick, dui_font_family_handle, dui_font_family_select, dui_font_is_family, _dui_fonts_family_of
 from daomaiui.text.font_registry_family_text import _dui_family_measure_px, _dui_family_metric, _dui_family_index_at, _dui_family_fit, _dui_family_draw
 from daomaiui.text.font_registry_state import DuiFontRegistry, _DUI_FONTS

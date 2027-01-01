@@ -54,6 +54,7 @@ Each heading is a dotted import path. Import a top-level function with `from <pa
 - `dui_fonts_has(font_id: int) -> bool` — Return whether a font ID is in the current registry.
 - `dui_fonts_size_px(font_pt: int, scale_permille: int) -> int` — Pixels per em for a text size in typographic points (1/72 inch) at the given DPI scale (1000 = 96 dpi): pt * scale * 96 / (72 * 1000), rounded, at least 1.
 - `dui_fonts_handle(font_id: int, font_pt: int, scale_permille: int) -> int` — Font handle `(font_id << 16) | size_px` for a registered face.
+- `dui_default_pixel_faces_set(on: bool) -> None` — Use or skip the pixel faces that come with the default font (used unless switched off). Call before the first frame.
 - `dui_fonts_text_advance(s: str, font: int) -> int` — Advance of a single-line run in whole pixels: the caret position after `s`, and the width the run occupies.
 - `dui_fonts_text_advance_64(s: str, font: int) -> int` — Advance in units of 1/64 physical pixel. Use this to align a TrueType text run before rounding its position. Families retain their whole-pixel measurement behavior.
 - `dui_fonts_ascent(font: int) -> int` — Pixels from the top of a line box to the baseline.

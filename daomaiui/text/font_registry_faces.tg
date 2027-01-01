@@ -65,6 +65,12 @@ def dui_default_font_set(source: DuiDefaultFont) -> None:
     _DUI_DEFAULT_FONT.source = kept
 
 
+def dui_default_pixel_faces_set(on: bool) -> None:
+    """Whether the pixel faces that come with the default font are used (they
+    are, unless switched off). Call it before the first frame."""
+    _DUI_FONTS.default_pixel_off = not on
+
+
 def _dui_default_text_font() -> int:
     """The face id for a new style, 0 for the built-in bitmap font."""
     return _DUI_DEFAULT_FONT.source.load()

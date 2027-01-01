@@ -12,19 +12,53 @@ from daomaiui.text.font_size import DUI_FONT_MAX_PX
 from daomaiui.text.font_registry_state import _DUI_FONTS
 
 
-def _dui_pixel_slot(font_id: int, size_64: int) -> int:
-    """Index of the pixel face standing in for `font_id` at `size_64`, else -1."""
+def _dui_pixel_find(font_id: int, size_64: int) -> int:
     i = 0
     n = len(_DUI_FONTS.pixel_base)
     while i < n:
         if _DUI_FONTS.pixel_base[i] == font_id and _DUI_FONTS.pixel_px[i] * 64 == size_64:
-            return i
+            if not (_DUI_FONTS.default_pixel_off and _DUI_FONTS.pixel_default[i]):
+                return i
         i += 1
     return -1
 
 
+def _dui_pixel_slot(font_id: int, size_64: int) -> int:
+    """Index of the pixel face standing in for `font_id` at `size_64`, else -1.
+    A default pixel face is read here, the first time its size is used."""
+    i = _dui_pixel_find(font_id, size_64)
+    if i < 0 or _DUI_FONTS.pixel_path[i] == "":
+        return i
+    fc = dui_face_load_file(_DUI_FONTS.pixel_path[i])
+    if not dui_face_ok(fc):
+        _DUI_FONTS.pixel_base[i] = 0          # unusable: never try again
+        return -1
+    fc.pixel = True
+    _DUI_FONTS.pixel_faces[i] = fc
+    _DUI_FONTS.pixel_path[i] = ""
+    return i
+
+
 def dui_font_pixel_face_has(font_id: int, size_px: int) -> bool:
-    return _dui_pixel_slot(font_id, size_px * 64) >= 0
+    return _dui_pixel_find(font_id, size_px * 64) >= 0
+
+
+def _dui_pixel_add(font_id: int, size_px: int, path: str, default: bool) -> None:
+    """The lists beside `pixel_faces`, for the face just appended."""
+    _DUI_FONTS.pixel_base.append(font_id)
+    _DUI_FONTS.pixel_px.append(size_px)
+    _DUI_FONTS.pixel_path.append(path)
+    _DUI_FONTS.pixel_default.append(default)
+
+
+def _dui_font_pixel_face_defer(font_id: int, size_px: int, path: str) -> bool:
+    """A default pixel face: note the file now, read it when the size is first
+    measured or drawn, so an app with its own font never loads it."""
+    if not _dui_pixel_takes(font_id, size_px):
+        return False
+    _DUI_FONTS.pixel_faces.append(DuiFace())
+    _dui_pixel_add(font_id, size_px, path, True)
+    return True
 
 
 def _dui_pixel_takes(font_id: int, size_px: int) -> bool:
@@ -45,8 +79,7 @@ def dui_font_pixel_face_load_file(font_id: int, size_px: int, path: str) -> bool
         return False
     fc.pixel = True
     _DUI_FONTS.pixel_faces.append(fc)
-    _DUI_FONTS.pixel_base.append(font_id)
-    _DUI_FONTS.pixel_px.append(size_px)
+    _dui_pixel_add(font_id, size_px, "", False)
     return True
 
 
@@ -60,8 +93,7 @@ def dui_font_pixel_face_load_bytes(font_id: int, size_px: int, data: list[int]) 
         return False
     fc.pixel = True
     _DUI_FONTS.pixel_faces.append(fc)
-    _DUI_FONTS.pixel_base.append(font_id)
-    _DUI_FONTS.pixel_px.append(size_px)
+    _dui_pixel_add(font_id, size_px, "", False)
     return True
 
 

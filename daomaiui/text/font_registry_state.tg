@@ -19,6 +19,9 @@ class DuiFontRegistry:
     pixel_faces: list[DuiFace]
     pixel_base: list[int]
     pixel_px: list[int]
+    pixel_path: list[str]    # file still to be read at first use, "" once read
+    pixel_default: list[bool]  # came with the default font
+    default_pixel_off: bool  # `dui_default_pixel_faces_set(False)`
 
     def __init__(self):
         self.faces = []
@@ -31,6 +34,9 @@ class DuiFontRegistry:
         self.pixel_faces = []
         self.pixel_base = []
         self.pixel_px = []
+        self.pixel_path = []
+        self.pixel_default = []
+        self.default_pixel_off = False
         # The three predefined families, ids 1, 2, 3.
         self.fam_names.append("Proportional")
         self.fam_names.append("Monospace")
