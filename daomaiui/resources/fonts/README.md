@@ -23,6 +23,25 @@ loading `font_id` with `dui_fonts_load_file(path)`; passing id `0` selects the
 bitmap font. The optional drop-ins below are for explicit font families or
 other faces; they are not required for the default native style.
 
+### Pixel faces (optional)
+
+A face drawn for one pixel size can stand in for the default face at exactly
+that size, counted in physical pixels after DPI scaling. None is bundled yet.
+
+| File in this directory | Replaces | Size |
+| --- | --- | --- |
+| `TigrSans-12.ttf`, `TigrSans-13.ttf`, `TigrSans-14.ttf` | Regular | 12, 13, 14 px |
+| `TigrSansSemibold-12.ttf` ... `-14.ttf` | Semibold | 12, 13, 14 px |
+
+These are the names `TigrFontsEdit export-sizes` writes for the families
+`Tigr Sans` and `Tigr Sans Semibold` (100 units per pixel, whole-pixel
+advances). Each file is optional. A code point the pixel face lacks is drawn
+with the vector face, other sizes (13.5 px included) always use the vector face,
+line metrics stay those of the vector face, and pixel faces are not
+grid-fitted. Any other face gets the same treatment through
+`dui_font_pixel_face_load_file(font_id, size_px, path)` (or `_load_bytes`)
+from `daomaiui.text.font_pixel`.
+
 Keep both `TigrUI-*.ttf` files and `LICENSE-TigrUI.txt` together when packaging.
 The native loader checks these font locations relative to the working
 directory:

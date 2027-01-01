@@ -1,0 +1,130 @@
+"""Pixel faces: chosen at their exact size only, missing glyphs fall back to the
+base face, and measuring, hit-testing and drawing use the same split.
+
+Stand-ins for the real pixel TTFs: the semibold (full coverage, other advances)
+and the Lucide icons (none of the Latin text)."""
+import fs
+
+from daomaiui.text.font_default_file import _dui_default_pixel_faces
+from daomaiui.text.font_registry import dui_fonts_load_file, dui_fonts_count, dui_fonts_text_advance, dui_fonts_text_advance_64, dui_fonts_text_index_at, dui_fonts_text_fit, dui_fonts_draw_text, dui_fonts_line_height, dui_fonts_ascent, dui_font_family, dui_font_family_add, dui_font_family_handle
+from daomaiui.text.font_pixel import dui_font_pixel_face_load_file, dui_font_pixel_face_load_bytes, dui_font_pixel_face_has
+from daomaiui.text.font_size import dui_font_resize_64
+from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.glyph_hint import dui_hint_wanted
+from daomaiui.text.true_type import dui_ttf_load_file, dui_ttf_glyph_index
+
+
+REGULAR = "daomaiui/resources/fonts/TigrUI-Regular.ttf"
+SEMIBOLD = "daomaiui/resources/fonts/TigrUI-Semibold.ttf"
+ICONS = "daomaiui/resources/lucide.ttf"
+TEXT = "Tiếng Việt: Đường dẫn AVATAR"
+
+
+def handle(fid: int, px: int) -> int:
+    return fid * 65536 + px
+
+
+def draw(s: str, font: int) -> list[int]:
+    pix: list[int] = []
+    for i in range(400 * 40):
+        pix.append(0xFF000000)
+    dui_fonts_draw_text(pix, 400, 40, 0, 0, 400, 40, 3, 5, s, font, 0xFFFFFFFF)
+    return pix
+
+
+def same(a: list[int], b: list[int]) -> bool:
+    for i in range(len(a)):
+        if a[i] != b[i]:
+            return False
+    return True
+
+
+def icon_char() -> str:
+    """A code point the icon face has and the text face does not."""
+    icon_ttf = dui_ttf_load_file(ICONS)
+    text_ttf = dui_ttf_load_file(REGULAR)
+    for cp in range(0xE000, 0xF000):
+        if dui_ttf_glyph_index(icon_ttf, cp) > 0 and dui_ttf_glyph_index(text_ttf, cp) == 0:
+            return chr(cp)
+    return ""
+
+
+def main():
+    assert regular > 0 and semi > 0 and icons > 0
+    before_12 = dui_fonts_text_advance_64(TEXT, handle(regular, 12))
+    before_15 = dui_fonts_text_advance_64(TEXT, handle(regular, 15))
+    semi_13 = dui_fonts_text_advance_64(TEXT, handle(semi, 13))
+    plain_13 = draw(TEXT, handle(regular, 13))
+    line_13 = dui_fonts_line_height(handle(regular, 13))
+    ascent_13 = dui_fonts_ascent(handle(regular, 13))
+    count = dui_fonts_count()
+
+    # a missing file changes nothing
+    assert not dui_font_pixel_face_load_file(regular, 12, "work/no-such-font.ttf")
+    assert not dui_font_pixel_face_has(regular, 12)
+    assert not dui_font_pixel_face_load_file(99, 13, SEMIBOLD), "unknown font id"
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == before_12
+
+    # full coverage at 13 px
+    assert dui_font_pixel_face_load_file(regular, 13, SEMIBOLD)
+    assert dui_font_pixel_face_has(regular, 13)
+    assert not dui_font_pixel_face_load_file(regular, 13, ICONS), "the first one stays"
+    assert dui_fonts_count() == count, "pixel faces take no font id"
+    font = handle(regular, 13)
+    assert dui_fonts_text_advance_64(TEXT, font) == semi_13, "measured with the pixel face"
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == before_12, "other sizes keep the vector face"
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 15)) == before_15
+    half = dui_font_resize_64(font, 13 * 64 + 32)
+    assert dui_fonts_text_advance_64(TEXT, half) != semi_13, "13.5 px is not 13 px"
+    assert not same(draw(TEXT, font), plain_13), "drawn with the pixel face"
+    assert dui_fonts_line_height(font) == line_13 and dui_fonts_ascent(font) == ascent_13, "line metrics stay"
+    assert not dui_hint_wanted(_DUI_FONTS.pixel_faces[0], ord("a"), 13 * 64), "no grid fitting"
+
+    # partial coverage: only the icon comes from the pixel face
+    icon = icon_char()
+    assert icon != ""
+    mixed = "ab" + icon + "cd"
+    font = handle(regular, 14)
+    latin_ref = draw("Hello", font)
+    parts = dui_fonts_text_advance_64("ab", font) + dui_fonts_text_advance_64(icon, handle(icons, 14)) + dui_fonts_text_advance_64("cd", font)
+    assert dui_font_pixel_face_load_bytes(regular, 14, fs.read_bytes(ICONS))
+    assert dui_fonts_text_advance_64(mixed, font) == parts, "runs are measured by their own face"
+    assert same(draw("Hello", font), latin_ref), "missing glyphs look exactly like the base face"
+    width = dui_fonts_text_advance(mixed, font)
+    assert width == (parts + 32) >> 6
+    pix: list[int] = []
+    for i in range(400 * 40):
+        pix.append(0)
+    assert dui_fonts_draw_text(pix, 400, 40, 0, 0, 400, 40, 3, 5, mixed, font, 0xFFFFFFFF) == width, "drawn width is the measured width"
+
+    # caret stops and fitting agree with the measured prefixes
+    for i in range(len(mixed) + 1):
+        at = dui_fonts_text_advance(mixed[0:i], font)
+        assert dui_fonts_text_index_at(mixed, font, at) == i, "caret stop " + str(i)
+        assert dui_fonts_text_fit(mixed, font, at) == i, "fit " + str(i)
+
+    # a family holding the base face gets the pixel face too
+    family = dui_font_family("PixelTest")
+    assert dui_font_family_add(family, regular)
+    through = dui_font_family_handle(family, 13)
+    assert dui_fonts_text_advance_64(TEXT, through) == semi_13
+    assert same(draw(TEXT, through), draw(TEXT, handle(regular, 13)))
+
+    # the default loader picks up <stem><px>.ttf for the sizes that have a file
+    # a temporary passed straight into write_bytes leaks (DaoMai 0.2.72)
+    copy: list[int] = fs.read_bytes(SEMIBOLD)
+    fs.write_bytes("tests/fixtures/_pixel_tmp-12.ttf", copy)
+    semi_12 = dui_fonts_text_advance_64(TEXT, handle(semi, 12))
+    _dui_default_pixel_faces(regular, "tests/fixtures/_pixel_tmp-")
+    _dui_default_pixel_faces(regular, "tests/fixtures/_pixel_tmp-")
+    fs.remove("tests/fixtures/_pixel_tmp-12.ttf")
+    assert dui_fonts_text_advance_64(TEXT, handle(regular, 12)) == semi_12
+    assert len(_DUI_FONTS.pixel_faces) == 3, "13 and 14 were already set, 12 added once"
+
+    print("pixel faces: OK")
+
+
+regular = dui_fonts_load_file(REGULAR)
+semi = dui_fonts_load_file(SEMIBOLD)
+icons = dui_fonts_load_file(ICONS)
+main()

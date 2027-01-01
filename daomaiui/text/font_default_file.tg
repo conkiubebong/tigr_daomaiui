@@ -2,25 +2,43 @@
 
 Importing this module installs it; the window back ends do, so an app with a
 window needs no font setup. A headless program that wants the same default
-imports it before it creates a `Ui` or a `UiStyle`. Not for WASM."""
+imports it before it creates a `Ui` or a `UiStyle`. Not for WASM.
+
+A `TigrSans-<px>.ttf` / `TigrSansSemibold-<px>.ttf` beside them (12, 13, 14)
+is drawn instead at exactly that pixel size."""
 from daomaiui.text.font_registry_faces import DuiDefaultFont, dui_default_font_set, dui_fonts_load_file
+
+
+from daomaiui.text.font_pixel import dui_font_pixel_face_has, dui_font_pixel_face_load_file
+
+
+def _dui_default_pixel_faces(font_id: int, stem: str) -> None:
+    """Attach `<stem><px>.ttf` to `font_id` for each pixel size that has a file."""
+    sizes: list[int] = [12, 13, 14]
+    for px in sizes:
+        if not dui_font_pixel_face_has(font_id, px):
+            dui_font_pixel_face_load_file(font_id, px, stem + str(px) + ".ttf")
+
+
+def _dui_default_face(file: str, pixel_name: str) -> int:
+    """Installed modules live below the project's modules directory. Source
+    checkouts and packaged apps can place daomaiui beside the program.
+    Returns 0 if the font resource is unavailable."""
+    dirs: list[str] = ["modules/tigr_daomaiui/daomaiui/resources/fonts/", "daomaiui/resources/fonts/"]
+    for dir in dirs:
+        font_id: int = dui_fonts_load_file(dir + file)
+        if font_id > 0:
+            _dui_default_pixel_faces(font_id, dir + pixel_name)
+            return font_id
+    return 0
 
 
 class DuiDefaultFontFile(DuiDefaultFont):
     def load(self) -> int:
-        """Installed modules live below the project's modules directory. Source
-        checkouts and packaged apps can place daomaiui beside the program.
-        Returns 0 if the font resource is unavailable."""
-        installed: int = dui_fonts_load_file("modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Regular.ttf")
-        if installed > 0:
-            return installed
-        return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Regular.ttf")
+        return _dui_default_face("TigrUI-Regular.ttf", "TigrSans-")
 
     def load_bold(self) -> int:
-        installed: int = dui_fonts_load_file("modules/tigr_daomaiui/daomaiui/resources/fonts/TigrUI-Semibold.ttf")
-        if installed > 0:
-            return installed
-        return dui_fonts_load_file("daomaiui/resources/fonts/TigrUI-Semibold.ttf")
+        return _dui_default_face("TigrUI-Semibold.ttf", "TigrSansSemibold-")
 
     def copy(self) -> DuiDefaultFont:
         return DuiDefaultFontFile()

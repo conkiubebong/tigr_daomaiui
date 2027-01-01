@@ -382,6 +382,7 @@ display is available.
 - `daomaiui/run_web.tg`
 - `daomaiui/text/edit_buffer.tg`
 - `daomaiui/text/font_bitmap.tg`
+- `daomaiui/text/font_pixel.tg`
 - `daomaiui/text/font_registry.tg`
 - `daomaiui/text/font_registry_constants.tg`
 - `daomaiui/text/font_registry_face_ops.tg`

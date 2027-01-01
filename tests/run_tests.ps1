@@ -8,6 +8,7 @@ $tests = @(
     'test_font_slots',
     'test_font_family',
     'test_font_packed',
+    'test_font_pixel',
     'test_text_width_cache',
     'test_thai_shape',
     'test_text_hint',

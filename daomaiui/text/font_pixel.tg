@@ -1,0 +1,157 @@
+# Pixel faces: a face drawn for one whole pixel size takes the place of a
+# registered face at exactly that size (after DPI scaling). A code point it has
+# no glyph for stays with the base face. Measuring, hit-testing and drawing all
+# split a run the same way; line metrics always come from the base face.
+#
+# Pixel faces live beside the registry, not in it: they take no font id and do
+# not show up in `dui_fonts_count`. With none registered nothing changes.
+
+from daomaiui.text.true_type import dui_ttf_glyph_index, dui_ttf_advance, dui_ttf_kern
+from daomaiui.text.glyph_cache import DuiFace, dui_face_load_file, dui_face_load, dui_face_ok, _dui_glyph_measure_text_64, _dui_glyph_draw_text_64
+from daomaiui.text.font_size import DUI_FONT_MAX_PX
+from daomaiui.text.font_registry_state import _DUI_FONTS
+
+
+def _dui_pixel_slot(font_id: int, size_64: int) -> int:
+    """Index of the pixel face standing in for `font_id` at `size_64`, else -1."""
+    i = 0
+    n = len(_DUI_FONTS.pixel_base)
+    while i < n:
+        if _DUI_FONTS.pixel_base[i] == font_id and _DUI_FONTS.pixel_px[i] * 64 == size_64:
+            return i
+        i += 1
+    return -1
+
+
+def dui_font_pixel_face_has(font_id: int, size_px: int) -> bool:
+    return _dui_pixel_slot(font_id, size_px * 64) >= 0
+
+
+def _dui_pixel_takes(font_id: int, size_px: int) -> bool:
+    if font_id < 1 or font_id > _DUI_FONTS.count:
+        return False
+    return size_px >= 1 and size_px <= DUI_FONT_MAX_PX and not dui_font_pixel_face_has(font_id, size_px)
+
+
+def dui_font_pixel_face_load_file(font_id: int, size_px: int, path: str) -> bool:
+    """Draw face `font_id` with the .ttf at `path` whenever its size is exactly
+    `size_px` physical pixels. False, and nothing changes, when the file is
+    missing or unusable, `font_id` is not registered, or that face already has
+    a pixel face for the size."""
+    if not _dui_pixel_takes(font_id, size_px):
+        return False
+    fc = dui_face_load_file(path)
+    if not dui_face_ok(fc):
+        return False
+    fc.pixel = True
+    _DUI_FONTS.pixel_faces.append(fc)
+    _DUI_FONTS.pixel_base.append(font_id)
+    _DUI_FONTS.pixel_px.append(size_px)
+    return True
+
+
+def dui_font_pixel_face_load_bytes(font_id: int, size_px: int, data: list[int]) -> bool:
+    """`dui_font_pixel_face_load_file` from font bytes (copied), for a host
+    without a file system."""
+    if not _dui_pixel_takes(font_id, size_px):
+        return False
+    fc = dui_face_load(data)
+    if not dui_face_ok(fc):
+        return False
+    fc.pixel = True
+    _DUI_FONTS.pixel_faces.append(fc)
+    _DUI_FONTS.pixel_base.append(font_id)
+    _DUI_FONTS.pixel_px.append(size_px)
+    return True
+
+
+def _dui_pixel_split(pixel: DuiFace, s: str, runs: list[str], own: list[bool]):
+    """Cut `s` into maximal runs; `own[i]` says the pixel face draws run i."""
+    run = ""
+    cur = False
+    for ch in s:
+        has = dui_ttf_glyph_index(pixel.font, ord(ch)) > 0
+        if has != cur and run != "":
+            runs.append(run)
+            own.append(cur)
+            run = ""
+        cur = has
+        run = run + ch
+    if run != "":
+        runs.append(run)
+        own.append(cur)
+
+
+def _dui_pixel_measure_64(base: DuiFace, pixel: DuiFace, s: str, size_64: int) -> int:
+    runs: list[str] = []
+    own: list[bool] = []
+    _dui_pixel_split(pixel, s, runs, own)
+    total = 0
+    for i in range(len(runs)):
+        if own[i]:
+            total += _dui_glyph_measure_text_64(pixel, runs[i], size_64)
+        else:
+            total += _dui_glyph_measure_text_64(base, runs[i], size_64)
+    return total
+
+
+def _dui_pixel_steps(fc: DuiFace, run: str, size_64: int, start: int, stops: list[int]) -> int:
+    """Append the pen position (26.6) after each code point of `run`."""
+    upem = fc.font.units_per_em
+    half = upem // 2
+    pen = start
+    prev = -1
+    for ch in run:
+        g = dui_ttf_glyph_index(fc.font, ord(ch))
+        if prev >= 0:
+            k = dui_ttf_kern(fc.font, prev, g)
+            if k != 0:
+                pen += (k * size_64 + half) // upem
+        pen += (dui_ttf_advance(fc.font, g) * size_64 + half) // upem
+        stops.append(pen)
+        prev = g
+    return pen
+
+
+def _dui_pixel_scan(base: DuiFace, pixel: DuiFace, which: int, s: str, size_64: int, arg: int) -> int:
+    """`which` 0: the caret stop nearest pixel offset `arg`; 1: how many code
+    points fit in `arg` pixels."""
+    if which == 0 and arg <= 0:
+        return 0
+    runs: list[str] = []
+    own: list[bool] = []
+    _dui_pixel_split(pixel, s, runs, own)
+    stops: list[int] = []
+    pen = 0
+    for i in range(len(runs)):
+        if own[i]:
+            pen = _dui_pixel_steps(pixel, runs[i], size_64, pen, stops)
+        else:
+            pen = _dui_pixel_steps(base, runs[i], size_64, pen, stops)
+    last = 0
+    for i in range(len(stops)):
+        pos = (stops[i] + 32) >> 6
+        if which == 0:
+            if 2 * arg < last + pos:
+                return i
+        elif pos > arg:
+            return i
+        last = pos
+    return len(stops)
+
+
+def _dui_pixel_draw(base: DuiFace, pixel: DuiFace, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, baseline: int, s: str, size_64: int, color: int, boost_coverage: bool) -> int:
+    """Draw the runs on one baseline, each starting where measuring puts it."""
+    runs: list[str] = []
+    own: list[bool] = []
+    _dui_pixel_split(pixel, s, runs, own)
+    pen = 0
+    for i in range(len(runs)):
+        at = x + ((pen + 32) >> 6)
+        if own[i]:
+            _dui_glyph_draw_text_64(pixel, pix, pw, ph, cx0, cy0, cx1, cy1, at, baseline, runs[i], size_64, color, boost_coverage)
+            pen += _dui_glyph_measure_text_64(pixel, runs[i], size_64)
+        else:
+            _dui_glyph_draw_text_64(base, pix, pw, ph, cx0, cy0, cx1, cy1, at, baseline, runs[i], size_64, color, boost_coverage)
+            pen += _dui_glyph_measure_text_64(base, runs[i], size_64)
+    return (pen + 32) >> 6

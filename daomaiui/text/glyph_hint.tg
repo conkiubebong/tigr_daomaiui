@@ -33,7 +33,7 @@ class _DuiHintMap:
 
 def dui_hint_wanted(fc: DuiFace, cp: int, size_64: int) -> bool:
     """Whether the glyph of code point `cp` is grid-fitted at this size."""
-    if size_64 > DUI_HINT_MAX_PX * 64:
+    if fc.pixel or size_64 > DUI_HINT_MAX_PX * 64:
         return False
     if fc.blue_x < 0:
         _dui_hint_blues(fc)

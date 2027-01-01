@@ -1,6 +1,6 @@
 # Fonts, icons and images
 
-## Font families
+## Fonts
 
 Native programs use the bundled `TigrUI-Regular.ttf` from `tigr_fonts`: the
 window back ends install it, and every `UiStyle` created afterwards selects it,
@@ -9,6 +9,10 @@ so `run_native` needs no font setup. A headless native program imports
 file system and registers the fonts its host fetches. If the file cannot be loaded, the
 style falls back to the built-in bitmap font (font id `0`). The default face
 does not replace the named fallback families described below.
+
+A face may carry pixel faces that replace it at one exact pixel size; the
+default faces pick up `TigrSans-<px>.ttf` files when present (see the
+[bundled fonts](../resources/fonts/README.md#pixel-faces-optional)).
 
 To use a different face, register its TrueType file and set the style before
 the next frame:
@@ -32,6 +36,8 @@ module), then `daomaiui/resources/fonts/TigrUI-Regular.ttf` (source checkout or
 standalone app). Include one of these paths, with the same directory structure,
 when packaging and launching a native app. See the
 [bundled fonts and drop-in slots](../resources/fonts/README.md).
+
+## Font families
 
 Fonts are organized into named **families** (`Proportional`, `Monospace`,
 `Icon`, plus custom names), each an ordered fallback chain. When text is

@@ -36,6 +36,7 @@ class DuiFace:
     blue_x: int              # x-height, font units; -1 until read, 0 if the face has none
     blue_cap: int            # cap height, font units
     light_face: bool         # read with blue_x
+    pixel: bool              # drawn for one pixel size (font_pixel): never grid-fitted
 
     def __init__(self):
         self.font = TtfFont()
@@ -60,6 +61,7 @@ class DuiFace:
         self.blue_x = -1
         self.blue_cap = 0
         self.light_face = False
+        self.pixel = False
 
 
 def _dui_glyph_cache_clear(fc: DuiFace):

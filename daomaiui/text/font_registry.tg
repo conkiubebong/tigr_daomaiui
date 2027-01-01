@@ -36,6 +36,8 @@
 #
 # Metrics (see dui_glyph.tg): text is measured in 26.6 fixed point and rounded
 # once per run; a caret stop is the rounded pen position after a code point.
+# A face may have pixel faces for single sizes (text/font_pixel.tg).
+#
 # One glyph per code point (NFC input), pair kerning from the `kern` table
 # within a single-face run.
 
@@ -48,4 +50,5 @@ from daomaiui.text.font_registry_faces import _dui_fonts_registered, dui_fonts_l
 from daomaiui.text.font_registry_family import dui_font_family, dui_font_family_by_name, dui_font_family_count, dui_font_family_name, dui_font_family_add, dui_font_family_add_file, dui_font_family_add_bytes, dui_font_family_len, dui_font_family_at, dui_font_family_pick, dui_font_family_handle, dui_font_family_select, dui_font_is_family, _dui_fonts_family_of
 from daomaiui.text.font_registry_family_text import _dui_family_measure_px, _dui_family_metric, _dui_family_index_at, _dui_family_fit, _dui_family_draw
 from daomaiui.text.font_registry_state import DuiFontRegistry, _DUI_FONTS
+from daomaiui.text.font_pixel import dui_font_pixel_face_load_file, dui_font_pixel_face_load_bytes, dui_font_pixel_face_has
 from daomaiui.text.font_registry_text import dui_fonts_text_advance, dui_fonts_text_advance_64, dui_fonts_ascent, dui_fonts_descent, dui_fonts_center_offset_fx, dui_fonts_typographic_metrics, dui_fonts_text_height, dui_fonts_line_height, dui_fonts_text_index_at, dui_fonts_text_fit, dui_fonts_draw_text

@@ -3,6 +3,7 @@
 from daomaiui.text.true_type import TTF_OK, dui_ttf_glyph_index, dui_ttf_advance, dui_ttf_kern
 from daomaiui.text.glyph_cache import DuiFace, _dui_face_ascent_64, _dui_face_descent_64, _dui_face_line_height_64, _dui_face_center_offset_64, _dui_glyph_measure_text_64, _dui_glyph_draw_text_64
 from daomaiui.text.font_registry_state import _DUI_FONTS
+from daomaiui.text.font_pixel import _dui_pixel_slot, _dui_pixel_measure_64, _dui_pixel_scan, _dui_pixel_draw
 
 
 # ----------------------------------------------------------- per-face ops ---
@@ -90,6 +91,9 @@ def _dui_face_measure_px(fid: int, s: str, size_64: int) -> int:
 def _dui_face_measure_64(fid: int, s: str, size_64: int) -> int:
     if fid < 1 or fid > _DUI_FONTS.count:
         return 0
+    k = _dui_pixel_slot(fid, size_64)
+    if k >= 0:
+        return _dui_pixel_measure_64(_DUI_FONTS.faces[fid - 1], _DUI_FONTS.pixel_faces[k], s, size_64)
     return _dui_glyph_measure_text_64(_DUI_FONTS.faces[fid - 1], s, size_64)
 
 def _scan_on(fc: DuiFace, which: int, s: str, size_64: int, arg: int) -> int:
@@ -101,6 +105,9 @@ def _scan_on(fc: DuiFace, which: int, s: str, size_64: int, arg: int) -> int:
 def _dui_face_scan(fid: int, which: int, s: str, size_64: int, arg: int) -> int:
     if fid < 1 or fid > _DUI_FONTS.count:
         return 0
+    k = _dui_pixel_slot(fid, size_64)
+    if k >= 0:
+        return _dui_pixel_scan(_DUI_FONTS.faces[fid - 1], _DUI_FONTS.pixel_faces[k], which, s, size_64, arg)
     return _scan_on(_DUI_FONTS.faces[fid - 1], which, s, size_64, arg)
 
 def _present_on(fc: DuiFace, cp: int) -> bool:
@@ -115,4 +122,7 @@ def _dui_face_present(fid: int, cp: int) -> bool:
 def _dui_face_draw_base(fid: int, pix: list[int], pw: int, ph: int, cx0: int, cy0: int, cx1: int, cy1: int, x: int, base: int, s: str, size_64: int, color: int, boost_coverage: bool) -> int:
     if fid < 1 or fid > _DUI_FONTS.count:
         return 0
+    k = _dui_pixel_slot(fid, size_64)
+    if k >= 0:
+        return _dui_pixel_draw(_DUI_FONTS.faces[fid - 1], _DUI_FONTS.pixel_faces[k], pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)
     return _dui_glyph_draw_text_64(_DUI_FONTS.faces[fid - 1], pix, pw, ph, cx0, cy0, cx1, cy1, x, base, s, size_64, color, boost_coverage)

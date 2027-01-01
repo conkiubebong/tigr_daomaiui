@@ -14,6 +14,11 @@ class DuiFontRegistry:
     fam_names: list[str]
     fam_owner: list[int]
     fam_fid: list[int]
+    # Pixel faces (text/font_pixel.tg): entry k stands in for face
+    # `pixel_base[k]` at `pixel_px[k]` pixels. Not counted, no font id.
+    pixel_faces: list[DuiFace]
+    pixel_base: list[int]
+    pixel_px: list[int]
 
     def __init__(self):
         self.faces = []
@@ -23,6 +28,9 @@ class DuiFontRegistry:
         self.fam_names = []
         self.fam_owner = []
         self.fam_fid = []
+        self.pixel_faces = []
+        self.pixel_base = []
+        self.pixel_px = []
         # The three predefined families, ids 1, 2, 3.
         self.fam_names.append("Proportional")
         self.fam_names.append("Monospace")

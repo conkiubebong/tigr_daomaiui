@@ -40,6 +40,12 @@ Each heading is a dotted import path. Import a top-level function with `from <pa
 
 - `dui_font5x7_columns() -> list[int]` — Return the column masks for the built-in 5×7 bitmap font.
 
+## `daomaiui.text.font_pixel`
+
+- `dui_font_pixel_face_load_file(font_id: int, size_px: int, path: str) -> bool` - Draw face `font_id` with the .ttf at `path` whenever its size is exactly `size_px` physical pixels; code points it lacks stay with the base face.
+- `dui_font_pixel_face_load_bytes(font_id: int, size_px: int, data: list[int]) -> bool` - The same from font bytes.
+- `dui_font_pixel_face_has(font_id: int, size_px: int) -> bool` - Whether that face has a pixel face for that size.
+
 ## `daomaiui.text.font_registry`
 
 - `dui_fonts_load_file(path: str) -> int` — Load a .ttf file and register it. Returns its font id (1..), or 0 when the file is missing, is not a usable TrueType font, or the registry is full. Loading the same path again returns the id it already has.
