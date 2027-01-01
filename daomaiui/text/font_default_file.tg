@@ -13,6 +13,7 @@ from daomaiui.text.font_registry_faces import DuiDefaultFont, dui_default_font_s
 
 
 from daomaiui.text.font_pixel import _dui_font_pixel_face_defer
+from daomaiui.text.font_registry_state import _DUI_FONTS
 
 
 def _dui_default_pixel_faces(font_id: int, stem: str) -> None:
@@ -32,6 +33,7 @@ def _dui_default_face(file: str, pixel_name: str) -> int:
     for dir in dirs:
         font_id: int = dui_fonts_load_file(dir + file)
         if font_id > 0:
+            _DUI_FONTS.faces[font_id - 1].keep_marks = True
             _dui_default_pixel_faces(font_id, dir + pixel_name)
             return font_id
     return 0

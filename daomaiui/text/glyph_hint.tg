@@ -2,7 +2,8 @@
 # strokes of a glyph are moved onto whole pixel rows, and vertical stems onto
 # pixel columns (keeping their width to half a pixel). Only the outline moves:
 # advances, kerning and the pen position stay the font's own, so measured and
-# drawn widths are the same. A face without x and H (an icon font) has its
+# drawn widths are the same. Accents of the default face (DuiFace.keep_marks)
+# only move; those of any other face are fitted with the letter. A face without x and H (an icon font) has its
 # private-use glyphs fitted the same way in both directions.
 #
 # Coordinates are 1/256 px, y up. Edges are the flat parts of the outline
@@ -287,7 +288,15 @@ def _dui_hint_outline(fc: DuiFace, xs: list[int], ys: list[int], on: list[int], 
     _dui_hint_add(my, 0, 0)
     _dui_hint_add(my, xh, nxh)
     _dui_hint_add(my, cap, ncap)
-    # Accents keep their shape: snapping their thin slanted strokes to pixels
+    if not fc.keep_marks:
+        # Any other face: the whole outline is fitted, accents included. Faces
+        # with accents drawn for this lose horns and merge breves otherwise.
+        _dui_hint_axis(mx, xs, ys, on, ends, -1, em, none_src, none_dst, True)
+        _dui_hint_axis(my, ys, xs, on, ends, 1, em, blue_src, blue_dst)
+        _dui_hint_apply(mx, xs)
+        _dui_hint_apply(my, ys)
+        return
+    # Tigr Sans: accents keep their shape: snapping their thin slanted strokes to pixels
     # turns a tilde into a bar and an acute into a dot. They only move, all by
     # one amount, so a stack (circumflex and acute) stays together.
     on_height: list[int] = []

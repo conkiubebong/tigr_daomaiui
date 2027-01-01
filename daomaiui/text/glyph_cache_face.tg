@@ -37,6 +37,7 @@ class DuiFace:
     blue_cap: int            # cap height, font units
     light_face: bool         # read with blue_x
     pixel: bool              # drawn for one pixel size (font_pixel): never grid-fitted
+    keep_marks: bool         # the default Tigr Sans: accents move whole when grid-fitted
 
     def __init__(self):
         self.font = TtfFont()
@@ -62,6 +63,7 @@ class DuiFace:
         self.blue_cap = 0
         self.light_face = False
         self.pixel = False
+        self.keep_marks = False
 
 
 def _dui_glyph_cache_clear(fc: DuiFace):

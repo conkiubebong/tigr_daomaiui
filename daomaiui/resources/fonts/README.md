@@ -23,6 +23,13 @@ loading `font_id` with `dui_fonts_load_file(path)`; passing id `0` selects the
 bitmap font. The optional drop-ins below are for explicit font families or
 other faces; they are not required for the default native style.
 
+### Hinting
+
+Small text is grid-fitted. The default Tigr Sans faces, loaded by
+`font_default_file`, keep the shape of their accents (an accent only moves to a
+whole pixel row). Every other face, including one an app loads itself, has its
+accents fitted together with the letter.
+
 ### Pixel faces
 
 A face drawn for one pixel size stands in for the default face at exactly that
