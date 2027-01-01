@@ -105,7 +105,10 @@ assert tree.field("page/form", "role") == "form" and tree.field("page/text.1", "
 assert tree.field("role", "value") == "Admin"
 assert tree.node("page/dialog") == "" and '"open":false' in tree.node("dialog"), "closed dialog"
 assert '"truncated":true' in run(mcp, "view.inspect", '{"max_nodes":3}').raw
-assert run(mcp, "view.inspect", '{"id":"name"}').field("name", "role") == "textbox"
+# The replies are named: DaoMai 0.2.72 leaks a temporary receiver whose
+# method builds another object.
+one = run(mcp, "view.inspect", '{"id":"name"}')
+assert one.field("name", "role") == "textbox"
 print("inspect ok")
 
 # ------------------------------------------------------------------- actions ---
@@ -151,7 +154,8 @@ expect(mcp, "view.click", '{"id":"help"}', "NOT_ACTIONABLE")
 assert run(mcp, "view.key", '{"key":"Escape"}').ok and not app.dialog
 assert take(app) == ["open||0|0|0", "close||0|0|0"]
 assert mcp.call("view.wait_for", '{"id":"dialog","label":"Missing"}', 0) == "", "wait is pending"
-assert run(mcp, "view.wait_for", '{"label":"tw"}').field("page/text.1", "label") == "two"
+waited = run(mcp, "view.wait_for", '{"label":"tw"}')
+assert waited.field("page/text.1", "label") == "two"
 assert run(mcp, "view.wait_for", '{"label":"zzz","absent":true}').ok
 print("errors ok")
 
@@ -201,7 +205,8 @@ for node_id in ["help", "agree", "save", "open"]:
 
 # Bounds and pixels of the native target.
 dui_view_mcp_bounds(mcp)
-assert '"bounds":{"x":' in run(mcp, "view.inspect", "{}").node("help")
+placed = run(mcp, "view.inspect", "{}")
+assert '"bounds":{"x":' in placed.node("help")
 fb = UiFramebuffer()
 fb.resize(inp.screen_w, inp.screen_h)
 dui_render_images(fb, ui.draw, view_native_images())
@@ -225,7 +230,8 @@ def ask(client: DuiViewMcpClient, tool: str, args: str) -> DuiViewMcpReply:
 
 
 client = DuiViewMcpClient(server.port, "s3cret")
-assert ask(client, "view.inspect", "{}").field("help", "label") == "Help"
+asked = ask(client, "view.inspect", "{}")
+assert asked.field("help", "label") == "Help"
 take(app)
 assert ask(client, "view.type", '{"id":"name","text":"Đào"}').ok and take(app) == ["name|Đào|0|0|0"]
 assert ask(client, "view.click", '{"id":"nope"}').code == "NOT_FOUND"

@@ -37,3 +37,4 @@ def run_native(app: DuiApp, title: str, width: int, height: int, mcp: DuiViewHos
             ui.out.request_repaint(0)
     mcp.close()
     win.close()
+    win.release_queue()          # no worker ever got its address

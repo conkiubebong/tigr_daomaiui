@@ -125,4 +125,5 @@ assert _rejects([u8(1)] * (VIEW_MAX_BYTES + 1))
 loop = view_group()
 view_add(loop, loop)
 assert _encode_rejects(loop), "a cycle must stop at the depth limit"
+loop.children.pop()          # reference counting cannot free the cycle itself
 print("OK (" + str(len(data)) + " bytes, " + str(accepted) + " mutations still well formed)")

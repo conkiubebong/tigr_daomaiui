@@ -59,3 +59,4 @@ def run_remote_native(url: str, token: str, title: str, width: int, height: int,
     mcp.close()
     client.close()
     win.close()
+    win.release_queue()          # no worker ever got its address
