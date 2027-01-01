@@ -21,6 +21,7 @@ uint64_t dm_macos_open(const char *title, int32_t width, int32_t height);
 void dm_macos_close(uint64_t handle);
 int32_t dm_macos_poll(uint64_t handle, int32_t timeout_ms, int32_t *events, int32_t capacity);
 int32_t dm_macos_present(uint64_t handle, const uint32_t *pixels, int32_t width, int32_t height);
+int32_t dm_macos_present64(uint64_t handle, const int64_t *pixels, int32_t width, int32_t height);
 int32_t dm_macos_set_title(uint64_t handle, const char *title);
 int32_t dm_macos_width(uint64_t handle);
 int32_t dm_macos_height(uint64_t handle);

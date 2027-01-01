@@ -183,6 +183,16 @@ int32_t dm_macos_present(uint64_t handle, const uint32_t *pixels, int32_t width,
     return 0;
 }
 
+int32_t dm_macos_present64(uint64_t handle, const int64_t *pixels, int32_t width, int32_t height) {
+    dm_macos_window *state = from_handle(handle);
+    if (state == NULL || pixels == NULL || width != state->width || height != state->height) return -1;
+    size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; i++) state->pixels[i] = (uint32_t)pixels[i];
+    [state->view setNeedsDisplay:YES];
+    [state->view displayIfNeeded];
+    return 0;
+}
+
 int32_t dm_macos_set_title(uint64_t handle, const char *title) {
     dm_macos_window *state = from_handle(handle);
     if (state == NULL || title == NULL) return -1;

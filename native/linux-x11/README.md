@@ -3,7 +3,8 @@
 This is the first native Linux window slice. It deliberately keeps the Tigr
 boundary scalar-only: X11 handles are opaque `uint64_t` values, input is a
 bounded fixed-width integer event buffer, and the framebuffer is passed as the
-existing `0xAARRGGBB` pixel array.
+existing `0xAARRGGBB` pixel array: a Tigr `list[int]`, so 64 bits per pixel
+(`dm_x11_present64`; `dm_x11_present` is for C callers with 32-bit pixels).
 
 The shim does not claim Wayland, clipboard, IME or accessibility support yet.
 It forwards bounded X11 key symbols and printable ASCII text; full compose and

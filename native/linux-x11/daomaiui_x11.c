@@ -210,6 +210,19 @@ int32_t dm_x11_present(uint64_t handle, const uint32_t *pixels, int32_t width, i
     return 0;
 }
 
+int32_t dm_x11_present64(uint64_t handle, const int64_t *pixels, int32_t width, int32_t height) {
+    dm_x11_window *state = from_handle(handle);
+    if (state == NULL || pixels == NULL || width != state->width || height != state->height)
+        return -1;
+    uint32_t *out = (uint32_t *)state->pixels;
+    size_t count = (size_t)width * (size_t)height;
+    for (size_t i = 0; i < count; i++) out[i] = (uint32_t)pixels[i];
+    XPutImage(state->display, state->window, state->gc, state->image,
+              0, 0, 0, 0, (unsigned)width, (unsigned)height);
+    XFlush(state->display);
+    return 0;
+}
+
 int32_t dm_x11_set_title(uint64_t handle, const char *title) {
     dm_x11_window *state = from_handle(handle);
     if (state == NULL || title == NULL) return -1;

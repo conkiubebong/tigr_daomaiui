@@ -75,7 +75,8 @@ def _dm_x11_close(handle: int) -> None: pass
 @extern("C", dll="libdaomaiui_x11.so", name="dm_x11_poll")
 def _dm_x11_poll(handle: int, timeout_ms: i32, events: list[i32], capacity: i32) -> i32: pass
 
-@extern("C", dll="libdaomaiui_x11.so", name="dm_x11_present")
+# The framebuffer is a list[int]: 64 bits per pixel.
+@extern("C", dll="libdaomaiui_x11.so", name="dm_x11_present64")
 def _dm_x11_present(handle: int, pixels: list[int], width: i32, height: i32) -> i32: pass
 
 @extern("C", dll="libdaomaiui_x11.so", name="dm_x11_set_title")

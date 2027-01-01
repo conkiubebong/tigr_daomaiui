@@ -23,6 +23,7 @@ uint64_t dm_x11_open(const char *title, int32_t width, int32_t height);
 void dm_x11_close(uint64_t handle);
 int32_t dm_x11_poll(uint64_t handle, int32_t timeout_ms, int32_t *events, int32_t capacity);
 int32_t dm_x11_present(uint64_t handle, const uint32_t *pixels, int32_t width, int32_t height);
+int32_t dm_x11_present64(uint64_t handle, const int64_t *pixels, int32_t width, int32_t height);
 int32_t dm_x11_set_title(uint64_t handle, const char *title);
 int32_t dm_x11_width(uint64_t handle);
 int32_t dm_x11_height(uint64_t handle);
