@@ -82,6 +82,7 @@ frame()
 fb = UiFramebuffer()
 fb.resize(inp.screen_w, inp.screen_h)
 dui_render_images(fb, ui.draw, view_native_images())
+fs.create_dir_all("work")
 fs.write_text("work/view-fx-native.ppm", dui_fb_to_ppm_region(fb, 0, 0, inp.screen_w, inp.screen_h))
 
 # "fx": false and a host that never draws.
@@ -105,7 +106,9 @@ if not cdp.start(9347, "work/view-fx-profile"):
     sys.exit(0)
 cdp.viewport(640, 400, False)
 fs.write_text("work/view-fx.html", _PAGE)
-cdp.navigate("file:///" + sys.argv[1].replace("\\", "/") + "/work/view-fx.html")
+# Run from the repository root, or name it as the first argument.
+root_dir = sys.argv[1] if len(sys.argv) > 1 else fs.current_dir()
+cdp.navigate("file:///" + root_dir.replace("\\", "/") + "/work/view-fx.html")
 browser = DuiViewBrowser(cdp)
 probe = "var e=document.getElementById('dui-fx');return (window.hits||0)+','+(e?e.children.length:0)"
 args = parse_object('{"id":"go"}', 4096, 8)

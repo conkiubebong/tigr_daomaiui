@@ -114,7 +114,7 @@ def test_native() -> None:
     got = _take(app)
     assert got == ["keys:Escape:" + str(PHASE_KEY)], str(got)
     _move(ui, inp, app, 300, 150)
-    inp.wheel(0, -120)
+    inp.wheel(0, 120)
     _frame(ui, inp, app)
     _frame(ui, inp, app)
     scrolled = [e for e in app.seen if e.phase == PHASE_SCROLL]
